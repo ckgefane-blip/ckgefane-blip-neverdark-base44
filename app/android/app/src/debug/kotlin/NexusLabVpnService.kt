@@ -8,10 +8,15 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
-import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.util.Log
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -19,28 +24,71 @@ import transportmanager.NexusLabSession
 import transportmanager.Transportmanager
 
 class NexusLabActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var connect: Button
+    private lateinit var disconnect: Button
+    private val handler = Handler(Looper.getMainLooper())
+    private val refresh = object : Runnable {
+        override fun run() {
+            val active = NexusLabVpnService.active
+            val config = File(filesDir, "nexus-lab")
+            val configured = listOf("gateway", "ca.pem", "client.pem", "client.key")
+                .all { File(config, it).isFile }
+            status.text = when {
+                !configured -> "Lab gateway setup is required."
+                else -> NexusLabVpnService.status
+            }
+            connect.isEnabled = configured && !active
+            disconnect.isEnabled = active
+            handler.postDelayed(this, 500)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val service = Intent(this, NexusLabVpnService::class.java)
-        if (intent.action == "com.otsi.neverdark.NEXUS_STOP") {
-            stopService(service)
-            finish()
-            return
+        title = "NEVERDARK NEXUS Lab"
+        status = TextView(this).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        connect = Button(this).apply {
+            text = "Connect"
+            setOnClickListener {
+                val permission = VpnService.prepare(this@NexusLabActivity)
+                if (permission == null) launchTunnel() else startActivityForResult(permission, 1)
+            }
         }
-        val permission = VpnService.prepare(this)
-        if (permission == null) launchTunnel() else startActivityForResult(permission, 1)
+        disconnect = Button(this).apply {
+            text = "Disconnect"
+            setOnClickListener { stopService(Intent(this@NexusLabActivity, NexusLabVpnService::class.java)) }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+            addView(status)
+            addView(connect)
+            addView(disconnect)
+        })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refresh.run()
+    }
+
+    override fun onStop() {
+        handler.removeCallbacks(refresh)
+        super.onStop()
     }
 
     @Deprecated("Uses the platform VPN consent activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 1 && resultCode == RESULT_OK) launchTunnel() else finish()
+        if (requestCode == 1 && resultCode == RESULT_OK) launchTunnel()
     }
 
     private fun launchTunnel() {
         val service = Intent(this, NexusLabVpnService::class.java)
+        connect.isEnabled = false
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        finish()
     }
 }
 
@@ -49,15 +97,24 @@ class NexusLabVpnService : VpnService() {
     private var tunnel: NexusLabSession? = null
     private var descriptor: ParcelFileDescriptor? = null
 
-    override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
+    companion object {
+        @Volatile var active = false
+            private set
+        @Volatile var status = "Disconnected"
+            private set
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(3261, notification("Connecting to lab gateway"))
+        if (active) return START_NOT_STICKY
+        active = true
+        status = "Connecting to lab gateway…"
+        startForeground(3261, notification(status))
         worker.execute {
             if (tunnel == null) {
                 try {
                     openTunnel()
                 } catch (error: Exception) {
+                    status = "Could not connect to the lab gateway."
                     Log.e("NexusLabVpn", "Lab tunnel could not start", error)
                     stopSelf()
                 }
@@ -92,11 +149,13 @@ class NexusLabVpnService : VpnService() {
                 tun.fd, gateway, "198.51.100.2/32,2001:db8::2/128", ca, certificate, key
             ) { fd -> protect(fd) }
             tunnel = session
+            status = "Connected to the lab gateway"
             Log.i("NexusLabVpn", "Authenticated tunnel ready for lab packets")
             getSystemService(NotificationManager::class.java).notify(3261, notification("Lab tunnel ready"))
             worker.scheduleWithFixedDelay({
                 val failure = session.lastError()
                 if (failure.isNotEmpty()) {
+                    status = "Lab gateway connection lost."
                     Log.e("NexusLabVpn", "Tunnel stopped: $failure")
                     stopSelf()
                 }
@@ -120,6 +179,8 @@ class NexusLabVpnService : VpnService() {
             }
         }
         worker.shutdown()
+        active = false
+        if (status.startsWith("Connected") || status.startsWith("Connecting")) status = "Disconnected"
         super.onDestroy()
     }
 
@@ -139,4 +200,3 @@ class NexusLabVpnService : VpnService() {
             .build()
     }
 }
-
