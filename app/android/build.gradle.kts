@@ -1,5 +1,9 @@
 allprojects {
     repositories {
+        // LAB BUILD (2026-12-05): local curl-seeded mirror FIRST; JVM
+        // HTTPS through the egress proxy resets, so google()/mavenCentral()
+        // cannot resolve here. Mirror: /srv/nexus-lab/maven-mirror.
+        maven { url = uri("file:///srv/nexus-lab/maven-mirror") }
         google()
         mavenCentral()
     }

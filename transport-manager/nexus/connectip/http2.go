@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
@@ -99,11 +100,25 @@ func (c *HTTP2Client) Close() error {
 }
 
 func DialHTTP2(ctx context.Context, authority string, base *tls.Config) (*HTTP2Client, error) {
+	return DialHTTP2WithDialer(ctx, authority, base, nil)
+}
+
+// DialTLSFunc dials and TLS-handshakes a TCP connection. Android supplies
+// one that protect()s the socket first (VpnService.protect), so fallback
+// traffic does not route into the TUN it is trying to carry.
+type DialTLSFunc func(ctx context.Context, network, addr string, config *tls.Config) (net.Conn, error)
+
+// DialHTTP2WithDialer is DialHTTP2 with a caller-supplied TLS dialer.
+// A nil dialer uses the http2.Transport default (unprotected socket).
+func DialHTTP2WithDialer(ctx context.Context, authority string, base *tls.Config, dialTLS DialTLSFunc) (*HTTP2Client, error) {
 	if base == nil || base.InsecureSkipVerify || len(base.Certificates) == 0 {
 		return nil, errors.New("CONNECT-IP requires verified TLS and a device certificate")
 	}
 	config := HTTP2TLSConfig(base)
 	transport := &http2.Transport{TLSClientConfig: config}
+	if dialTLS != nil {
+		transport.DialTLSContext = dialTLS
+	}
 	body, send := io.Pipe()
 	u := &url.URL{Scheme: "https", Host: authority, Path: tunnelPath, RawPath: tunnelPath}
 	req, err := http.NewRequestWithContext(ctx, http.MethodConnect, u.String(), body)

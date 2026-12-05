@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 
 	quic "github.com/apernet/quic-go"
@@ -30,8 +31,19 @@ type datagrams interface {
 	ReceiveDatagram(context.Context) ([]byte, error)
 }
 
+// Tunnel carries one CONNECT-IP packet stream. Send/Receive count the
+// tunnelled packets (lab measurement: the Android lab app reads these
+// counters to prove 0 packets flow after Disconnect — G2 — without
+// needing gateway-side counters).
 type Tunnel struct {
-	stream datagrams
+	stream   datagrams
+	sent     atomic.Uint64
+	received atomic.Uint64
+}
+
+// Counts returns tunnelled packets (sent, received) so far.
+func (t *Tunnel) Counts() (uint64, uint64) {
+	return t.sent.Load(), t.received.Load()
 }
 
 func (t *Tunnel) SendPacket(packet []byte) error {
@@ -40,7 +52,11 @@ func (t *Tunnel) SendPacket(packet []byte) error {
 	}
 	payload := make([]byte, 1+len(packet)) // Context ID 0 as one QUIC variable-length byte.
 	copy(payload[1:], packet)
-	return t.stream.SendDatagram(payload)
+	if err := t.stream.SendDatagram(payload); err != nil {
+		return err
+	}
+	t.sent.Add(1)
+	return nil
 }
 
 func (t *Tunnel) ReceivePacket(ctx context.Context) ([]byte, error) {
@@ -52,6 +68,7 @@ func (t *Tunnel) ReceivePacket(ctx context.Context) ([]byte, error) {
 	if err != nil || id != 0 || !validIPPacket(payload[size:]) {
 		return nil, ErrPacket
 	}
+	t.received.Add(1)
 	return payload[size:], nil
 }
 

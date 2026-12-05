@@ -1,0 +1,1 @@
+{"app_label":"NEXUS LAB TEST — NOT FOR PRODUCTION","ca_cert_pem":"./certs-test-only/TEST-gateway-presented-cert.pem","check_path":"/check","check_port":0,"gateway_host":"REPLACE-WITH-PUBLIC-IP-OR-HOSTNAME","gateway_port":0,"h2_port":0,"quic_port":0}

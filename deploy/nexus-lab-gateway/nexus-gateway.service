@@ -1,0 +1,35 @@
+# nexus-gateway.service — OPTIONAL systemd unit for the NEXUS lab gateway.
+#
+# deploy.sh does NOT install this by default: it starts the gateway with
+# nohup so it can read the ephemeral ports back from the log and write
+# nexus-lab-config.json. This unit is for operators who want service
+# management AFTER a deploy.
+#
+# WARNING: the gateway binds EPHEMERAL ports on every start, so a restart
+# under systemd changes all three ports AND the presented certificate.
+# After any restart you MUST re-run ./deploy.sh (it regenerates the config
+# and the presented-cert capture) and give the lab app the new config.
+# LAB ONLY — NOT FOR PRODUCTION.
+#
+# Install (on the test host, as root):
+#   sudo cp nexus-gateway.service /etc/systemd/system/
+#   sudo sed -i 's|/opt/nexus-gateway|/path/to/this/bundle|' /etc/systemd/system/nexus-gateway.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now nexus-gateway
+[Unit]
+Description=NEXUS lab test gateway (LAB ONLY — TEST, NOT FOR PRODUCTION)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/nexus-gateway
+ExecStart=/opt/nexus-gateway/nexus-gateway -bind 0.0.0.0
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/opt/nexus-gateway/nexus-gateway.log
+StandardError=append:/opt/nexus-gateway/nexus-gateway.log
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
