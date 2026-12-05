@@ -1,0 +1,15 @@
+[Unit]
+Description=NEVERDARK Go Control Plane
+After=network.target
+
+[Service]
+Type=simple
+User=neverdark
+WorkingDirectory=/opt/neverdark/backend
+ExecStart=/opt/neverdark/backend/neverdark-backend
+Restart=always
+RestartSec=3
+EnvironmentFile=/opt/neverdark/backend/.env
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1097 @@
+// pay_orders.go — NEVERDARK Owner-Confirmed Payments (no payment-provider API).
+// Drop into backend/ (package main). Stdlib only. Needs Go 1.18+.
+// Prefix "Pay" on every name so nothing collides with your existing Order/Store types.
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ---------- statuses, errors, config ----------
+
+const (
+	PayCreated  = "created"
+	PayClaimed  = "claimed"
+	PayPartial  = "partial"
+	PayActive   = "active"
+	PayExpired  = "expired"
+	PayRejected = "rejected"
+	PayRefunded = "refunded"
+	PayVoid     = "void"
+)
+
+var (
+	ErrPayNotFound      = errors.New("order not found")
+	ErrPayBadState      = errors.New("order is not in a state that allows this")
+	ErrPayBadPlan       = errors.New("unknown plan")
+	ErrPayWayOff        = errors.New("this way of paying is switched off")
+	ErrPayNoPrice       = errors.New("price not set for this plan and way")
+	ErrPayBadNetwork    = errors.New("unknown network")
+	ErrPayNetworkNotSet = errors.New("receiving details for this network are not set")
+	ErrPayTooManyOpen   = errors.New("too many open orders")
+	ErrPayCapReached    = errors.New("daily limit for this way reached")
+	ErrPayNoSlot        = errors.New("no free amount slot, try again in a few minutes")
+	ErrPayBadNote       = errors.New("transaction hash or reference is not valid")
+	ErrPayHashUsed      = errors.New("this transaction hash is already used by another order")
+	ErrPayTooEarly      = errors.New("extend is available in the last 15 minutes")
+	ErrPayAlreadyExtend = errors.New("order was already extended")
+	ErrPayUnderpaid     = errors.New("received amount is below the order total; use confirm-partial")
+	ErrPayBadAmount     = errors.New("amount is not valid")
+	ErrPayNeedReason    = errors.New("a reason is required")
+	ErrPayMismatch      = errors.New("unmatched payment amount or way does not match the order")
+	ErrPayBadSettings   = errors.New("settings are not valid")
+)
+
+type payWay struct {
+	Currency string
+	Scale    int   // decimals stored
+	Step     int64 // one offset step, in minor units
+	Tol      int64 // overpay tolerance treated as exact, in minor units
+	ShowDec  int   // decimals shown to the customer
+}
+
+var payWays = map[string]payWay{
+	"usdt": {"USDT", 6, 1000, 1000000, 3}, // offset 0.001..0.099, tolerance 1 USDT
+	"sbp":  {"RUB", 2, 1, 500, 2},         // offset 0.01..0.99 RUB, tolerance 5 RUB
+	"ngn":  {"NGN", 0, 1, 100, 0},         // offset N1..N99, tolerance N100
+}
+
+// Plan codes: map your app's plan codes onto these three.
+var payPlanDays = map[string]int{"1m": 30, "3m": 90, "12m": 365}
+var payPlanUSD = map[string]int64{"1m": 3, "3m": 8, "12m": 24}
+
+const (
+	payMaxSlots          = 99
+	payMaxOpenPerAccount = 3
+	payNotice            = "Pay only to the details shown in this app. We never change payment details in chat."
+)
+
+// ---------- records ----------
+
+type PayOrder struct {
+	ID             string     `json:"id"`
+	Code           string     `json:"code"`
+	AccountKey     string     `json:"accountKey"`
+	Plan           string     `json:"plan"`
+	Days           int        `json:"days"`
+	Way            string     `json:"way"`
+	Network        string     `json:"network,omitempty"`
+	Currency       string     `json:"currency"`
+	BaseMinor      int64      `json:"baseMinor"`
+	OffsetMinor    int64      `json:"offsetMinor"`
+	TotalMinor     int64      `json:"totalMinor"`
+	PriceVersion   int        `json:"priceVersion"` // rate lock: price copied at creation
+	Status         string     `json:"status"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
+	Extended       bool       `json:"extended"`
+	ClaimedAt      *time.Time `json:"claimedAt,omitempty"`
+	ClaimNote      string     `json:"claimNote,omitempty"`
+	TxHash         string     `json:"txHash,omitempty"`
+	LateClaim      bool       `json:"lateClaim,omitempty"`
+	Ambiguous      bool       `json:"ambiguous,omitempty"` // another order holds the same total now
+	LinkedUnID     string     `json:"linkedUnmatchedId,omitempty"`
+	ReceivedMinor  int64      `json:"receivedMinor"`
+	ShortfallMinor int64      `json:"shortfallMinor"`
+	LedgerMinor    int64      `json:"ledgerMinor"` // total already posted to the ledger
+	CreditedDays   int        `json:"creditedDays"`
+	EndsAt         *time.Time `json:"endsAt,omitempty"`
+	ConfirmedBy    string     `json:"confirmedBy,omitempty"`
+	ConfirmedAt    *time.Time `json:"confirmedAt,omitempty"`
+	RejectReason   string     `json:"rejectReason,omitempty"`
+}
+
+type PayUnmatched struct {
+	ID             string    `json:"id"`
+	Way            string    `json:"way"`
+	AmountMinor    int64     `json:"amountMinor"`
+	ReceivedAt     time.Time `json:"receivedAt"`
+	Reference      string    `json:"reference"`
+	AddedBy        string    `json:"addedBy"`
+	CreatedAt      time.Time `json:"createdAt"`
+	MatchedOrderID string    `json:"matchedOrderId,omitempty"`
+}
+
+type PayLedgerRow struct {
+	ID            string    `json:"id"`
+	OrderID       string    `json:"orderId"`
+	Code          string    `json:"code"`
+	Kind          string    `json:"kind"` // sale | partial | refund | adjustment
+	Way           string    `json:"way"`
+	Currency      string    `json:"currency"`
+	ReceivedMinor int64     `json:"receivedMinor"`
+	USDCents      int64     `json:"usdCents"`
+	FeeMinor      int64     `json:"feeMinor"`
+	Reference     string    `json:"reference"`
+	AccountLast4  string    `json:"accountLast4"`
+	Provider      string    `json:"provider"` // always "manual"
+	CreatedBy     string    `json:"createdBy"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+type PayAudit struct {
+	At     time.Time `json:"at"`
+	Actor  string    `json:"actor"`
+	Action string    `json:"action"`
+	Target string    `json:"target"`
+	Detail string    `json:"detail"`
+}
+
+type PaySettings struct {
+	Prices           map[string]map[string]int64  `json:"prices"` // plan -> way -> base minor units
+	WaysOn           map[string]bool              `json:"waysOn"`
+	DailyCapOrders   map[string]int               `json:"dailyCapOrders"` // 0 = no cap
+	Details          map[string]map[string]string `json:"details"`        // way -> field -> value shown to customers
+	WindowMin        int                          `json:"windowMin"`
+	ExtendMin        int                          `json:"extendMin"`
+	ClaimedHoldHours int                          `json:"claimedHoldHours"`
+	TZ               string                       `json:"tz"`
+	Version          int                          `json:"version"`
+}
+
+type payState struct {
+	Orders    map[string]*PayOrder `json:"orders"`
+	Unmatched []*PayUnmatched      `json:"unmatched"`
+	Ledger    []PayLedgerRow       `json:"ledger"`
+	Audit     []PayAudit           `json:"audit"`
+	HashOwner map[string]string    `json:"hashOwner"` // tx hash -> order id
+	Settings  PaySettings          `json:"settings"`
+}
+
+func defaultPaySettings() PaySettings {
+	return PaySettings{
+		Prices: map[string]map[string]int64{
+			"1m":  {"usdt": 3000000},
+			"3m":  {"usdt": 8000000},
+			"12m": {"usdt": 24000000},
+		},
+		WaysOn:           map[string]bool{"usdt": true}, // sbp and ngn stay off until prices + details are set
+		DailyCapOrders:   map[string]int{"sbp": 15},
+		Details:          map[string]map[string]string{},
+		WindowMin:        60,
+		ExtendMin:        30,
+		ClaimedHoldHours: 72,
+		TZ:               "UTC",
+		Version:          1,
+	}
+}
+
+func newPayState() *payState {
+	return &payState{
+		Orders:    map[string]*PayOrder{},
+		HashOwner: map[string]string{},
+		Settings:  defaultPaySettings(),
+	}
+}
+
+func (st *payState) fix() {
+	if st.Orders == nil {
+		st.Orders = map[string]*PayOrder{}
+	}
+	if st.HashOwner == nil {
+		st.HashOwner = map[string]string{}
+	}
+	if st.Settings.Prices == nil {
+		st.Settings = defaultPaySettings()
+	}
+	if st.Settings.WaysOn == nil {
+		st.Settings.WaysOn = map[string]bool{}
+	}
+	if st.Settings.DailyCapOrders == nil {
+		st.Settings.DailyCapOrders = map[string]int{}
+	}
+	if st.Settings.Details == nil {
+		st.Settings.Details = map[string]map[string]string{}
+	}
+}
+
+// ---------- service ----------
+
+// PayEntitler is the only link to your existing account store.
+// ExtendAccount must use: base = later of (now, current end); end = base + days; return end.
+// ReduceAccount removes days (used by refunds); never below "now".
+type PayEntitler interface {
+	ExtendAccount(accountKey string, days int, now time.Time) (time.Time, error)
+	ReduceAccount(accountKey string, days int, now time.Time) error
+}
+
+type PayService struct {
+	mu     sync.Mutex
+	st     *payState
+	path   string
+	now    func() time.Time
+	ent    PayEntitler
+	Notify func(event string, o PayOrder) // optional: "claim", "active", "partial", "rejected", "expired"
+}
+
+func NewPayService(path string, ent PayEntitler) (*PayService, error) {
+	s := &PayService{path: path, ent: ent, now: time.Now, st: newPayState()}
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if uerr := json.Unmarshal(b, s.st); uerr != nil {
+			return nil, fmt.Errorf("payment state file is corrupt: %w", uerr)
+		}
+		s.st.fix()
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	return s, nil
+}
+
+// save writes atomically: temp file, fsync, rename. Caller holds s.mu.
+func (s *PayService) save() error {
+	b, err := json.MarshalIndent(s.st, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.path)
+	tmp, err := os.CreateTemp(dir, ".pay-*.tmp")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	return os.Rename(tmp.Name(), s.path)
+}
+
+func (s *PayService) notify(ev string, o PayOrder) {
+	if s.Notify != nil {
+		go s.Notify(ev, o)
+	}
+}
+
+func (s *PayService) auditLocked(actor, action, target, detail string) {
+	s.st.Audit = append(s.st.Audit, PayAudit{At: s.now(), Actor: actor, Action: action, Target: target, Detail: detail})
+}
+
+func (s *PayService) loc() *time.Location {
+	l, err := time.LoadLocation(s.st.Settings.TZ)
+	if err != nil {
+		return time.UTC
+	}
+	return l
+}
+
+func payRandInt(n int64) int64 {
+	v, err := rand.Int(rand.Reader, big.NewInt(n))
+	if err != nil {
+		panic(err)
+	}
+	return v.Int64()
+}
+
+func payNewID(prefix string) string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return prefix + hex.EncodeToString(b)
+}
+
+func payPow10(n int) int64 {
+	p := int64(1)
+	for i := 0; i < n; i++ {
+		p *= 10
+	}
+	return p
+}
+
+// PayFormat renders minor units for people: usdt "3.042", sbp "280.07", ngn "4757". No symbol.
+func PayFormat(way string, minor int64) string {
+	w, ok := payWays[way]
+	if !ok {
+		return fmt.Sprint(minor)
+	}
+	neg := ""
+	if minor < 0 {
+		neg = "-"
+		minor = -minor
+	}
+	if w.Scale == 0 {
+		return fmt.Sprintf("%s%d", neg, minor)
+	}
+	p := payPow10(w.Scale)
+	whole, frac := minor/p, minor%p
+	if w.ShowDec < w.Scale {
+		frac /= payPow10(w.Scale - w.ShowDec)
+	}
+	return fmt.Sprintf("%s%d.%0*d", neg, whole, w.ShowDec, frac)
+}
+
+func payLast4(k string) string {
+	if len(k) <= 4 {
+		return k
+	}
+	return k[len(k)-4:]
+}
+
+func (s *PayService) holding(o *PayOrder, now time.Time) bool {
+	switch o.Status {
+	case PayCreated:
+		return now.Before(o.ExpiresAt)
+	case PayClaimed, PayPartial:
+		return true
+	}
+	return false
+}
+
+// expireLocked: unclaimed orders expire at their deadline; claimed orders with no
+// owner decision expire after ClaimedHoldHours. Both free their amount slot.
+func (s *PayService) expireLocked(now time.Time) int {
+	n := 0
+	hold := time.Duration(s.st.Settings.ClaimedHoldHours) * time.Hour
+	for _, o := range s.st.Orders {
+		expire := false
+		if o.Status == PayCreated && !now.Before(o.ExpiresAt) {
+			expire = true
+		}
+		if o.Status == PayClaimed && o.ClaimedAt != nil && now.Sub(*o.ClaimedAt) > hold {
+			expire = true
+		}
+		if expire {
+			o.Status = PayExpired
+			if o.TxHash != "" && s.st.HashOwner[o.TxHash] == o.ID {
+				delete(s.st.HashOwner, o.TxHash)
+			}
+			s.auditLocked("system", "expire", o.ID, o.Code)
+			n++
+			s.notify("expired", *o)
+		}
+	}
+	return n
+}
+
+// Expire runs the expiry job once. Call it every minute (see RunExpiry).
+func (s *PayService) Expire() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.expireLocked(s.now())
+	if n > 0 {
+		return n, s.save()
+	}
+	return 0, nil
+}
+
+// RunExpiry blocks; run as: go svc.RunExpiry(stopCh, time.Minute)
+func (s *PayService) RunExpiry(stop <-chan struct{}, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.Expire()
+		}
+	}
+}
+
+// ---------- customer actions ----------
+
+func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.expireLocked(now)
+
+	days, ok := payPlanDays[plan]
+	if !ok {
+		return PayOrder{}, ErrPayBadPlan
+	}
+	w, ok := payWays[way]
+	if !ok || !s.st.Settings.WaysOn[way] {
+		return PayOrder{}, ErrPayWayOff
+	}
+	if acct == "" {
+		return PayOrder{}, ErrPayNotFound
+	}
+	base := s.st.Settings.Prices[plan][way]
+	if base <= 0 {
+		return PayOrder{}, ErrPayNoPrice
+	}
+	if way == "usdt" {
+		switch network {
+		case "":
+			network = "bybit_uid"
+		case "bybit_uid":
+		default:
+			return PayOrder{}, ErrPayBadNetwork
+		}
+		if !usdtNetworkReady(s.st.Settings.Details["usdt"], network) {
+			return PayOrder{}, ErrPayNetworkNotSet
+		}
+	} else {
+		network = ""
+	}
+
+	dayStart := now.In(s.loc())
+	dayStart = time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day(), 0, 0, 0, 0, dayStart.Location())
+	openForAcct, today := 0, 0
+	usedTotals := map[int64]bool{}
+	usedCodes := map[string]bool{}
+	for _, o := range s.st.Orders {
+		if o.Way != way && o.AccountKey != acct {
+			continue
+		}
+		if s.holding(o, now) {
+			if o.AccountKey == acct {
+				openForAcct++
+			}
+			if o.Way == way {
+				usedTotals[o.TotalMinor] = true
+			}
+			usedCodes[o.Code] = true
+		}
+		if o.Way == way && o.Status != PayVoid && !o.CreatedAt.Before(dayStart) {
+			today++
+		}
+	}
+	if openForAcct >= payMaxOpenPerAccount {
+		return PayOrder{}, ErrPayTooManyOpen
+	}
+	if c := s.st.Settings.DailyCapOrders[way]; c > 0 && today >= c {
+		return PayOrder{}, ErrPayCapReached
+	}
+
+	// smallest unused offset for this way
+	var offset int64
+	for k := int64(1); k <= payMaxSlots; k++ {
+		if !usedTotals[base+k*w.Step] {
+			offset = k * w.Step
+			break
+		}
+	}
+	if offset == 0 {
+		return PayOrder{}, ErrPayNoSlot
+	}
+	code := ""
+	for i := 0; i < 200; i++ {
+		c := fmt.Sprintf("NV-%d", 1000+payRandInt(9000))
+		if !usedCodes[c] {
+			code = c
+			break
+		}
+	}
+	if code == "" {
+		return PayOrder{}, ErrPayNoSlot
+	}
+
+	o := &PayOrder{
+		ID: payNewID("po_"), Code: code, AccountKey: acct, Plan: plan, Days: days,
+		Way: way, Network: network, Currency: w.Currency,
+		BaseMinor: base, OffsetMinor: offset, TotalMinor: base + offset,
+		PriceVersion: s.st.Settings.Version, Status: PayCreated, CreatedAt: now,
+		ExpiresAt: now.Add(time.Duration(s.st.Settings.WindowMin) * time.Minute),
+	}
+	s.st.Orders[o.ID] = o
+	s.auditLocked("customer", "create", o.ID, fmt.Sprintf("%s %s %s %s", o.Code, plan, way, PayFormat(way, o.TotalMinor)))
+	if err := s.save(); err != nil {
+		return *o, err
+	}
+	return *o, nil
+}
+
+// Claim = the "I paid" button. note is the sender's Bybit UID or the transfer time.
+func (s *PayService) Claim(id, acct, note string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.expireLocked(now)
+	o, ok := s.st.Orders[id]
+	if !ok || o.AccountKey != acct {
+		return PayOrder{}, ErrPayNotFound
+	}
+	switch o.Status {
+	case PayCreated, PayExpired, PayRejected, PayPartial, PayClaimed:
+	default:
+		return *o, ErrPayBadState
+	}
+	note = strings.TrimSpace(note)
+	if len(note) < 3 || len(note) > 80 {
+		return *o, ErrPayBadNote
+	}
+
+	if o.Status == PayExpired || o.Status == PayRejected {
+		o.LateClaim = true
+		for _, x := range s.st.Orders {
+			if x.ID != o.ID && x.Way == o.Way && x.TotalMinor == o.TotalMinor && s.holding(x, now) {
+				o.Ambiguous = true
+			}
+		}
+	}
+	for _, u := range s.st.Unmatched {
+		if u.MatchedOrderID == "" && u.Way == o.Way && u.AmountMinor == o.TotalMinor {
+			o.LinkedUnID = u.ID
+		}
+	}
+	t := now
+	o.ClaimedAt = &t
+	o.ClaimNote = note
+	o.Status = PayClaimed
+	o.RejectReason = ""
+	s.auditLocked("customer", "claim", o.ID, o.Code)
+	err := s.save()
+	s.notify("claim", *o)
+	return *o, err
+}
+
+// Extend adds ExtendMin minutes once, in the last 15 minutes of the window.
+func (s *PayService) Extend(id, acct string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.expireLocked(now)
+	o, ok := s.st.Orders[id]
+	if !ok || o.AccountKey != acct {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if o.Status != PayCreated {
+		return *o, ErrPayBadState
+	}
+	if o.Extended {
+		return *o, ErrPayAlreadyExtend
+	}
+	if now.Add(15 * time.Minute).Before(o.ExpiresAt) {
+		return *o, ErrPayTooEarly
+	}
+	o.ExpiresAt = o.ExpiresAt.Add(time.Duration(s.st.Settings.ExtendMin) * time.Minute)
+	o.Extended = true
+	s.auditLocked("customer", "extend", o.ID, o.Code)
+	return *o, s.save()
+}
+
+func (s *PayService) Void(id, acct string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked(s.now())
+	o, ok := s.st.Orders[id]
+	if !ok || o.AccountKey != acct {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if o.Status != PayCreated {
+		return *o, ErrPayBadState
+	}
+	o.Status = PayVoid
+	s.auditLocked("customer", "void", o.ID, o.Code)
+	return *o, s.save()
+}
+
+func (s *PayService) Get(id, acct string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.expireLocked(s.now()) > 0 {
+		s.save()
+	}
+	o, ok := s.st.Orders[id]
+	if !ok || o.AccountKey != acct {
+		return PayOrder{}, ErrPayNotFound
+	}
+	return *o, nil
+}
+
+func (s *PayService) ListForAccount(acct string) []PayOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []PayOrder
+	for _, o := range s.st.Orders {
+		if o.AccountKey == acct {
+			out = append(out, *o)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(out) > 10 {
+		out = out[:10]
+	}
+	return out
+}
+
+// ---------- owner actions ----------
+
+func (s *PayService) ledgerLocked(o *PayOrder, kind string, minor int64, actor string, now time.Time) {
+	usd := int64(0)
+	if o.TotalMinor > 0 {
+		usd = payPlanUSD[o.Plan] * 100 * minor / o.TotalMinor
+	}
+	s.st.Ledger = append(s.st.Ledger, PayLedgerRow{
+		ID: payNewID("lg_"), OrderID: o.ID, Code: o.Code, Kind: kind, Way: o.Way, Currency: o.Currency,
+		ReceivedMinor: minor, USDCents: usd, Reference: firstNonEmpty(o.TxHash, o.ClaimNote),
+		AccountLast4: payLast4(o.AccountKey), Provider: "manual", CreatedBy: actor, CreatedAt: now,
+	})
+	o.LedgerMinor += minor
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// confirmLocked is idempotent: a second call on an active order changes nothing.
+func (s *PayService) confirmLocked(o *PayOrder, actor string, received int64, now time.Time) (PayOrder, error) {
+	switch o.Status {
+	case PayActive:
+		return *o, nil
+	case PayRefunded, PayVoid:
+		return *o, ErrPayBadState
+	}
+	if received <= 0 {
+		received = o.TotalMinor
+	}
+	if received < o.TotalMinor {
+		return *o, ErrPayUnderpaid
+	}
+	days := o.Days
+	if received > o.TotalMinor+payWays[o.Way].Tol && o.BaseMinor > 0 {
+		// Overpaid beyond tolerance: proportional extra days, capped at one extra plan length.
+		// If the extra is above about $5, consider a refund instead (owner decision).
+		extra := int64(o.Days) * (received - o.TotalMinor) / o.BaseMinor
+		if extra > int64(o.Days) {
+			extra = int64(o.Days)
+		}
+		days += int(extra)
+	}
+	end, err := s.ent.ExtendAccount(o.AccountKey, days, now)
+	if err != nil {
+		return *o, err
+	}
+	if post := received - o.LedgerMinor; post > 0 {
+		s.ledgerLocked(o, "sale", post, actor, now)
+	}
+	o.ReceivedMinor, o.ShortfallMinor, o.CreditedDays = received, 0, days
+	o.Status = PayActive
+	o.ConfirmedBy = actor
+	t := now
+	o.ConfirmedAt = &t
+	e := end
+	o.EndsAt = &e
+	s.auditLocked(actor, "confirm", o.ID, fmt.Sprintf("%s received %s days %d", o.Code, PayFormat(o.Way, received), days))
+	s.notify("active", *o)
+	return *o, nil
+}
+
+// Confirm: receivedMinor <= 0 means "I saw the exact total". For a top-up after a
+// partial payment, pass the cumulative amount received.
+func (s *PayService) Confirm(id, actor string, receivedMinor int64) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.expireLocked(now)
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	res, err := s.confirmLocked(o, actor, receivedMinor, now)
+	if err != nil {
+		return res, err
+	}
+	return res, s.save()
+}
+
+// ConfirmPartial: less than the total arrived. creditDays=true gives proportional days now;
+// false keeps the order open (status partial) and shows the shortfall to the customer.
+func (s *PayService) ConfirmPartial(id, actor string, receivedMinor int64, creditDays bool) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	s.expireLocked(now)
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	switch o.Status {
+	case PayCreated, PayClaimed, PayPartial, PayExpired, PayRejected:
+	default:
+		return *o, ErrPayBadState
+	}
+	if receivedMinor <= 0 || receivedMinor >= o.TotalMinor {
+		return *o, ErrPayBadAmount
+	}
+	if receivedMinor > o.LedgerMinor {
+		s.ledgerLocked(o, "partial", receivedMinor-o.LedgerMinor, actor, now)
+	}
+	o.ReceivedMinor = receivedMinor
+	o.ShortfallMinor = o.TotalMinor - receivedMinor
+	if creditDays {
+		days := int(int64(o.Days) * receivedMinor / o.TotalMinor)
+		if days < 1 {
+			return *o, ErrPayBadAmount
+		}
+		end, err := s.ent.ExtendAccount(o.AccountKey, days, now)
+		if err != nil {
+			return *o, err
+		}
+		o.Status, o.CreditedDays, o.ConfirmedBy = PayActive, days, actor
+		t, e := now, end
+		o.ConfirmedAt, o.EndsAt = &t, &e
+		s.auditLocked(actor, "confirm-partial-credit", o.ID, fmt.Sprintf("%s received %s days %d", o.Code, PayFormat(o.Way, receivedMinor), days))
+		s.notify("active", *o)
+	} else {
+		o.Status = PayPartial
+		s.auditLocked(actor, "confirm-partial", o.ID, fmt.Sprintf("%s received %s short %s", o.Code, PayFormat(o.Way, receivedMinor), PayFormat(o.Way, o.ShortfallMinor)))
+		s.notify("partial", *o)
+	}
+	return *o, s.save()
+}
+
+func (s *PayService) Reject(id, actor, reason string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(reason) == "" {
+		return PayOrder{}, ErrPayNeedReason
+	}
+	s.expireLocked(s.now())
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if (o.Status != PayCreated && o.Status != PayClaimed && o.Status != PayPartial && o.Status != PayExpired) || o.LedgerMinor > 0 {
+		return *o, ErrPayBadState // money already posted: use Refund
+	}
+	o.Status, o.RejectReason = PayRejected, reason
+	if o.TxHash != "" && s.st.HashOwner[o.TxHash] == o.ID {
+		delete(s.st.HashOwner, o.TxHash) // released so the customer can send the right proof
+	}
+	s.auditLocked(actor, "reject", o.ID, reason)
+	s.notify("rejected", *o)
+	return *o, s.save()
+}
+
+// Refund: money goes back the same way the customer paid (done outside, in Bybit or the bank).
+func (s *PayService) Refund(id, actor, reason string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if strings.TrimSpace(reason) == "" {
+		return PayOrder{}, ErrPayNeedReason
+	}
+	now := s.now()
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if o.Status != PayActive && o.Status != PayPartial {
+		return *o, ErrPayBadState
+	}
+	if o.CreditedDays > 0 {
+		if err := s.ent.ReduceAccount(o.AccountKey, o.CreditedDays, now); err != nil {
+			return *o, err
+		}
+	}
+	if o.LedgerMinor > 0 {
+		back := o.LedgerMinor
+		s.ledgerLocked(o, "refund", -back, actor, now)
+	}
+	o.Status, o.RejectReason = PayRefunded, reason
+	s.auditLocked(actor, "refund", o.ID, reason)
+	return *o, s.save()
+}
+
+// ---------- unmatched payments inbox ----------
+
+func (s *PayService) candidatesLocked(way string, amount int64, now time.Time) []PayOrder {
+	var out []PayOrder
+	hold := time.Duration(s.st.Settings.ClaimedHoldHours) * time.Hour
+	for _, o := range s.st.Orders {
+		if o.Way != way || o.TotalMinor != amount {
+			continue
+		}
+		switch o.Status {
+		case PayCreated, PayClaimed, PayPartial, PayRejected:
+			out = append(out, *o)
+		case PayExpired:
+			if now.Sub(o.ExpiresAt) <= hold {
+				out = append(out, *o)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
+func (s *PayService) AddUnmatched(actor, way string, amount int64, receivedAt time.Time, ref string) (PayUnmatched, []PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := payWays[way]; !ok || amount <= 0 {
+		return PayUnmatched{}, nil, ErrPayBadAmount
+	}
+	now := s.now()
+	u := &PayUnmatched{ID: payNewID("um_"), Way: way, AmountMinor: amount, ReceivedAt: receivedAt, Reference: ref, AddedBy: actor, CreatedAt: now}
+	s.st.Unmatched = append(s.st.Unmatched, u)
+	s.auditLocked(actor, "unmatched-add", u.ID, fmt.Sprintf("%s %s", way, PayFormat(way, amount)))
+	return *u, s.candidatesLocked(way, amount, now), s.save()
+}
+
+func (s *PayService) ListUnmatched() []PayUnmatched {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []PayUnmatched{}
+	for _, u := range s.st.Unmatched {
+		if u.MatchedOrderID == "" {
+			out = append(out, *u)
+		}
+	}
+	return out
+}
+
+func (s *PayService) MatchUnmatched(actor, unmatchedID, orderID string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	var u *PayUnmatched
+	for _, x := range s.st.Unmatched {
+		if x.ID == unmatchedID && x.MatchedOrderID == "" {
+			u = x
+		}
+	}
+	o, ok := s.st.Orders[orderID]
+	if u == nil || !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if o.Way != u.Way || o.TotalMinor != u.AmountMinor {
+		return *o, ErrPayMismatch
+	}
+	u.MatchedOrderID = o.ID
+	if o.ClaimNote == "" {
+		o.ClaimNote = u.Reference
+	}
+	res, err := s.confirmLocked(o, actor, u.AmountMinor, now)
+	if err != nil {
+		u.MatchedOrderID = ""
+		return res, err
+	}
+	s.auditLocked(actor, "unmatched-match", u.ID, o.ID)
+	return res, s.save()
+}
+
+// ---------- owner reads ----------
+
+func (s *PayService) Pending() []PayOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.expireLocked(s.now()) > 0 {
+		s.save()
+	}
+	out := []PayOrder{}
+	for _, o := range s.st.Orders {
+		if o.Status == PayClaimed || o.Status == PayPartial {
+			out = append(out, *o)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].CreatedAt, out[j].CreatedAt
+		if out[i].ClaimedAt != nil {
+			a = *out[i].ClaimedAt
+		}
+		if out[j].ClaimedAt != nil {
+			b = *out[j].ClaimedAt
+		}
+		return a.Before(b)
+	})
+	return out
+}
+
+func (s *PayService) GetAdmin(id string) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	return *o, nil
+}
+
+func (s *PayService) LedgerRows() []PayLedgerRow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]PayLedgerRow(nil), s.st.Ledger...)
+}
+
+func (s *PayService) AuditRows() []PayAudit {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]PayAudit(nil), s.st.Audit...)
+}
+
+type PayWayTotals struct {
+	Currency string `json:"currency"`
+	Net      string `json:"net"`
+	NetMinor int64  `json:"netMinor"`
+	USDCents int64  `json:"usdCents"`
+	Sales    int    `json:"sales"`
+	Refunds  int    `json:"refunds"`
+}
+
+type PayDaySummary struct {
+	Date           string                  `json:"date"`
+	Ways           map[string]PayWayTotals `json:"ways"`
+	OrdersByStatus map[string]int          `json:"ordersByStatus"`
+}
+
+// Summary for the 23:00 reconciliation. day is any time inside the wanted day (settings timezone).
+func (s *PayService) Summary(day time.Time) PayDaySummary {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.loc()
+	d := day.In(l)
+	start := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, l)
+	end := start.AddDate(0, 0, 1)
+	out := PayDaySummary{Date: start.Format("2006-01-02"), Ways: map[string]PayWayTotals{}, OrdersByStatus: map[string]int{}}
+	for _, r := range s.st.Ledger {
+		if r.CreatedAt.Before(start) || !r.CreatedAt.Before(end) {
+			continue
+		}
+		t := out.Ways[r.Way]
+		t.Currency = r.Currency
+		t.NetMinor += r.ReceivedMinor
+		t.USDCents += r.USDCents
+		if r.Kind == "sale" {
+			t.Sales++
+		}
+		if r.Kind == "refund" {
+			t.Refunds++
+		}
+		t.Net = PayFormat(r.Way, t.NetMinor)
+		out.Ways[r.Way] = t
+	}
+	for _, o := range s.st.Orders {
+		if !o.CreatedAt.Before(start) && o.CreatedAt.Before(end) {
+			out.OrdersByStatus[o.Status]++
+		}
+	}
+	return out
+}
+
+func (s *PayService) Settings() PaySettings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, _ := json.Marshal(s.st.Settings)
+	var c PaySettings
+	json.Unmarshal(b, &c)
+	return c
+}
+
+// UpdateSettings applies fn to a copy, validates, bumps the version, logs before/after.
+func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before, _ := json.Marshal(s.st.Settings)
+	var c PaySettings
+	json.Unmarshal(before, &c)
+	fn(&c)
+	if c.WindowMin < 10 || c.WindowMin > 240 || c.ExtendMin < 0 || c.ClaimedHoldHours < 1 {
+		return ErrPayBadSettings
+	}
+	if _, err := time.LoadLocation(c.TZ); err != nil {
+		return ErrPayBadSettings
+	}
+	for plan, m := range c.Prices {
+		if _, ok := payPlanDays[plan]; !ok {
+			return ErrPayBadSettings
+		}
+		for way, v := range m {
+			if _, ok := payWays[way]; !ok || v < 0 {
+				return ErrPayBadSettings
+			}
+		}
+	}
+	for way, on := range c.WaysOn {
+		if _, ok := payWays[way]; !ok {
+			return ErrPayBadSettings
+		}
+		if on { // a way can only be switched on when all three prices are set
+			for plan := range payPlanDays {
+				if c.Prices[plan][way] <= 0 {
+					return ErrPayBadSettings
+				}
+			}
+		}
+	}
+	c.Version = s.st.Settings.Version + 1
+	s.st.Settings = c
+	s.st.fix()
+	after, _ := json.Marshal(c)
+	s.auditLocked(actor, "settings", "settings", fmt.Sprintf("before=%s after=%s", before, after))
+	return s.save()
+}
+
+// ---------- views ----------
+
+type PayOrderView struct {
+	ID              string            `json:"id"`
+	Code            string            `json:"code"`
+	Plan            string            `json:"plan"`
+	Way             string            `json:"way"`
+	Network         string            `json:"network,omitempty"`
+	Currency        string            `json:"currency"`
+	Status          string            `json:"status"`
+	Amount          string            `json:"amount"` // exact number to type, no symbol
+	AmountMinor     int64             `json:"amountMinor"`
+	ExpiresAt       time.Time         `json:"expiresAt"`
+	CanExtend       bool              `json:"canExtend"`
+	ShortfallAmount string            `json:"shortfallAmount,omitempty"`
+	RejectReason    string            `json:"rejectReason,omitempty"`
+	EndsAt          *time.Time        `json:"endsAt,omitempty"`
+	PayTo           map[string]string `json:"payTo"`
+	Notice          string            `json:"notice"`
+}
+
+func (s *PayService) View(o PayOrder) PayOrderView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	v := PayOrderView{
+		ID: o.ID, Code: o.Code, Plan: o.Plan, Way: o.Way, Network: o.Network, Currency: o.Currency,
+		Status: o.Status, Amount: PayFormat(o.Way, o.TotalMinor), AmountMinor: o.TotalMinor,
+		ExpiresAt: o.ExpiresAt, RejectReason: o.RejectReason, EndsAt: o.EndsAt, Notice: payNotice,
+		CanExtend: o.Status == PayCreated && !o.Extended && now.Before(o.ExpiresAt) && !now.Add(15*time.Minute).Before(o.ExpiresAt),
+		PayTo:     map[string]string{},
+	}
+	if o.ShortfallMinor > 0 && o.Status == PayPartial {
+		v.ShortfallAmount = PayFormat(o.Way, o.ShortfallMinor)
+	}
+	d := s.st.Settings.Details[o.Way]
+	if o.Way == "usdt" {
+		v.PayTo["bybit_uid"] = d["bybit_uid"]
+	} else {
+		for k, val := range d {
+			v.PayTo[k] = val
+		}
+	}
+	return v
+}
+
+// WhatToLook is the plain line shown to the owner under each claim.
+func PayWhatToLook(o PayOrder) string {
+	amt := PayFormat(o.Way, o.TotalMinor)
+	switch {
+	case o.Way == "usdt":
+		return fmt.Sprintf("Bybit > Assets > Transfer history > %s USDT, sender UID %s, status Success, inside the window.", amt, o.ClaimNote)
+	case o.Way == "sbp":
+		return fmt.Sprintf("Bank app > incoming > %s RUB with kopecks, comment %s, inside the window.", amt, o.Code)
+	default:
+		return fmt.Sprintf("Bank alert > NGN %s, narration %s, inside the window.", amt, o.Code)
+	}
+}

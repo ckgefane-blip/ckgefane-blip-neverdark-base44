@@ -1,0 +1,5 @@
+-keep class transportmanager.** { *; }
+-keep interface transportmanager.** { *; }
+-keep class go.** { *; }
+-dontwarn transportmanager.**
+-dontwarn go.**

@@ -1,0 +1,8 @@
+name = "edge-r5"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+RELAY_PORT_TLS = "2096"
+RELAY_PORT_HTTP = "2095"

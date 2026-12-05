@@ -1,0 +1,11 @@
+{
+  "name": "neverdark-edge-r5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/vless.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

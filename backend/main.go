@@ -1,0 +1,38 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	dataPath := os.Getenv("DATA_FILE")
+	if dataPath == "" {
+		dataPath = "data/state.json"
+	}
+
+	store, err := NewStore(dataPath)
+	if err != nil {
+		log.Fatalf("store init failed: %v", err)
+	}
+
+	srv := NewServer(store)
+	if srv.paySvc != nil {
+		stop := make(chan struct{})
+		defer close(stop)
+		go srv.paySvc.RunExpiry(stop, time.Minute)
+	}
+	StartTelegramBotIfConfigured(store)
+	log.Printf("NEVERDARK Control Plane listening on :%s (data=%s)", port, dataPath)
+	address := ":" + port
+	if envBool("ND_CHECKOUT_SANDBOX") {
+		address = "127.0.0.1:" + port
+	}
+	log.Fatal(http.ListenAndServe(address, srv.Handler()))
+}
