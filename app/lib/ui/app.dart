@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../l10n/v0_strings.dart';
 import '../data/pay_api.dart';
@@ -12,6 +13,7 @@ import '../features/pay/howto_screen.dart';
 import '../features/pay/pay_controller.dart';
 import '../features/pay/pay_flow_sheet.dart';
 import '../platform/android_vpn_bridge.dart';
+import '../services/app_update.dart';
 import '../services/control_plane_client.dart';
 import '../theme/tokens.dart';
 import 'payment_webview.dart';
@@ -151,6 +153,15 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   DateTime? _lastHeartbeat;
   String _lastReportedState = 'DISCONNECTED';
   String _signedPolicyVersion = '';
+  // App-update state, from the signed policy's appUpdate block (see
+  // _syncAccountFromBackend). Null until the policy has been fetched once;
+  // no banner is ever shown before that, and never on a failed fetch.
+  AppUpdateInfo? _latestAppUpdate;
+  String _installedAppVersion = '';
+  int _installedAppBuild = 0;
+  // Full "version+build" the user dismissed the update card for. The card
+  // reappears when a newer build is published, without extra state.
+  String _updateDismissedForVersion = '';
 
   @override
   void initState() {
@@ -332,8 +343,62 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       }
     }
     final policyRes = await ControlPlaneClient.fetchSignedPolicy(_controlPlaneUrl);
-    if (mounted && policyRes['_ok'] == true && policyRes['version'] != null) {
-      setState(() => _signedPolicyVersion = policyRes['version'].toString());
+    if (!mounted || policyRes['_ok'] != true) return;
+    // The policy lives under the "policy" key of the signed response; the
+    // top level has no "version" key, so read it from there. The appUpdate
+    // block is part of that signed payload.
+    final policyRaw = policyRes['policy'];
+    final policy = policyRaw is Map<String, dynamic>
+        ? policyRaw
+        : policyRaw is Map
+            ? Map<String, dynamic>.from(policyRaw)
+            : null;
+    if (policy == null) return;
+    final appUpdateRaw = policy['appUpdate'];
+    final update = AppUpdateInfo.fromPolicy(
+      appUpdateRaw is Map<String, dynamic>
+          ? appUpdateRaw
+          : appUpdateRaw is Map
+              ? Map<String, dynamic>.from(appUpdateRaw)
+              : null,
+    );
+    String installedVersion = '';
+    int installedBuild = 0;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      installedVersion = info.version;
+      installedBuild = int.tryParse(info.buildNumber) ?? 0;
+    } catch (_) {
+      // Installed version unknown: show no banner rather than a wrong one.
+    }
+    final lastSeen = await ControlPlaneClient.loadLastSeenAppVersion();
+    final showWhatsNew = shouldShowWhatsNew(
+      lastSeenFullVersion: lastSeen,
+      installedVersion: installedVersion,
+      installedBuild: installedBuild,
+      latest: update,
+    );
+    if (mounted) {
+      setState(() {
+        if (policy['version'] != null) {
+          _signedPolicyVersion = policy['version'].toString();
+        }
+        _latestAppUpdate = update;
+        _installedAppVersion = installedVersion;
+        _installedAppBuild = installedBuild;
+      });
+    }
+    if (installedVersion.isEmpty) return;
+    final installedFull = '$installedVersion+$installedBuild';
+    if (showWhatsNew) {
+      // Record it now, before showing, so the sheet appears exactly once
+      // per version even if the app is killed while it is open.
+      await ControlPlaneClient.saveLastSeenAppVersion(installedFull);
+      if (mounted) _showWhatsNewSheet(update.releaseNotes, installedVersion);
+    } else if (lastSeen == null) {
+      // First launch with a version on record: remember it silently, so a
+      // future update is detected, without showing a sheet for a fresh install.
+      await ControlPlaneClient.saveLastSeenAppVersion(installedFull);
     }
   }
 
@@ -712,6 +777,7 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                 children: [
                   _buildHeader(context, c),
                   if (_bannerVisible) _buildBanner(c),
+                  if (_showUpdateCard) _buildUpdateCard(c),
                   Expanded(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
@@ -888,6 +954,113 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
             child: Icon(Icons.close, size: 14, color: c.textSecondary),
           ),
         ],
+      ),
+    );
+  }
+
+  /// True when the "Update Available" card belongs on screen: the policy
+  /// named a newer build than the installed one, and the user has not
+  /// dismissed the card for that exact build.
+  bool get _showUpdateCard {
+    final update = _latestAppUpdate;
+    if (update == null || !update.isUsable) return false;
+    if (_installedAppVersion.isEmpty) return false;
+    if (!isUpdateAvailable(
+      installedVersion: _installedAppVersion,
+      installedBuild: _installedAppBuild,
+      latest: update,
+    )) {
+      return false;
+    }
+    return _updateDismissedForVersion != '${update.latestVersion}+${update.latestBuild}';
+  }
+
+  Widget _buildUpdateCard(NdColors c) {
+    final update = _latestAppUpdate!;
+    final label = 'v${update.latestVersion} (build ${update.latestBuild})';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: c.accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.system_update_outlined, size: 18, color: c.accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Update Available',
+                  style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'NEVERDARK $label is ready to download.',
+                  style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () => AndroidVpnBridge.openUrl(update.apkUrl),
+            child: const Text('Update'),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: () => setState(
+              () => _updateDismissedForVersion = '${update.latestVersion}+${update.latestBuild}',
+            ),
+            child: Icon(Icons.close, size: 14, color: c.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows the release notes for the version just installed, once. Only
+  /// called when shouldShowWhatsNew already said yes, so [notes] is
+  /// non-empty and describes the installed version.
+  void _showWhatsNewSheet(List<String> notes, String version) {
+    final c = _colors(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              "What's new in v$version",
+              style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            for (final note in notes) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('•  ', style: TextStyle(color: c.accent, fontSize: 13)),
+                  Expanded(
+                    child: Text(note, style: TextStyle(color: c.textPrimary, fontSize: 13)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
       ),
     );
   }

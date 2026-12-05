@@ -88,6 +88,24 @@ class ControlPlaneClient {
     } catch (_) {}
   }
 
+  static const _kLastSeenAppVersion = 'nd_last_seen_app_version';
+
+  /// The "version+build" the "What's new" sheet was last shown for (or
+  /// recorded silently on first launch). Null when nothing was recorded yet.
+  static Future<String?> loadLastSeenAppVersion() async {
+    try {
+      return await _storage.read(key: _kLastSeenAppVersion);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveLastSeenAppVersion(String version) async {
+    try {
+      await _storage.write(key: _kLastSeenAppVersion, value: version);
+    } catch (_) {}
+  }
+
   static Future<void> wipeLocal() async {
     try {
       await _storage.deleteAll();
