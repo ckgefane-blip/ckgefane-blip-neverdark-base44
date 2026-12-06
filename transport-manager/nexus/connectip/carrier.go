@@ -55,6 +55,10 @@ func (t *Tunnel) ReceivePacket(ctx context.Context) ([]byte, error) {
 	return payload[size:], nil
 }
 
+func ValidIPPacket(p []byte) bool {
+	return validIPPacket(p)
+}
+
 func validIPPacket(p []byte) bool {
 	if len(p) == 0 {
 		return false
@@ -190,15 +194,34 @@ func openTunnel(ctx context.Context, conn *quic.Conn, req *http.Request) (*Clien
 // Handler admits only authenticated devices explicitly accepted by authorize.
 // serve owns the packet path for the lifetime of the request.
 func Handler(authorize func(*http.Request) bool, serve func(context.Context, *Tunnel)) http.Handler {
+	return HandlerWithContext(func(r *http.Request) (context.Context, bool) {
+		if authorize == nil || !authorize(r) {
+			return nil, false
+		}
+		return r.Context(), true
+	}, serve)
+}
+
+// HandlerWithContext is like Handler but allows authorize to attach session
+// metadata to the context passed to serve.
+func HandlerWithContext(authorize func(*http.Request) (context.Context, bool), serve func(context.Context, *Tunnel)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect || r.Proto != protocol || r.URL.Path != tunnelPath || r.Header.Get(capsuleHeader) != "?1" {
 			http.Error(w, "CONNECT-IP required", http.StatusBadRequest)
 			return
 		}
 		if r.TLS == nil || r.TLS.Version != tls.VersionTLS13 || r.TLS.CurveID != tls.X25519MLKEM768 || len(r.TLS.VerifiedChains) == 0 ||
-			authorize == nil || !authorize(r) {
+			authorize == nil {
 			http.Error(w, "device authorization required", http.StatusForbidden)
 			return
+		}
+		ctx, ok := authorize(r)
+		if !ok {
+			http.Error(w, "device authorization required", http.StatusForbidden)
+			return
+		}
+		if ctx == nil {
+			ctx = r.Context()
 		}
 		streamer, ok := w.(http3.HTTPStreamer)
 		if !ok || serve == nil {
@@ -209,6 +232,6 @@ func Handler(authorize func(*http.Request) bool, serve func(context.Context, *Tu
 		w.WriteHeader(http.StatusOK)
 		stream := streamer.HTTPStream()
 		defer stream.Close()
-		serve(r.Context(), &Tunnel{stream: stream})
+		serve(ctx, &Tunnel{stream: stream})
 	})
 }

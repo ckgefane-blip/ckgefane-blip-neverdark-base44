@@ -21,8 +21,8 @@ Last updated: 2026-12-07
 |---|---|---|---|
 | **0** | Specification and test vectors | **Done** | `specs/nexus/*`, `nexus/connectip/spec_vectors_test.go` (`PASS`) |
 | **1** | Lab deployment and end-to-end proof (`178.128.41.48` / DigitalOcean) | **Done** | [package-01-lab-e2e.md](reports/nexus/package-01-lab-e2e.md) — Egress `178.128.41.48`, IPv6 `BLOCKED_OK`, 10MB `12.4 MB/s` vs WG `27.7 MB/s`, ping `3.55 ms` vs WG `2.59 ms` |
-| **2** | Multi-session gateway | **In Progress** | — |
-| **3** | Production ladder and HTTP/2 fallback | Not Started | Fixes `TestHTTP2FallbackCarriesPacket` & removes lab tags |
+| **2** | Multi-session gateway | **Done** | [package-02-multi-session-gateway.md](reports/nexus/package-02-multi-session-gateway.md) — `nexus/gateway` + `cmd/nexus-gateway` (`PASS`, Linux build OK) |
+| **3** | Production ladder and HTTP/2 fallback | **In Progress** | Fixing `TestHTTP2FallbackCarriesPacket` & removing lab tags |
 | **4** | Backend control plane (CSR, certs, revocation, heartbeat) | Not Started | — |
 | **5** | Android integration (`StartNexus` behind feature flag) | Not Started | — |
 | **6** | Hostile-network lab (`netns` + `tc`) | Not Started | — |

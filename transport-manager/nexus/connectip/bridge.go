@@ -76,20 +76,31 @@ func Bridge(ctx context.Context, tunnel *Tunnel, dev PacketDevice, devicePrefixe
 	return first
 }
 
-func assignedAddress(packet []byte, prefixes []netip.Prefix, source bool) bool {
+// PacketAddrs validates an IPv4 or IPv6 packet and returns its source and destination addresses.
+func PacketAddrs(packet []byte) (src, dst netip.Addr, ok bool) {
 	if !validIPPacket(packet) {
-		return false
+		return netip.Addr{}, netip.Addr{}, false
 	}
 	offset, size := 12, 4
 	if packet[0]>>4 == 6 {
 		offset, size = 8, 16
 	}
-	if !source {
-		offset += size
+	s, ok1 := netip.AddrFromSlice(packet[offset : offset+size])
+	d, ok2 := netip.AddrFromSlice(packet[offset+size : offset+2*size])
+	if !ok1 || !ok2 || s.Is4In6() || d.Is4In6() {
+		return netip.Addr{}, netip.Addr{}, false
 	}
-	addr, ok := netip.AddrFromSlice(packet[offset : offset+size])
-	if !ok || addr.Is4In6() {
+	return s, d, true
+}
+
+func assignedAddress(packet []byte, prefixes []netip.Prefix, source bool) bool {
+	src, dst, ok := PacketAddrs(packet)
+	if !ok {
 		return false
+	}
+	addr := dst
+	if source {
+		addr = src
 	}
 	for _, prefix := range prefixes {
 		if prefix.Contains(addr) {
