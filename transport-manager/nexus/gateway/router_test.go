@@ -133,6 +133,10 @@ func newTestPKI(t *testing.T) *testPKI {
 }
 
 func (p *testPKI) issueDevice(t *testing.T, serial int64, notBefore, notAfter time.Time) (tls.Certificate, [32]byte) {
+	return p.issueDeviceIP(t, serial, notBefore, notAfter, nil)
+}
+
+func (p *testPKI) issueDeviceIP(t *testing.T, serial int64, notBefore, notAfter time.Time, ips []net.IP) (tls.Certificate, [32]byte) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -145,6 +149,7 @@ func (p *testPKI) issueDevice(t *testing.T, serial int64, notBefore, notAfter ti
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		IPAddresses:  ips,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, p.caCert, pub, p.caKey)
 	if err != nil {
@@ -410,5 +415,34 @@ func TestRevocationExpiredCertAndDrain(t *testing.T) {
 		ServerName:   "localhost",
 	}); err == nil {
 		t.Fatal("expected draining gateway to reject new session")
+	}
+}
+
+func TestCertificateAddressIsHonouredAndValidated(t *testing.T) {
+	router, _, pki, addr, cleanup := startTestGateway(t, 8)
+	defer cleanup()
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	valid := time.Now().Add(time.Hour)
+
+	good, fpGood := pki.issueDeviceIP(t, 40, time.Now().Add(-time.Minute), valid, []net.IP{net.ParseIP("198.51.100.77")})
+	client, err := connectip.Dial(ctx, addr, &tls.Config{RootCAs: pki.caPool, Certificates: []tls.Certificate{good}, ServerName: "localhost"})
+	if err != nil {
+		t.Fatalf("dial with in-pool SAN: %v", err)
+	}
+	defer client.Close()
+	router.mu.RLock()
+	sess := router.byDevice[fpGood]
+	router.mu.RUnlock()
+	if sess == nil || sess.AssignedIP.String() != "198.51.100.77" {
+		t.Fatalf("session did not use certificate address: %+v", sess)
+	}
+
+	for _, bad := range []string{"203.0.113.9", "198.51.100.1", "198.51.100.255", "198.51.100.77"} {
+		cert, _ := pki.issueDeviceIP(t, 41, time.Now().Add(-time.Minute), valid, []net.IP{net.ParseIP(bad)})
+		if c, err := connectip.Dial(ctx, addr, &tls.Config{RootCAs: pki.caPool, Certificates: []tls.Certificate{cert}, ServerName: "localhost"}); err == nil {
+			c.Close()
+			t.Fatalf("address %s should be rejected (outside pool, gateway, broadcast, or held by another device)", bad)
+		}
 	}
 }

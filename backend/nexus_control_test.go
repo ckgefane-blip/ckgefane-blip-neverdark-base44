@@ -92,6 +92,30 @@ func TestNexusControlLifecycle(t *testing.T) {
 	if ttl := devCert.NotAfter.Sub(devCert.NotBefore); ttl < 23*time.Hour || ttl > 25*time.Hour {
 		t.Fatalf("unexpected cert TTL: %v", ttl)
 	}
+	if len(devCert.IPAddresses) != 1 || devCert.IPAddresses[0].String() != regResp.AssignedIP {
+		t.Fatalf("cert SAN IP %v does not carry assigned IP %s", devCert.IPAddresses, regResp.AssignedIP)
+	}
+	if regResp.AssignedIP != "198.51.100.2" {
+		t.Fatalf("first device should get 198.51.100.2, got %s", regResp.AssignedIP)
+	}
+
+	// A second device must get a different address.
+	acc2 := store.RegisterAccount("dev-2", "Other", "android")
+	if _, err := store.ExtendAccount(acc2.Key, 30, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	body2, _ := json.Marshal(map[string]string{"deviceId": "dev-2", "csrPem": makeTestCSR(t)})
+	req2b := httptest.NewRequest(http.MethodPost, "/v1/nexus/devices/register", bytes.NewReader(body2))
+	req2b.Header.Set("X-Account-Key", acc2.Key)
+	rec2b := httptest.NewRecorder()
+	h.ServeHTTP(rec2b, req2b)
+	var reg2 struct {
+		AssignedIP string `json:"assignedIp"`
+	}
+	_ = json.Unmarshal(rec2b.Body.Bytes(), &reg2)
+	if reg2.AssignedIP == "" || reg2.AssignedIP == regResp.AssignedIP {
+		t.Fatalf("second device collided or empty: %q vs %q", reg2.AssignedIP, regResp.AssignedIP)
+	}
 
 	// 2. Renew keeps assignedIp.
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/nexus/devices/renew", bytes.NewReader(body))

@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -155,7 +156,7 @@ func (r *Router) AuthorizeRequest(req *http.Request) (context.Context, bool) {
 		}
 		r.pool.Release(existing.AssignedIP, fp)
 	}
-	ip, err := r.pool.Allocate(fp)
+	ip, err := r.assignAddress(cert, fp)
 	if err != nil {
 		r.mu.Unlock()
 		return nil, false
@@ -175,6 +176,27 @@ func (r *Router) AuthorizeRequest(req *http.Request) (context.Context, bool) {
 	r.mu.Unlock()
 
 	return context.WithValue(req.Context(), sessionCtxKey{}, sess), true
+}
+
+// assignAddress uses the tunnel address the control plane embedded in the device
+// certificate (one IPv4 SAN). Certificates without one fall back to the pool.
+func (r *Router) assignAddress(cert *x509.Certificate, fp [32]byte) (netip.Addr, error) {
+	switch len(cert.IPAddresses) {
+	case 0:
+		return r.pool.Allocate(fp)
+	case 1:
+		addr, ok := netip.AddrFromSlice(cert.IPAddresses[0])
+		if !ok {
+			return netip.Addr{}, errors.New("invalid certificate address")
+		}
+		addr = addr.Unmap()
+		if err := r.pool.Reserve(addr, fp); err != nil {
+			return netip.Addr{}, err
+		}
+		return addr, nil
+	default:
+		return netip.Addr{}, errors.New("certificate carries more than one tunnel address")
+	}
 }
 
 // ServeTunnel bridges packets for a single authenticated session until closed,

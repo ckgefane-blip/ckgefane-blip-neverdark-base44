@@ -1,15 +1,31 @@
 package com.otsi.neverdark.neverdark_vpn
 
+import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.VpnService
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import transportmanager.Transportmanager
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
 
@@ -19,6 +35,189 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingPrepareResult: MethodChannel.Result? = null
+
+    @Volatile private var updateState: String = "idle"
+    @Volatile private var updatePercent: Int = 0
+    @Volatile private var updateDownloadedBytes: Long = 0L
+    @Volatile private var updateTotalBytes: Long = 0L
+    @Volatile private var updateError: String = ""
+    @Volatile private var pendingInstallFile: File? = null
+    private var installReceiverRegistered = false
+
+    private val installResultReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+            when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    @Suppress("DEPRECATION")
+                    val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                    } else {
+                        intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    }
+                    if (confirmIntent != null) {
+                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(confirmIntent)
+                    }
+                }
+                PackageInstaller.STATUS_SUCCESS -> {
+                    updateState = "idle"
+                }
+                else -> {
+                    val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Install failed ($status)"
+                    if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                        updateState = "idle"
+                    } else {
+                        updateState = "error"
+                        updateError = msg
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ensureInstallReceiver() {
+        if (installReceiverRegistered) return
+        val filter = IntentFilter("com.otsi.neverdark.INSTALL_STATUS")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(installResultReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(installResultReceiver, filter)
+        }
+        installReceiverRegistered = true
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            pendingInstallFile = apkFile
+            updateState = "permission_required"
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            startActivity(intent)
+            return
+        }
+        if (NeverdarkVpnService.isRunning) {
+            try {
+                startService(Intent(this, NeverdarkVpnService::class.java).apply {
+                    action = NeverdarkVpnService.ACTION_DISCONNECT
+                })
+            } catch (_: Throwable) {
+            }
+        }
+        ensureInstallReceiver()
+        updateState = "installing"
+        thread {
+            var session: PackageInstaller.Session? = null
+            try {
+                val installer = packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setSize(apkFile.length())
+                }
+                val sessionId = installer.createSession(params)
+                session = installer.openSession(sessionId)
+                session.openWrite("base.apk", 0, apkFile.length()).use { out ->
+                    FileInputStream(apkFile).use { inp ->
+                        inp.copyTo(out, 64 * 1024)
+                    }
+                    session.fsync(out)
+                }
+                val cbIntent = Intent("com.otsi.neverdark.INSTALL_STATUS").setPackage(packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val pi = PendingIntent.getBroadcast(this, sessionId, cbIntent, flags)
+                session.commit(pi.intentSender)
+            } catch (t: Throwable) {
+                session?.abandon()
+                updateState = "error"
+                updateError = t.localizedMessage ?: "Failed to stage APK"
+            } finally {
+                try { session?.close() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun startInAppApkDownload(url: String, version: String, build: Int) {
+        if (updateState == "downloading") return
+        updateState = "downloading"
+        updatePercent = 0
+        updateDownloadedBytes = 0L
+        updateTotalBytes = 0L
+        updateError = ""
+        thread {
+            var conn: HttpURLConnection? = null
+            try {
+                val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                val safeVer = version.replace(Regex("[^0-9A-Za-z._-]"), "")
+                val outFile = File(updatesDir, "neverdark-vpn-v${safeVer}+${build}.apk")
+                val tmpFile = File(updatesDir, "neverdark-vpn-v${safeVer}+${build}.apk.tmp")
+
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    instanceFollowRedirects = true
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    throw RuntimeException("HTTP $code")
+                }
+                val total = conn.contentLengthLong.coerceAtLeast(0L)
+                updateTotalBytes = total
+                if (total > 0L && outFile.exists() && outFile.length() == total) {
+                    updateDownloadedBytes = total
+                    updatePercent = 100
+                    runOnUiThread {
+                        try {
+                            launchApkInstaller(outFile)
+                        } catch (t: Throwable) {
+                            updateState = "error"
+                            updateError = t.localizedMessage ?: "Failed to launch installer"
+                        }
+                    }
+                    return@thread
+                }
+                conn.inputStream.use { input ->
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            copied += n
+                            updateDownloadedBytes = copied
+                            if (total > 0) {
+                                updatePercent = ((copied * 100L) / total).toInt().coerceIn(0, 100)
+                            }
+                        }
+                    }
+                }
+                if (outFile.exists()) outFile.delete()
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                updatePercent = 100
+                runOnUiThread {
+                    try {
+                        launchApkInstaller(outFile)
+                    } catch (t: Throwable) {
+                        updateState = "error"
+                        updateError = t.localizedMessage ?: "Failed to launch installer"
+                    }
+                }
+            } catch (t: Throwable) {
+                updateState = "error"
+                updateError = t.localizedMessage ?: "Download failed"
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -151,9 +350,148 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "isIgnoringBatteryOptimizations" -> {
+                        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm != null) {
+                            pm.isIgnoringBatteryOptimizations(packageName)
+                        } else true
+                        result.success(ok)
+                    }
+
+                    "requestIgnoreBatteryOptimizations" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val intent = Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:$packageName"),
+                                )
+                                startActivity(intent)
+                            }
+                            result.success(true)
+                        } catch (_: Throwable) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                result.success(true)
+                            } catch (_: Throwable) {
+                                result.success(false)
+                            }
+                        }
+                    }
+
+                    "scheduleUpdateCheck" -> {
+                        val baseUrl = call.argument<String>("baseUrl") ?: ""
+                        val ver = call.argument<String>("installedVersion") ?: ""
+                        val build = call.argument<Int>("installedBuild") ?: 0
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                4042,
+                            )
+                        }
+                        UpdateCheckReceiver.saveConfigAndSchedule(this, baseUrl, ver, build)
+                        result.success(true)
+                    }
+
+                    "notifyAppUpdate" -> {
+                        val latestVer = call.argument<String>("latestVersion") ?: ""
+                        val latestBuild = call.argument<Int>("latestBuild") ?: 0
+                        val apkUrl = call.argument<String>("apkUrl") ?: ""
+                        UpdateCheckReceiver.showUpdateNotification(this, latestVer, latestBuild, apkUrl)
+                        result.success(true)
+                    }
+
+                    "downloadAndInstallUpdate" -> {
+                        val apkUrl = call.argument<String>("url") ?: ""
+                        val latestVer = call.argument<String>("version") ?: ""
+                        val latestBuild = call.argument<Int>("build") ?: 0
+                        if (apkUrl.isBlank()) {
+                            result.success(false)
+                        } else {
+                            startInAppApkDownload(apkUrl, latestVer, latestBuild)
+                            result.success(true)
+                        }
+                    }
+
+                    "getUpdateDownloadState" -> {
+                        result.success(
+                            mapOf(
+                                "state" to updateState,
+                                "percent" to updatePercent,
+                                "downloadedBytes" to updateDownloadedBytes,
+                                "totalBytes" to updateTotalBytes,
+                                "error" to updateError,
+                            )
+                        )
+                    }
+
+                    "nexusSetEnabled" -> {
+                        NexusEngine.setEnabled(this, call.argument<Boolean>("enabled") ?: false)
+                        result.success(true)
+                    }
+
+                    "nexusState" -> {
+                        result.success(
+                            mapOf(
+                                "enabled" to NexusEngine.isEnabled(this),
+                                "ready" to (NexusEngine.loadReady(this) != null),
+                                "needsRenewal" to NexusEngine.needsRenewal(this),
+                                "active" to NeverdarkVpnService.nexusActive,
+                            )
+                        )
+                    }
+
+                    "nexusProvision" -> {
+                        val baseUrl = call.argument<String>("baseUrl") ?: ""
+                        val accountKey = call.argument<String>("accountKey") ?: ""
+                        val deviceId = call.argument<String>("deviceId") ?: ""
+                        if (baseUrl.isBlank() || accountKey.isBlank() || deviceId.isBlank()) {
+                            result.success(mapOf("ok" to false, "error" to "baseUrl, accountKey and deviceId required"))
+                        } else {
+                            thread {
+                                val err = NexusEngine.provision(this, baseUrl, accountKey, deviceId)
+                                runOnUiThread {
+                                    result.success(mapOf("ok" to (err == null), "error" to (err ?: "")))
+                                }
+                            }
+                        }
+                    }
+
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        if (installReceiverRegistered) {
+            try {
+                unregisterReceiver(installResultReceiver)
+            } catch (_: Throwable) {
+            }
+            installReceiverRegistered = false
+        }
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val f = pendingInstallFile
+        if (f != null && f.exists() &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
+        ) {
+            pendingInstallFile = null
+            try {
+                launchApkInstaller(f)
+            } catch (t: Throwable) {
+                updateState = "error"
+                updateError = t.localizedMessage ?: "Install failed"
+            }
+        } else if (pendingInstallFile == null && updateState == "installing") {
+            updateState = "idle"
+        }
     }
 
     @Deprecated("Deprecated in Java")

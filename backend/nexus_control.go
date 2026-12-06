@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -55,7 +56,8 @@ type NexusControl struct {
 	slots        map[string]*NexusDeviceSlot // key: accountKey + ":" + deviceId
 	revoked      map[string]time.Time        // certSha256 -> revokedAt
 	gateways     map[string]*NexusGatewayStatus
-	nextHost     uint32
+	pool         netip.Prefix
+	ipOwner      map[string]string // assigned IP -> slot key
 	serial       int64
 }
 
@@ -66,9 +68,18 @@ func newNexusControl(dataDir string) (*NexusControl, error) {
 		slots:        make(map[string]*NexusDeviceSlot),
 		revoked:      make(map[string]time.Time),
 		gateways:     make(map[string]*NexusGatewayStatus),
-		nextHost:     2,
+		ipOwner:      make(map[string]string),
 		serial:       100,
 	}
+	cidr := strings.TrimSpace(os.Getenv("NEXUS_TUNNEL_CIDR"))
+	if cidr == "" {
+		cidr = "198.51.100.0/24" // must match the gateway -pool flag
+	}
+	pfx, err := netip.ParsePrefix(cidr)
+	if err != nil || !pfx.Addr().Is4() || pfx.Bits() < 16 || pfx.Bits() > 30 {
+		return nil, fmt.Errorf("invalid NEXUS_TUNNEL_CIDR %q", cidr)
+	}
+	nc.pool = pfx.Masked()
 
 	caCertPath := filepath.Join(dataDir, "nexus_ca.crt")
 	caKeyPath := filepath.Join(dataDir, "nexus_ca.key")
@@ -175,14 +186,11 @@ func (nc *NexusControl) issueFromCSR(accountKey, deviceID, csrPEM string, now ti
 	if slot != nil && slot.AssignedIP != "" {
 		assignedIP = slot.AssignedIP
 	} else {
-		// Deterministic /32 from 10.99.0.0/16 pool.
-		host := nc.nextHost
-		nc.nextHost++
-		if nc.nextHost >= 65534 {
-			nc.nextHost = 2
+		ip, err := nc.allocateIPLocked(slotKey)
+		if err != nil {
+			return nil, "", err
 		}
-		addr := netip.AddrFrom4([4]byte{10, 99, byte(host >> 8), byte(host)})
-		assignedIP = addr.String()
+		assignedIP = ip
 	}
 
 	nc.serial++
@@ -195,6 +203,8 @@ func (nc *NexusControl) issueFromCSR(accountKey, deviceID, csrPEM string, now ti
 		NotAfter:     expiresAt,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		// The gateway and the device both read the tunnel address from here.
+		IPAddresses: []net.IP{net.ParseIP(assignedIP)},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, nc.caCert, csr.PublicKey, nc.caKey)
 	if err != nil {
@@ -215,7 +225,45 @@ func (nc *NexusControl) issueFromCSR(accountKey, deviceID, csrPEM string, now ti
 	return newSlot, certPEM, nil
 }
 
+// allocateIPLocked returns the first free host address in the pool, skipping
+// the network address, the gateway (.1) and the broadcast address.
+func (nc *NexusControl) allocateIPLocked(slotKey string) (string, error) {
+	base := nc.pool.Addr().As4()
+	start := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
+	total := uint32(1) << (32 - nc.pool.Bits())
+	for i := uint32(2); i < total-1; i++ {
+		v := start + i
+		ip := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}).String()
+		if _, used := nc.ipOwner[ip]; !used {
+			nc.ipOwner[ip] = slotKey
+			return ip, nil
+		}
+	}
+	return "", errors.New("NEXUS tunnel address pool exhausted")
+}
+
+// gatewayCAPEM returns the public CA certificate that signed the gateway's TLS
+// certificate. It is operator-provided (a public certificate, not a secret).
+func (nc *NexusControl) gatewayCAPEM(dataDir string) string {
+	b, err := os.ReadFile(filepath.Join(dataDir, "nexus_gateway_ca.pem"))
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func (s *Server) dataDir() string {
+	if s.store != nil && s.store.filePath != "" {
+		return filepath.Dir(s.store.filePath)
+	}
+	return "data"
+}
+
+var nexusInitMu sync.Mutex
+
 func (s *Server) ensureNexus() *NexusControl {
+	nexusInitMu.Lock()
+	defer nexusInitMu.Unlock()
 	if s.nexus == nil {
 		dataDir := "data"
 		if s.store != nil && s.store.filePath != "" {
@@ -286,6 +334,10 @@ func (s *Server) handleNexusRegisterDevice(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	nc := s.ensureNexus()
+	if nc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "nexus unavailable"})
+		return
+	}
 	slot, certPEM, err := nc.issueFromCSR(key, strings.TrimSpace(req.DeviceID), req.CSRPEM, time.Now().UTC())
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -296,6 +348,8 @@ func (s *Server) handleNexusRegisterDevice(w http.ResponseWriter, r *http.Reques
 		"nexusEnabled":  nc.enabled,
 		"deviceCertPem": certPEM,
 		"caPem":         nc.caPEM,
+		"gatewayCaPem":  nc.gatewayCAPEM(s.dataDir()),
+		"gateway":       strings.TrimSpace(os.Getenv("NEXUS_GATEWAY_ENDPOINT")),
 		"assignedIp":    slot.AssignedIP,
 		"certSha256":    slot.CertSHA256,
 		"expiresAt":     slot.ExpiresAt.Format(time.RFC3339),

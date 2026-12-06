@@ -31,9 +31,6 @@ type NexusLabSession struct {
 // StartNexusLab opens the isolated NEXUS carrier and attaches the supplied TUN.
 // The caller still owns the original descriptor and its OS routing policy.
 func StartNexusLab(fd int32, gateway, addresses string, gatewayCA, deviceCertificate, deviceKey []byte, protector SocketProtector) (*NexusLabSession, error) {
-	if fd < 0 || protector == nil {
-		return nil, errors.New("NEXUS needs a native TUN and socket protection")
-	}
 	var prefixes []netip.Prefix
 	for _, address := range strings.Split(addresses, ",") {
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(address))
@@ -49,6 +46,31 @@ func StartNexusLab(fd int32, gateway, addresses string, gatewayCA, deviceCertifi
 	cert, err := tls.X509KeyPair(deviceCertificate, deviceKey)
 	if err != nil {
 		return nil, errors.New("invalid NEXUS lab device credential")
+	}
+	return startNexusSession(fd, gateway, prefixes, roots, cert, protector)
+}
+
+// StartNexus is the production entry point. The device key stays in the Android
+// Keystore; signer only signs digests. The tunnel address comes from the
+// control-plane-issued certificate, so the app cannot choose its own address.
+func StartNexus(fd int32, gateway string, gatewayCA, deviceCertPEM []byte, signer NexusSigner, protector SocketProtector) (*NexusLabSession, error) {
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(gatewayCA) {
+		return nil, errors.New("invalid NEXUS gateway CA")
+	}
+	cert, prefix, err := nexusCredential(signer, deviceCertPEM)
+	if err != nil {
+		return nil, err
+	}
+	if cert.Leaf != nil && time.Now().After(cert.Leaf.NotAfter) {
+		return nil, errors.New("NEXUS device certificate expired")
+	}
+	return startNexusSession(fd, gateway, []netip.Prefix{prefix}, roots, cert, protector)
+}
+
+func startNexusSession(fd int32, gateway string, prefixes []netip.Prefix, roots *x509.CertPool, cert tls.Certificate, protector SocketProtector) (*NexusLabSession, error) {
+	if fd < 0 || protector == nil {
+		return nil, errors.New("NEXUS needs a native TUN and socket protection")
 	}
 	remote, err := net.ResolveUDPAddr("udp", gateway)
 	if err != nil {

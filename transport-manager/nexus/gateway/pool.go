@@ -77,6 +77,27 @@ func (p *IPPool) Allocate(deviceSHA256 [32]byte) (netip.Addr, error) {
 	return netip.Addr{}, ErrPoolExhausted
 }
 
+// Reserve assigns a specific address (taken from the device certificate) to
+// deviceSHA256. It fails if the address is outside the pool, is the gateway or
+// network address, or is already held by a different device.
+func (p *IPPool) Reserve(addr netip.Addr, deviceSHA256 [32]byte) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !addr.Is4() || !p.prefix.Contains(addr) || addr == p.gateway || addr == p.prefix.Addr() {
+		return errors.New("address is not assignable from this pool")
+	}
+	last := addOffset4(p.prefix.Addr().As4(), uint32(1)<<(32-p.prefix.Bits())-1)
+	if addr == last {
+		return errors.New("address is the broadcast address")
+	}
+	if owner, busy := p.inUse[addr]; busy && owner != deviceSHA256 {
+		return errors.New("address already in use by another device")
+	}
+	p.inUse[addr] = deviceSHA256
+	p.sticky[deviceSHA256] = addr
+	return nil
+}
+
 // Release frees an address when a session closes.
 func (p *IPPool) Release(addr netip.Addr, deviceSHA256 [32]byte) {
 	p.mu.Lock()

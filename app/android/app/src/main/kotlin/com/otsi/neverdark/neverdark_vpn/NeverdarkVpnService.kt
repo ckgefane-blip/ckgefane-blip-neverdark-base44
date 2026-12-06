@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import org.json.JSONObject
+import transportmanager.NexusLabSession
 import transportmanager.SocketProtector
 import transportmanager.Transportmanager
 import java.net.HttpURLConnection
@@ -103,6 +104,10 @@ class NeverdarkVpnService : VpnService() {
             private set
         @Volatile var connectionPhase: String = "DISCONNECTED"
             private set
+        /** True only while the NEXUS engine (flag-gated, default off) owns the tunnel. */
+        @Volatile var nexusActive: Boolean = false
+            private set
+        private const val NEXUS_MTU = 1280
 
         private val diagnosticLogs = CopyOnWriteArrayList<String>()
 
@@ -121,7 +126,8 @@ class NeverdarkVpnService : VpnService() {
             } catch (_: Throwable) {
                 null
             }
-            val goState = snap?.state ?: if (isRunning) "CONNECTING" else "DISCONNECTED"
+            val nexus = nexusActive
+            val goState = if (nexus) connectionPhase else (snap?.state ?: if (isRunning) "CONNECTING" else "DISCONNECTED")
             val effectiveState = when {
                 pausedForPortal -> "PORTAL_PAUSED"
                 captivePortalDetected && !isRunning -> "CAPTIVE_PORTAL"
@@ -134,10 +140,10 @@ class NeverdarkVpnService : VpnService() {
                 "native" to true,
                 "state" to effectiveState,
                 "phase" to connectionPhase,
-                "protected" to (snap?.getProtected() ?: false),
-                "protocol" to (snap?.protocol ?: ""),
-                "rung" to (snap?.rung ?: "R1"),
-                "endpointLabel" to (snap?.endpointLabel ?: ""),
+                "protected" to (if (nexus) connectionPhase == "CONNECTED" else (snap?.getProtected() ?: false)),
+                "protocol" to (if (nexus) "NEXUS/HTTP3" else (snap?.protocol ?: "")),
+                "rung" to (if (nexus) "NEXUS" else (snap?.rung ?: "R1")),
+                "endpointLabel" to (if (nexus) "NEXUS lab gateway" else (snap?.endpointLabel ?: "")),
                 "rxBytes" to (snap?.rxBytes ?: 0L),
                 "txBytes" to (snap?.txBytes ?: 0L),
                 "latencyMs" to (snap?.latencyMs ?: 0L),
@@ -181,6 +187,7 @@ class NeverdarkVpnService : VpnService() {
     private val watchdogExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private var watchdogTask: ScheduledFuture<*>? = null
     @Volatile private var watchdogMisses: Int = 0
+    private var nexusSession: NexusLabSession? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -198,7 +205,17 @@ class NeverdarkVpnService : VpnService() {
                 appendLog("Disconnect requested by user")
                 worker.execute {
                     stopTunnelLocked()
-                    stopSelf()
+                    if (activeServerConfig.isNotBlank()) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            stopForeground(STOP_FOREGROUND_DETACH)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            stopForeground(false)
+                        }
+                        updateNotification("Disconnected")
+                    } else {
+                        stopSelf()
+                    }
                 }
                 return START_NOT_STICKY
             }
@@ -286,6 +303,14 @@ class NeverdarkVpnService : VpnService() {
         countryConfirmed = false
         watchdogMisses = 0
 
+        // NEXUS is opt-in (flag defaults to OFF). If it is not ready or fails
+        // verification we fall through to the production Xray-core path below.
+        if (NexusEngine.loadReady(this) != null) {
+            if (startNexusInternal()) return
+            appendLog("NEXUS unavailable; using Xray-core path")
+            connectionPhase = "CONNECTING"
+        }
+
         if (activeServerConfig.isBlank()) {
             connectionPhase = "FAILED"
             lastServiceError = "No server config imported. Paste a vless://, trojan://, ss:// URI or Xray JSON."
@@ -350,6 +375,12 @@ class NeverdarkVpnService : VpnService() {
                 return
             }
 
+            // A failed NEXUS attempt leaves its (idle) TUN open so traffic stays blocked;
+            // establish() above has now replaced it, so release the old descriptor.
+            try {
+                vpnInterface?.close()
+            } catch (_: Exception) {
+            }
             val tunFd = pfd.detachFd()
             vpnInterface = null
             isRunning = true
@@ -370,9 +401,9 @@ class NeverdarkVpnService : VpnService() {
             val snap = Transportmanager.status()
             if (snap.getProtected()) {
                 lastServiceError = ""
-                connectionPhase = "VERIFYING"
+                connectionPhase = "CONNECTED"
                 appendLog("Route Hunter verified ${snap.endpointLabel} (${snap.protocol}, ${snap.latencyMs}ms)")
-                updateNotification("Verifying · $currentCountryCode · ${snap.endpointLabel}")
+                updateNotification("Protected · $currentCountryCode · ${snap.endpointLabel}")
                 startWatchdog()
                 watchdogExec.execute { verifyEgressOnce() }
             } else {
@@ -393,8 +424,166 @@ class NeverdarkVpnService : VpnService() {
         }
     }
 
+    @Volatile private var nexusExpectedEgress: String = ""
+
+    /**
+     * NEXUS engine start (flag-gated). Shows CONNECTED only after the egress IP seen
+     * through the tunnel equals the gateway address; otherwise returns false and the
+     * caller falls back to Xray-core. The TUN is deliberately left open (nothing reads
+     * it) on failure so traffic is blackholed, not exposed, until the next engine's
+     * establish() replaces it.
+     */
+    private fun startNexusInternal(): Boolean {
+        val cfg = NexusEngine.loadReady(this) ?: return false
+        try {
+            val builder = Builder()
+                .setSession("NEVERDARK NEXUS")
+                .setMtu(NEXUS_MTU)
+                .addAddress(cfg.assignedIp, 32)
+                .addDnsServer("1.1.1.1")
+                .addDnsServer("9.9.9.9")
+            for ((addr, prefix) in PUBLIC_IPV4_ROUTES) {
+                builder.addRoute(addr, prefix)
+            }
+            // The gateway is IPv4-only: capture IPv6 and drop it so it cannot leak.
+            builder.addRoute("::", 0)
+            if (killSwitchEnabled) builder.setBlocking(true)
+            // The app itself is NOT excluded: the egress probe must traverse the tunnel.
+            // The carrier socket is protect()ed in native code, so there is no loop.
+            if (ghostSplitEnabled) {
+                for (pkg in GHOST_SPLIT_PACKAGES) {
+                    try {
+                        builder.addDisallowedApplication(pkg)
+                    } catch (_: PackageManager.NameNotFoundException) {
+                    }
+                }
+            }
+            val pfd = builder.establish()
+            if (pfd == null) {
+                appendLog("NEXUS: VpnService.Builder.establish() returned null")
+                return false
+            }
+            vpnInterface = pfd
+            isRunning = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                connectivityManager?.activeNetwork?.let { net ->
+                    try {
+                        setUnderlyingNetworks(arrayOf(net))
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            connectionPhase = "VERIFYING"
+            updateNotification("Verifying route...")
+            val protector = SocketProtector { fd -> protect(fd) }
+            appendLog("NEXUS starting (addr=${cfg.assignedIp}, mtu=$NEXUS_MTU)")
+            nexusSession = Transportmanager.startNexus(
+                pfd.fd, cfg.gateway, cfg.gatewayCa, cfg.certPem, NexusEngine.signer(), protector
+            )
+            nexusActive = true
+            nexusExpectedEgress = cfg.gatewayHost
+            if (!probeNexusEgress(cfg.gatewayHost)) {
+                appendLog("NEXUS egress verification failed")
+                abortNexusKeepTun()
+                return false
+            }
+            lastServiceError = ""
+            connectionPhase = "CONNECTED"
+            appendLog("NEXUS verified: egress ${cfg.gatewayHost}")
+            updateNotification("Protected · NEXUS · ${cfg.gatewayHost}")
+            startNexusWatchdog()
+            return true
+        } catch (t: Throwable) {
+            appendLog("NEXUS start failed: ${t.localizedMessage ?: "error"}")
+            abortNexusKeepTun()
+            return false
+        }
+    }
+
+    private fun abortNexusKeepTun() {
+        nexusActive = false
+        try {
+            nexusSession?.stop()
+        } catch (_: Throwable) {
+        }
+        nexusSession = null
+    }
+
+    /** One plain request through the tunnel; true only if the egress IP is the gateway's. */
+    private fun probeNexusEgress(expectedIp: String): Boolean {
+        for (attempt in 1..3) {
+            try {
+                val conn = (URL(EGRESS_CHECK_URL).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    useCaches = false
+                    setRequestProperty("Connection", "close")
+                }
+                try {
+                    if (conn.responseCode in 200..299) {
+                        val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        val ip = o.optString("ip", "")
+                        if (ip == expectedIp) {
+                            verifiedEgressIp = ip
+                            verifiedEgressCountry = o.optString("country", "").uppercase(Locale.US)
+                            verifiedEgressCountryName = o.optString("countryName", "")
+                            verifiedEgressCity = o.optString("city", "")
+                            countryConfirmed = true
+                            return true
+                        }
+                        appendLog("NEXUS egress mismatch: got $ip, expected $expectedIp")
+                        return false
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (t: Throwable) {
+                appendLog("NEXUS egress probe $attempt/3 failed: ${t.localizedMessage ?: "timeout"}")
+            }
+            try {
+                Thread.sleep(500)
+            } catch (_: InterruptedException) {
+                return false
+            }
+        }
+        return false
+    }
+
+    private fun startNexusWatchdog() {
+        stopWatchdog()
+        watchdogMisses = 0
+        watchdogTask = watchdogExec.scheduleAtFixedRate({
+            if (!isRunning || !nexusActive || pausedForPortal || internetState != "ONLINE") return@scheduleAtFixedRate
+            val sessionError = try {
+                nexusSession?.lastError() ?: ""
+            } catch (_: Throwable) {
+                "session unavailable"
+            }
+            val healthy = sessionError.isEmpty() && probeNexusEgress(nexusExpectedEgress)
+            if (healthy) {
+                watchdogMisses = 0
+                if (connectionPhase != "CONNECTED") connectionPhase = "CONNECTED"
+                return@scheduleAtFixedRate
+            }
+            watchdogMisses++
+            if (sessionError.isNotEmpty() || watchdogMisses >= 3) {
+                connectionPhase = "RECONNECTING"
+                appendLog("NEXUS watchdog: recovering (${sessionError.ifEmpty { "$watchdogMisses misses" }})")
+                updateNotification("Recovering...")
+                watchdogMisses = 0
+                worker.execute { if (isRunning) startTunnelInternal() }
+            }
+        }, WATCHDOG_INTERVAL_SEC, WATCHDOG_INTERVAL_SEC, TimeUnit.SECONDS)
+    }
+
     private fun stopTunnelLocked(keepConnecting: Boolean = false) {
         stopWatchdog()
+        nexusActive = false
+        try {
+            nexusSession?.stop()
+        } catch (_: Throwable) {
+        }
+        nexusSession = null
         isRunning = keepConnecting
         connectionPhase = if (keepConnecting) "CONNECTING" else "DISCONNECTED"
         verifiedEgressIp = ""
@@ -455,6 +644,7 @@ class NeverdarkVpnService : VpnService() {
     }
 
     private fun verifyEgressOnce() {
+        if (nexusActive) return
         if (!isRunning || pausedForPortal) return
         try {
             // One retry on a new connection before this counts as a watchdog miss.
@@ -502,17 +692,12 @@ class NeverdarkVpnService : VpnService() {
             updateNotification("Recovering in $currentCountryCode...")
             worker.execute {
                 if (!isRunning) return@execute
-                val state = try {
-                    Transportmanager.notifyNetworkChange()
+                try {
+                    Transportmanager.markCurrentRouteBroken()
                 } catch (_: Throwable) {
-                    "DEGRADED"
                 }
-                appendLog("Watchdog recovery probe -> $state")
-                if (state != "CONNECTED" && state != "PROTECTED" && activeServerConfig.isNotBlank()) {
+                if (activeServerConfig.isNotBlank()) {
                     startTunnelInternal()
-                } else {
-                    markConnectedIfEngineProtected()
-                    verifyEgressOnce()
                 }
             }
             watchdogMisses = 0
@@ -694,7 +879,7 @@ class NeverdarkVpnService : VpnService() {
             .setContentText(statusText)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(pendingIntent)
-            .setOngoing(true)
+            .setOngoing(isRunning)
 
         if (pausedForPortal) {
             val resumeIntent = Intent(this, NeverdarkVpnService::class.java).apply {
@@ -710,6 +895,36 @@ class NeverdarkVpnService : VpnService() {
                 android.R.drawable.ic_media_play,
                 "Resume VPN",
                 resumePi
+            )
+        } else if (isRunning) {
+            val discIntent = Intent(this, NeverdarkVpnService::class.java).apply {
+                action = ACTION_DISCONNECT
+            }
+            val discPi = PendingIntent.getService(
+                this,
+                2,
+                discIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Disconnect",
+                discPi
+            )
+        } else if (activeServerConfig.isNotBlank()) {
+            val connIntent = Intent(this, NeverdarkVpnService::class.java).apply {
+                action = ACTION_CONNECT
+            }
+            val connPi = PendingIntent.getService(
+                this,
+                3,
+                connIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_media_play,
+                "Connect",
+                connPi
             )
         }
 
