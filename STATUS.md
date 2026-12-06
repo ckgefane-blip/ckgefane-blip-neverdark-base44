@@ -1,0 +1,49 @@
+# NEVERDARK NEXUS — Project Status
+
+Last updated: 2026-12-07
+
+## Verified Baseline (2026-12-07)
+
+| Component | Verified Status | Evidence |
+|---|---|---|
+| `nexus/connectip` (default build) | **PASS** (`TestBridgeEnforcesAssignedGatewayAddresses`, `TestHTTP3ConnectIPCarriesIPv4AndIPv6`) | `go test -v ./nexus/...` |
+| `nexus/protection` (default build) | **PASS** (`TestProtectionRequiresFreshEvidenceForCurrentGeneration`, `TestProtectionIgnoresOutOfOrderAndFutureObservations`) | `go test -v ./nexus/...` |
+| `nexus/connectip` (`-tags "nexus_http2_lab http2legacy"`) | **FAIL** (`TestHTTP2FallbackCarriesPacket` timed out at 5.00s) | To be resolved in Package 3 |
+| `transport-manager` (Xray-core + tun2socks) | **PASS** (`8.942s`) | Production fallback path intact |
+| `backend` (Go control plane) | **PASS** (`4.011s`) | Production subscription & policy authority |
+| `app` (Flutter Android) | **PASS** (`26/26` tests) | Production client |
+
+---
+
+## Work Packages
+
+| Package | Title | State | Evidence / Notes |
+|---|---|---|---|
+| **0** | Specification and test vectors | **Done** | `specs/nexus/*`, `nexus/connectip/spec_vectors_test.go` (`PASS`) |
+| **1** | Lab deployment and end-to-end proof (`178.128.41.48` / DigitalOcean) | **Done** | [package-01-lab-e2e.md](reports/nexus/package-01-lab-e2e.md) — Egress `178.128.41.48`, IPv6 `BLOCKED_OK`, 10MB `12.4 MB/s` vs WG `27.7 MB/s`, ping `3.55 ms` vs WG `2.59 ms` |
+| **2** | Multi-session gateway | **In Progress** | — |
+| **3** | Production ladder and HTTP/2 fallback | Not Started | Fixes `TestHTTP2FallbackCarriesPacket` & removes lab tags |
+| **4** | Backend control plane (CSR, certs, revocation, heartbeat) | Not Started | — |
+| **5** | Android integration (`StartNexus` behind feature flag) | Not Started | — |
+| **6** | Hostile-network lab (`netns` + `tc`) | Not Started | — |
+| **7** | Windows privileged service & Wintun | Not Started | Blocked until Packages 1–5 pass |
+| **8** | Engine ladder, local memory and Network X-ray | Not Started | — |
+| **9** | Recipe Packs, Lifeline channels and Lifeline Share | Not Started | — |
+| **10** | Throttle Shield and moving-target endpoints | Not Started | — |
+| **11** | Recipe Atlas | Not Started | — |
+| **12** | Volunteer blind relays (design & legal memo first) | Not Started | — |
+| **13** | NeverDark Promise and public reliability ledger | Not Started | — |
+| **14** | NEXUS Weave (research track) | Not Started | — |
+
+---
+
+## Human-Gated Release Gates
+
+| Gate | State | Owner / Notes |
+|---|---|---|
+| Independent review of cryptographic & protocol design | **HUMAN-GATED** | Requires external reviewer |
+| Independent penetration test | **HUMAN-GATED** | Requires external pentester |
+| Written hosting provider permission for commercial VPN | **HUMAN-GATED** | DigitalOcean / Spaceship |
+| Legal review per hosting/sales country & volunteer relays | **HUMAN-GATED** | Legal counsel |
+| Finance & consumer-terms review of NeverDark Promise | **HUMAN-GATED** | Finance / legal |
+| Field tests on real ISPs & phones | **HUMAN-GATED** | Owner verification |
