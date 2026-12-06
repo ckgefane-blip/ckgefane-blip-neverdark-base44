@@ -8,7 +8,7 @@ Last updated: 2026-12-07
 |---|---|---|
 | `nexus/connectip` (default build) | **PASS** (`TestBridgeEnforcesAssignedGatewayAddresses`, `TestHTTP3ConnectIPCarriesIPv4AndIPv6`) | `go test -v ./nexus/...` |
 | `nexus/protection` (default build) | **PASS** (`TestProtectionRequiresFreshEvidenceForCurrentGeneration`, `TestProtectionIgnoresOutOfOrderAndFutureObservations`) | `go test -v ./nexus/...` |
-| `nexus/connectip` (`-tags "nexus_http2_lab http2legacy"`) | **FAIL** (`TestHTTP2FallbackCarriesPacket` timed out at 5.00s) | To be resolved in Package 3 |
+| `nexus/connectip` (`http2` + `ladder`) | **PASS** (`TestHTTP2FallbackCarriesPacket` `0.06s`, `TestLadderPrefersHTTP3WhenBothListen`) | Lab tags removed; Package 3 complete |
 | `transport-manager` (Xray-core + tun2socks) | **PASS** (`8.942s`) | Production fallback path intact |
 | `backend` (Go control plane) | **PASS** (`4.011s`) | Production subscription & policy authority |
 | `app` (Flutter Android) | **PASS** (`26/26` tests) | Production client |
@@ -22,8 +22,8 @@ Last updated: 2026-12-07
 | **0** | Specification and test vectors | **Done** | `specs/nexus/*`, `nexus/connectip/spec_vectors_test.go` (`PASS`) |
 | **1** | Lab deployment and end-to-end proof (`178.128.41.48` / DigitalOcean) | **Done** | [package-01-lab-e2e.md](reports/nexus/package-01-lab-e2e.md) — Egress `178.128.41.48`, IPv6 `BLOCKED_OK`, 10MB `12.4 MB/s` vs WG `27.7 MB/s`, ping `3.55 ms` vs WG `2.59 ms` |
 | **2** | Multi-session gateway | **Done** | [package-02-multi-session-gateway.md](reports/nexus/package-02-multi-session-gateway.md) — `nexus/gateway` + `cmd/nexus-gateway` (`PASS`, Linux build OK) |
-| **3** | Production ladder and HTTP/2 fallback | **In Progress** | Fixing `TestHTTP2FallbackCarriesPacket` & removing lab tags |
-| **4** | Backend control plane (CSR, certs, revocation, heartbeat) | Not Started | — |
+| **3** | Production ladder and HTTP/2 fallback | **Done** | [package-03-ladder-and-http2.md](reports/nexus/package-03-ladder-and-http2.md) — `DialLadder` + `http2` `PASS`, `cmd/nexus-gateway` dual UDP+TCP |
+| **4** | Backend control plane (CSR, certs, revocation, heartbeat) | **In Progress** | — |
 | **5** | Android integration (`StartNexus` behind feature flag) | Not Started | — |
 | **6** | Hostile-network lab (`netns` + `tc`) | Not Started | — |
 | **7** | Windows privileged service & Wintun | Not Started | Blocked until Packages 1–5 pass |
