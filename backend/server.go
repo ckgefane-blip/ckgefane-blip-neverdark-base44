@@ -17,6 +17,7 @@ type Server struct {
 	codeStore   *PayCodeStore
 	cp          *ControlPlaneState
 	nexus       *NexusControl
+	atlas       *AtlasAggregator
 	adminSecret string
 	hookSecret  string
 	trialIPs    *trialIPLimiter

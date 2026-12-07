@@ -285,6 +285,8 @@ func (s *Server) registerNexusControlV1(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/nexus/revocations", s.handleNexusRevocations)
 	mux.HandleFunc("/v1/nexus/gateways/heartbeat", s.handleNexusGatewayHeartbeat)
 	mux.HandleFunc("/v1/nexus/recipes", s.handleNexusRecipes)
+	mux.HandleFunc("/v1/nexus/atlas", s.handleNexusAtlas)
+	mux.HandleFunc("/v1/nexus/atlas/summary", s.handleNexusAtlasSummary)
 }
 
 func (s *Server) authenticateAccount(w http.ResponseWriter, r *http.Request) (*Account, string, bool) {

@@ -30,8 +30,8 @@ Last updated: 2026-12-07
 | **8** | Engine ladder, local memory and Network X-ray | **Done** | [package-08-engine-ladder-xray.md](reports/nexus/package-08-engine-ladder-xray.md) — `nexus/ladder` (`PASS`: `LocalMemory`, `SwitchGuard`, `RunNetworkXRay`, make-before-break) |
 | **9** | Recipe Packs, Lifeline channels and Lifeline Share | **Done** | [package-09-recipe-packs-lifeline.md](reports/nexus/package-09-recipe-packs-lifeline.md) — `nexus/recipes` + `/v1/nexus/recipes` (`PASS`) |
 | **10** | Throttle Shield and moving-target endpoints | **Done** | [package-10-throttle-shield.md](reports/nexus/package-10-throttle-shield.md) — `nexus/shield` (`PASS`: `ThrottleDetector`, `EndpointRotator`, `SeqDeduplicator`) |
-| **11** | Recipe Atlas | **In Progress** | — |
-| **12** | Volunteer blind relays (design & legal memo first) | Not Started | — |
+| **11** | Recipe Atlas | **Done** | [package-11-recipe-atlas.md](reports/nexus/package-11-recipe-atlas.md) — `/v1/nexus/atlas` + `/summary` (`PASS`, PII filter + cohort `>= 20`) |
+| **12** | Volunteer blind relays (design & legal memo first) | **In Progress** | — |
 | **13** | NeverDark Promise and public reliability ledger | Not Started | — |
 | **14** | NEXUS Weave (research track) | Not Started | — |
 
