@@ -31,9 +31,9 @@ Last updated: 2026-12-07
 | **9** | Recipe Packs, Lifeline channels and Lifeline Share | **Done** | [package-09-recipe-packs-lifeline.md](reports/nexus/package-09-recipe-packs-lifeline.md) — `nexus/recipes` + `/v1/nexus/recipes` (`PASS`) |
 | **10** | Throttle Shield and moving-target endpoints | **Done** | [package-10-throttle-shield.md](reports/nexus/package-10-throttle-shield.md) — `nexus/shield` (`PASS`: `ThrottleDetector`, `EndpointRotator`, `SeqDeduplicator`) |
 | **11** | Recipe Atlas | **Done** | [package-11-recipe-atlas.md](reports/nexus/package-11-recipe-atlas.md) — `/v1/nexus/atlas` + `/summary` (`PASS`, PII filter + cohort `>= 20`) |
-| **12** | Volunteer blind relays (design & legal memo first) | **In Progress** | — |
-| **13** | NeverDark Promise and public reliability ledger | Not Started | — |
-| **14** | NEXUS Weave (research track) | Not Started | — |
+| **12** | Volunteer blind relays (design & legal memo first) | **Done (code/memo); HUMAN-GATED legal** | [package-12-blind-relays.md](reports/nexus/package-12-blind-relays.md) — `nexus/relay` (`PASS`, allowlist-only) + `08-volunteer-blind-relays-and-legal-memo.md` |
+| **13** | NeverDark Promise and public reliability ledger | **Done (code/spec); HUMAN-GATED finance/legal** | [package-13-promise-ledger.md](reports/nexus/package-13-promise-ledger.md) — `/v1/nexus/ledger` + `EvaluatePromiseCredit` (`PASS`) |
+| **14** | NEXUS Weave (research track) | **Done (research)** | [package-14-nexus-weave.md](reports/nexus/package-14-nexus-weave.md) — `nexus/weave` MinRTT + XOR FEC (`PASS`) |
 
 ---
 

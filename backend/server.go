@@ -18,6 +18,7 @@ type Server struct {
 	cp          *ControlPlaneState
 	nexus       *NexusControl
 	atlas       *AtlasAggregator
+	ledger      *ReliabilityLedger
 	adminSecret string
 	hookSecret  string
 	trialIPs    *trialIPLimiter
