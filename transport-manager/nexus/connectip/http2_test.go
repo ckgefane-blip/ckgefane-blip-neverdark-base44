@@ -27,7 +27,9 @@ func TestHTTP2FallbackCarriesPacket(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	client, err := DialLabLadder(ctx, server.Listener.Addr().String(), device, 50*time.Millisecond)
+	dialCtx, stopDial := context.WithTimeout(ctx, 2*time.Second)
+	client, err := DialLadder(dialCtx, server.Listener.Addr().String(), device, 50*time.Millisecond)
+	stopDial()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,12 @@ type Connection struct {
 	closer  io.Closer
 }
 
+// NewConnection wraps an already established tunnel so callers that dialled a
+// single carrier directly can use the same type as DialLadder.
+func NewConnection(t *Tunnel, carrier string, c io.Closer) *Connection {
+	return &Connection{Tunnel: t, Carrier: carrier, stop: func() {}, closer: c}
+}
+
 // LabConnection is an alias for Connection preserved for backwards compatibility.
 type LabConnection = Connection
 

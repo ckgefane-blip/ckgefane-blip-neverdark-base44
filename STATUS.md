@@ -25,8 +25,8 @@ Last updated: 2026-12-07
 | **3** | Production ladder and HTTP/2 fallback | **Done** | [package-03-ladder-and-http2.md](reports/nexus/package-03-ladder-and-http2.md) — `DialLadder` + `http2` `PASS`, `cmd/nexus-gateway` dual UDP+TCP |
 | **4** | Backend control plane (CSR, certs, revocation, heartbeat) | **Done (lab-grade)** | [package-04-backend-control-plane.md](reports/nexus/package-04-backend-control-plane.md) — backend tests `PASS`; in-memory state, CA key custody and prod deploy pending |
 | **5** | Android integration (`StartNexus` behind feature flag) | **Done in code/build; HUMAN-GATED device test** | [package-05-android-integration.md](reports/nexus/package-05-android-integration.md) — Keystore signer, cert-carried address, verified-egress Connected; all tests `PASS`, release APK builds (118.3 MB, size unexplained); never run on a phone |
-| **6** | Hostile-network lab (`netns` + `tc`) | **In Progress** | — |
-| **7** | Windows privileged service & Wintun | Not Started | Blocked until Packages 1–5 pass |
+| **6** | Hostile-network lab (`netns` + `tc`) | **Done** | [package-06-hostile-lab.md](reports/nexus/package-06-hostile-lab.md) — clean/5%/10%/UDP-block(H2 `7.08 MB/s`)/3s+12s outage recovery PASS; 2Mbit+100ms & 300ms+100ms data-plane FAIL logged for Package 8 |
+| **7** | Windows privileged service & Wintun | **In Progress** | — |
 | **8** | Engine ladder, local memory and Network X-ray | Not Started | — |
 | **9** | Recipe Packs, Lifeline channels and Lifeline Share | Not Started | — |
 | **10** | Throttle Shield and moving-target endpoints | Not Started | — |

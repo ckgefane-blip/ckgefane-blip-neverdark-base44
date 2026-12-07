@@ -87,12 +87,16 @@ func HTTP2TLSConfig(base *tls.Config) *tls.Config {
 
 type HTTP2Client struct {
 	*Tunnel
+	cancel    context.CancelFunc
 	input     *io.PipeWriter
 	output    io.ReadCloser
 	transport *http2.Transport
 }
 
 func (c *HTTP2Client) Close() error {
+	if c.cancel != nil {
+		c.cancel()
+	}
 	_ = c.input.Close()
 	err := c.output.Close()
 	c.transport.CloseIdleConnections()
@@ -100,6 +104,7 @@ func (c *HTTP2Client) Close() error {
 }
 
 // DialHTTP2 opens a CONNECT-IP capsule stream over HTTP/2 (TLS 1.3 + X25519MLKEM768 + mTLS).
+// ctx bounds the dial/handshake only; once established, the stream remains open until Close().
 func DialHTTP2(ctx context.Context, authority string, base *tls.Config) (*HTTP2Client, error) {
 	if base == nil || base.InsecureSkipVerify || len(base.Certificates) == 0 {
 		return nil, errors.New("CONNECT-IP requires verified TLS and a device certificate")
@@ -108,29 +113,43 @@ func DialHTTP2(ctx context.Context, authority string, base *tls.Config) (*HTTP2C
 	transport := &http2.Transport{TLSClientConfig: config}
 	body, send := io.Pipe()
 	u := &url.URL{Scheme: "https", Host: authority, Path: tunnelPath, RawPath: tunnelPath}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), body)
+	streamCtx, streamCancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, u.String(), body)
 	if err != nil {
+		streamCancel()
 		_ = body.Close()
 		_ = send.Close()
 		return nil, err
 	}
 	req.Header.Set(nexusProtoHeader, protocol)
 	req.Header.Set(capsuleHeader, "?1")
+
+	stopDialWatch := context.AfterFunc(ctx, streamCancel)
 	resp, err := transport.RoundTrip(req)
+	dialAborted := !stopDialWatch()
 	if err != nil {
+		streamCancel()
 		_ = send.Close()
 		transport.CloseIdleConnections()
 		return nil, err
 	}
+	if dialAborted || ctx.Err() != nil {
+		streamCancel()
+		_ = send.Close()
+		_ = resp.Body.Close()
+		transport.CloseIdleConnections()
+		return nil, ctx.Err()
+	}
 	if resp.ProtoMajor != 2 || resp.StatusCode != http.StatusOK || resp.Header.Get(capsuleHeader) != "?1" ||
 		resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 || resp.TLS.CurveID != tls.X25519MLKEM768 {
+		streamCancel()
 		_ = send.Close()
 		_ = resp.Body.Close()
 		transport.CloseIdleConnections()
 		return nil, fmt.Errorf("HTTP/2 CONNECT-IP rejected: HTTP %d", resp.StatusCode)
 	}
 	stream := &capsuleStream{reader: bufio.NewReader(resp.Body), receive: resp.Body, write: send}
-	return &HTTP2Client{Tunnel: &Tunnel{stream: stream}, input: send, output: resp.Body, transport: transport}, nil
+	return &HTTP2Client{Tunnel: &Tunnel{stream: stream}, cancel: streamCancel, input: send, output: resp.Body, transport: transport}, nil
 }
 
 // HTTP2Handler admits authenticated devices over HTTP/2 capsule streams.
