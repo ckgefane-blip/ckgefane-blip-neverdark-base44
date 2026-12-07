@@ -27,8 +27,8 @@ Last updated: 2026-12-07
 | **5** | Android integration (`StartNexus` behind feature flag) | **Done in code/build; HUMAN-GATED device test** | [package-05-android-integration.md](reports/nexus/package-05-android-integration.md) — Keystore signer, cert-carried address, verified-egress Connected; all tests `PASS`, release APK builds (118.3 MB, size unexplained); never run on a phone |
 | **6** | Hostile-network lab (`netns` + `tc`) | **Done** | [package-06-hostile-lab.md](reports/nexus/package-06-hostile-lab.md) — clean/5%/10%/UDP-block(H2 `7.08 MB/s`)/3s+12s outage recovery PASS; 2Mbit+100ms & 300ms+100ms data-plane FAIL logged for Package 8 |
 | **7** | Windows privileged service & Wintun | **Done (code/build)** | [package-07-windows-service.md](reports/nexus/package-07-windows-service.md) — `tun_windows.go`, `nexus/winservice` (`PASS`), `nexus-windows-service.exe` builds; live Wintun/SCM requires Admin |
-| **8** | Engine ladder, local memory and Network X-ray | **In Progress** | — |
-| **9** | Recipe Packs, Lifeline channels and Lifeline Share | Not Started | — |
+| **8** | Engine ladder, local memory and Network X-ray | **Done** | [package-08-engine-ladder-xray.md](reports/nexus/package-08-engine-ladder-xray.md) — `nexus/ladder` (`PASS`: `LocalMemory`, `SwitchGuard`, `RunNetworkXRay`, make-before-break) |
+| **9** | Recipe Packs, Lifeline channels and Lifeline Share | **In Progress** | — |
 | **10** | Throttle Shield and moving-target endpoints | Not Started | — |
 | **11** | Recipe Atlas | Not Started | — |
 | **12** | Volunteer blind relays (design & legal memo first) | Not Started | — |
