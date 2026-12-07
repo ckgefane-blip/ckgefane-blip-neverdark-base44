@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -283,6 +284,7 @@ func (s *Server) registerNexusControlV1(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/nexus/devices/revoke", s.handleNexusRevokeDevice)
 	mux.HandleFunc("/v1/nexus/revocations", s.handleNexusRevocations)
 	mux.HandleFunc("/v1/nexus/gateways/heartbeat", s.handleNexusGatewayHeartbeat)
+	mux.HandleFunc("/v1/nexus/recipes", s.handleNexusRecipes)
 }
 
 func (s *Server) authenticateAccount(w http.ResponseWriter, r *http.Request) (*Account, string, bool) {
@@ -443,4 +445,90 @@ func (s *Server) handleNexusGatewayHeartbeat(w http.ResponseWriter, r *http.Requ
 	nc.gateways[hb.GatewayID] = &hb
 	nc.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleNexusRecipes(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	nc := s.ensureNexus()
+	if nc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "nexus unavailable"})
+		return
+	}
+	now := time.Now().UTC()
+	nc.mu.Lock()
+	var gws []string
+	for _, gw := range nc.gateways {
+		if gw.EgressIP != "" {
+			gws = append(gws, gw.EgressIP)
+		}
+	}
+	nc.mu.Unlock()
+	if len(gws) == 0 {
+		if ep := strings.TrimSpace(os.Getenv("NEXUS_GATEWAY_ENDPOINT")); ep != "" {
+			gws = append(gws, strings.Split(ep, ":")[0])
+		}
+	}
+	type timing struct {
+		RaceDelayMs     int `json:"raceDelayMs"`
+		DialTimeoutMs   int `json:"dialTimeoutMs"`
+		VerifyTimeoutMs int `json:"verifyTimeoutMs"`
+	}
+	type recipe struct {
+		ID             string   `json:"id"`
+		Engine         string   `json:"engine"`
+		Gateways       []string `json:"gateways"`
+		Port           int      `json:"port"`
+		TLSProfile     string   `json:"tlsProfile"`
+		RelayOption    string   `json:"relayOption"`
+		Timing         timing   `json:"timing"`
+		Priority       int      `json:"priority"`
+		NetworkFilters []string `json:"networkFilters"`
+	}
+	type pack struct {
+		PackID    string    `json:"packId"`
+		Version   int       `json:"version"`
+		IssuedAt  time.Time `json:"issuedAt"`
+		ExpiresAt time.Time `json:"expiresAt"`
+		Recipes   []recipe  `json:"recipes"`
+		Signature string    `json:"signature,omitempty"`
+	}
+	p := pack{
+		PackID:    "pack-" + now.Format("2006-01-02"),
+		Version:   1,
+		IssuedAt:  now,
+		ExpiresAt: now.Add(7 * 24 * time.Hour),
+		Recipes: []recipe{
+			{
+				ID:             "nexus-h3-primary",
+				Engine:         "nexus-h3",
+				Gateways:       gws,
+				Port:           443,
+				TLSProfile:     "nexus-1.0-pq",
+				RelayOption:    "none",
+				Timing:         timing{RaceDelayMs: 250, DialTimeoutMs: 4000, VerifyTimeoutMs: 5000},
+				Priority:       100,
+				NetworkFilters: []string{"*"},
+			},
+			{
+				ID:             "nexus-h2-fallback",
+				Engine:         "nexus-h2",
+				Gateways:       gws,
+				Port:           443,
+				TLSProfile:     "nexus-1.0-pq",
+				RelayOption:    "none",
+				Timing:         timing{RaceDelayMs: 0, DialTimeoutMs: 5000, VerifyTimeoutMs: 5000},
+				Priority:       80,
+				NetworkFilters: []string{"*"},
+			},
+		},
+	}
+	canonical, _ := json.Marshal(p)
+	p.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(nc.caKey, canonical))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pack":         p,
+		"publicKeyB64": base64.StdEncoding.EncodeToString(nc.caKey.Public().(ed25519.PublicKey)),
+	})
 }

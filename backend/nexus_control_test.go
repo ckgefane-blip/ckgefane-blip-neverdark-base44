@@ -196,3 +196,33 @@ func TestNexusControlLifecycle(t *testing.T) {
 		t.Fatalf("expected nexusEnabled=false by default, got %v", nodesResp["nexusEnabled"])
 	}
 }
+
+func TestNexusRecipesEndpointSigned(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(filepath.Join(dir, "store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(store)
+	h := srv.Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/nexus/recipes", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("recipes status = %d", rec.Code)
+	}
+	var resp struct {
+		Pack struct {
+			PackID    string `json:"packId"`
+			Signature string `json:"signature"`
+		} `json:"pack"`
+		PublicKeyB64 string `json:"publicKeyB64"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Pack.PackID == "" || resp.Pack.Signature == "" || resp.PublicKeyB64 == "" {
+		t.Fatalf("missing pack fields: %+v", resp)
+	}
+}

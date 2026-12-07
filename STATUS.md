@@ -28,8 +28,8 @@ Last updated: 2026-12-07
 | **6** | Hostile-network lab (`netns` + `tc`) | **Done** | [package-06-hostile-lab.md](reports/nexus/package-06-hostile-lab.md) — clean/5%/10%/UDP-block(H2 `7.08 MB/s`)/3s+12s outage recovery PASS; 2Mbit+100ms & 300ms+100ms data-plane FAIL logged for Package 8 |
 | **7** | Windows privileged service & Wintun | **Done (code/build)** | [package-07-windows-service.md](reports/nexus/package-07-windows-service.md) — `tun_windows.go`, `nexus/winservice` (`PASS`), `nexus-windows-service.exe` builds; live Wintun/SCM requires Admin |
 | **8** | Engine ladder, local memory and Network X-ray | **Done** | [package-08-engine-ladder-xray.md](reports/nexus/package-08-engine-ladder-xray.md) — `nexus/ladder` (`PASS`: `LocalMemory`, `SwitchGuard`, `RunNetworkXRay`, make-before-break) |
-| **9** | Recipe Packs, Lifeline channels and Lifeline Share | **In Progress** | — |
-| **10** | Throttle Shield and moving-target endpoints | Not Started | — |
+| **9** | Recipe Packs, Lifeline channels and Lifeline Share | **Done** | [package-09-recipe-packs-lifeline.md](reports/nexus/package-09-recipe-packs-lifeline.md) — `nexus/recipes` + `/v1/nexus/recipes` (`PASS`) |
+| **10** | Throttle Shield and moving-target endpoints | **In Progress** | — |
 | **11** | Recipe Atlas | Not Started | — |
 | **12** | Volunteer blind relays (design & legal memo first) | Not Started | — |
 | **13** | NeverDark Promise and public reliability ledger | Not Started | — |
