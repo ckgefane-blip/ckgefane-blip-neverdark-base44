@@ -4,7 +4,7 @@ publish_to: none
 # The shipped build is 2.0.0+39 (see backend/release_info.go); keep this in
 # step with it on every release, or the app's own update check will keep
 # telling users on the latest build that an update is available.
-version: 2.0.0+39
+version: 2.0.0+55
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
@@ -29,6 +29,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/neverdark_mark.svg
+    - assets/images/neverdark_mark_light.svg
     - assets/images/neverdark_logo_horizontal.svg
     - lib/l10n/app_en.arb
     - lib/l10n/app_ru.arb

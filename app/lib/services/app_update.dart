@@ -80,7 +80,10 @@ int compareAppVersions(String a, String b) {
 (String, int) splitFullVersion(String full) {
   final idx = full.indexOf('+');
   if (idx < 0) return (full, 0);
-  return (full.substring(0, idx), int.tryParse(full.substring(idx + 1).trim()) ?? 0);
+  return (
+    full.substring(0, idx),
+    int.tryParse(full.substring(idx + 1).trim()) ?? 0,
+  );
 }
 
 /// True when the policy names a newer build than the installed one: first
@@ -116,7 +119,8 @@ bool shouldShowWhatsNew({
   if (installedVersion.isEmpty) return false;
   if ('$installedVersion+$installedBuild' == lastSeenFullVersion) return false;
   if (!latest.isUsable || latest.releaseNotes.isEmpty) return false;
-  if (compareAppVersions(installedVersion, latest.latestVersion) != 0) return false;
+  if (compareAppVersions(installedVersion, latest.latestVersion) != 0)
+    return false;
   if (installedBuild != latest.latestBuild) return false;
   return true;
 }

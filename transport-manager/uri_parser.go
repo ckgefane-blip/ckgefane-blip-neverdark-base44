@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -65,10 +66,147 @@ func ParseConfigToXrayJSON(raw string) (*ParsedEndpoint, error) {
 	}
 }
 
+// SplitRoutingOptions controls Xray destination routing for traffic that entered the TUN.
+type SplitRoutingOptions struct {
+	BypassRuDomains   bool
+	EnabledCategories []string
+	CustomDomains     []string
+}
+
+var categoryDomains = map[string][]string{
+	"banks": {
+		"domain:sberbank.ru",
+		"domain:online.sberbank.ru",
+		"domain:tinkoff.ru",
+		"domain:tbank.ru",
+		"domain:vtb.ru",
+		"domain:alfabank.ru",
+		"domain:raiffeisen.ru",
+		"domain:gazprombank.ru",
+		"domain:yoomoney.ru",
+		"domain:ozon.ru",
+	},
+	"gov": {
+		"domain:gosuslugi.ru",
+		"domain:esia.gosuslugi.ru",
+		"domain:nalog.gov.ru",
+		"domain:mos.ru",
+		"domain:gov.ru",
+	},
+	"maps": {
+		"domain:yandex.ru",
+		"domain:maps.yandex.ru",
+		"domain:2gis.ru",
+	},
+	"taxi": {
+		"domain:taxi.yandex.ru",
+		"domain:go.yandex",
+		"domain:city-mobil.ru",
+	},
+}
+
+// BuildSplitRoutingRules returns explicit Xray routing rules for TUN traffic.
+func BuildSplitRoutingRules(opts SplitRoutingOptions) []any {
+	rules := []any{
+		map[string]any{
+			"type":        "field",
+			"ip":          []string{"::/0"},
+			"outboundTag": "block",
+		},
+		map[string]any{
+			"type":        "field",
+			"inboundTag":  []string{"socks-in"},
+			"port":        "53",
+			"outboundTag": "dns-out",
+		},
+		map[string]any{
+			"type":        "field",
+			"network":     "udp",
+			"port":        "443",
+			"outboundTag": "block",
+		},
+		map[string]any{
+			"type": "field",
+			"ip": []string{
+				"10.0.0.0/8",
+				"172.16.0.0/12",
+				"192.168.0.0/16",
+				"127.0.0.0/8",
+				"169.254.0.0/16",
+				"100.64.0.0/10",
+			},
+			"outboundTag": "direct",
+		},
+	}
+
+	var directDomains []string
+	for _, d := range opts.CustomDomains {
+		d = strings.TrimSpace(d)
+		if d != "" {
+			directDomains = append(directDomains, "domain:"+d)
+		}
+	}
+	for _, cat := range opts.EnabledCategories {
+		if list, ok := categoryDomains[strings.ToLower(strings.TrimSpace(cat))]; ok {
+			directDomains = append(directDomains, list...)
+		}
+	}
+	if opts.BypassRuDomains {
+		directDomains = append(directDomains,
+			`regexp:.*\.ru$`,
+			`regexp:.*\.su$`,
+			`regexp:.*\.xn--p1ai$`,
+		)
+	}
+	if len(directDomains) > 0 {
+		rules = append(rules, map[string]any{
+			"type":        "field",
+			"domain":      directDomains,
+			"outboundTag": "direct",
+		})
+	}
+	return rules
+}
+
+func extractOutboundHost(outbound map[string]any) string {
+	settings, ok := outbound["settings"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"vnext", "servers"} {
+		list, ok := settings[key].([]any)
+		if !ok || len(list) == 0 {
+			continue
+		}
+		if first, ok := list[0].(map[string]any); ok {
+			if addr, ok := first["address"].(string); ok {
+				return strings.TrimSpace(addr)
+			}
+		}
+	}
+	return ""
+}
+
 func baseXrayConfig(outbound map[string]any) (string, error) {
+	if outbound != nil {
+		if _, ok := outbound["domainStrategy"]; !ok {
+			outbound["domainStrategy"] = "UseIPv4"
+		}
+	}
+	dnsServers := []any{}
+	if host := extractOutboundHost(outbound); host != "" && net.ParseIP(host) == nil {
+		// Resolve the proxy server's own hostname directly via the OS resolver
+		// so Xray never loops its outbound dial through the proxy DNS path.
+		dnsServers = append(dnsServers, map[string]any{
+			"address": "localhost",
+			"domains": []string{"full:" + host},
+		})
+	}
+	dnsServers = append(dnsServers, "tcp://1.1.1.1", "tcp://8.8.8.8")
+
 	cfg := map[string]any{
 		"log": map[string]any{
-			"loglevel": "warning",
+			"loglevel": "info",
 		},
 		"inbounds": []any{
 			map[string]any{
@@ -87,11 +225,22 @@ func baseXrayConfig(outbound map[string]any) (string, error) {
 				},
 			},
 		},
+		"dns": map[string]any{
+			"servers":       dnsServers,
+			"queryStrategy": "UseIPv4",
+		},
 		"outbounds": []any{
 			outbound,
 			map[string]any{
+				"tag":      "dns-out",
+				"protocol": "dns",
+			},
+			map[string]any{
 				"tag":      "direct",
 				"protocol": "freedom",
+				"settings": map[string]any{
+					"domainStrategy": "UseIPv4",
+				},
 			},
 			map[string]any{
 				"tag":      "block",
@@ -100,29 +249,9 @@ func baseXrayConfig(outbound map[string]any) (string, error) {
 		},
 		"routing": map[string]any{
 			"domainStrategy": "AsIs",
-			"rules": []any{
-				map[string]any{
-					"type":        "field",
-					"ip":          []string{"::/0"},
-					"outboundTag": "block",
-				},
-				map[string]any{
-					"type":        "field",
-					"network":     "udp",
-					"port":        "443",
-					"domain":      []string{"domain:netflix.com", "domain:nflxvideo.net", "domain:disneyplus.com", "domain:hulu.com"},
-					"outboundTag": "block",
-				},
-				map[string]any{
-					"type": "field",
-					"domain": []string{
-						"regexp:.*\\.ru$",
-						"regexp:.*\\.su$",
-						"regexp:.*\\.xn--p1ai$",
-					},
-					"outboundTag": "direct",
-				},
-			},
+			"rules": BuildSplitRoutingRules(SplitRoutingOptions{
+				BypassRuDomains: true,
+			}),
 		},
 	}
 	b, err := json.Marshal(cfg)
@@ -209,6 +338,9 @@ func buildStreamSettings(q url.Values, defaultSecurity string) (map[string]any, 
 		xCfg := map[string]any{"path": path}
 		if host := q.Get("host"); host != "" {
 			xCfg["host"] = host
+		}
+		if mode := q.Get("mode"); mode != "" {
+			xCfg["mode"] = mode
 		}
 		stream["xhttpSettings"] = xCfg
 	}

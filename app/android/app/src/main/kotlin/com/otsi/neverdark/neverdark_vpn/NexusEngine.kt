@@ -51,6 +51,34 @@ object NexusEngine {
         prefs(ctx).edit().putBoolean("enabled", enabled).apply()
     }
 
+    fun carrierMode(ctx: Context): String = prefs(ctx).getString("carrierMode", "auto") ?: "auto"
+
+    fun setCarrierMode(ctx: Context, mode: String) {
+        prefs(ctx).edit().putString("carrierMode", mode).apply()
+    }
+
+    fun updateEndpoints(ctx: Context, gateway: String, gatewayCa: String?, endpoints: String?) {
+        val ed = prefs(ctx).edit()
+        if (gateway.isNotBlank()) ed.putString("gateway", gateway)
+        if (!gatewayCa.isNullOrBlank()) ed.putString("gatewayCa", gatewayCa)
+        if (!endpoints.isNullOrBlank()) ed.putString("endpoints", endpoints)
+        ed.apply()
+    }
+
+    fun storeLabProvisioned(ctx: Context, gateway: String, gatewayCa: String, certPem: String, assignedIp: String) {
+        val x509 = CertificateFactory.getInstance("X.509")
+            .generateCertificate(ByteArrayInputStream(certPem.toByteArray())) as X509Certificate
+        prefs(ctx).edit()
+            .putBoolean("enabled", true)
+            .putString("gateway", gateway)
+            .putString("gatewayCa", gatewayCa)
+            .putString("cert", certPem)
+            .putString("assignedIp", assignedIp)
+            .putLong("issuedAt", x509.notBefore.time)
+            .putLong("notAfter", x509.notAfter.time)
+            .apply()
+    }
+
     /** Hardware-backed ECDSA P-256 signer over the Keystore key. */
     class KeystoreSigner : NexusSigner {
         override fun publicKeyDER(): ByteArray {

@@ -29,8 +29,8 @@ import (
 // returned is connect + TLS handshake, which reflects the real path.
 
 const (
-	probeDialTimeout  = 3 * time.Second
-	probeTotalTimeout = 7 * time.Second
+	probeDialTimeout  = 2500 * time.Millisecond
+	probeTotalTimeout = 4 * time.Second
 	// probePadBytes pushes the request past the 16 KB point where some DPI
 	// systems freeze foreign TLS flows.
 	probePadBytes = 18 * 1024

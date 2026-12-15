@@ -143,7 +143,7 @@ func (s *Server) handleSignedPolicy(w http.ResponseWriter, r *http.Request) {
 	pubB64 := cp.pubKeyB64
 	cp.mu.Unlock()
 
-	latestVer, latestBuild := splitAppVersion(androidAPKVersion)
+	latestVer, latestBuild, apkURL, minVer, releaseNotes := loadAPKReleaseInfo()
 	policyObj := map[string]any{
 		"schemaVersion": 1,
 		"version":       ver,
@@ -160,9 +160,11 @@ func (s *Server) handleSignedPolicy(w http.ResponseWriter, r *http.Request) {
 		"appUpdate": map[string]any{
 			"latestAppVersion": latestVer,
 			"latestAppBuild":   latestBuild,
-			"apkUrl":           androidAPKURL,
-			"minAppVersion":    androidAPKMinVersion,
-			"releaseNotes":     androidReleaseNotes,
+			"latestVersion":    latestVer,
+			"latestBuild":      latestBuild,
+			"apkUrl":           apkURL,
+			"minAppVersion":    minVer,
+			"releaseNotes":     releaseNotes,
 		},
 		"rules": []map[string]any{
 			{"match": []string{"geosite:netflix", "geosite:disney", "geosite:hulu"}, "pool": "stream", "fallback": "fast"},

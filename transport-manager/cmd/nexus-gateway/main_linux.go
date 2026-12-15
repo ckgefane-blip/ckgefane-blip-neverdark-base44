@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"log"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -36,6 +37,8 @@ func main() {
 	queueDepth := flag.Int("queue-depth", 256, "Per-session bounded downlink queue depth")
 	drainGrace := flag.Duration("drain-grace", 5*time.Second, "Graceful drain timeout on shutdown")
 	statusAddr := flag.String("status-addr", "127.0.0.1:9484", "Loopback status JSON listen address (empty disables)")
+	egressIPFlag := flag.String("egress-ip", "", "Public IPv4 returned by in-tunnel /egress (auto-detected if empty)")
+	tunnelHTTPAddr := flag.String("tunnel-http-addr", "", "In-tunnel HTTP listen address (default <gateway-tun-ip>:80)")
 	flag.Parse()
 
 	if *certPath == "" || *keyPath == "" || *deviceCAPath == "" {
@@ -114,6 +117,65 @@ func main() {
 		}()
 	}
 
+	tunnelHTTP := *tunnelHTTPAddr
+	if tunnelHTTP == "" {
+		tunnelHTTP = net.JoinHostPort(pool.GatewayAddr().String(), "80")
+	}
+	reportedEgressIP := *egressIPFlag
+	if reportedEgressIP == "" {
+		reportedEgressIP = detectPublicIPv4(prefix)
+	}
+	tunnelMux := http.NewServeMux()
+	tunnelMux.HandleFunc("/egress", func(w http.ResponseWriter, r *http.Request) {
+		clientIP, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			clientIP = r.RemoteAddr
+		}
+		snap := router.Snapshot()
+		type egressResp struct {
+			IP         string `json:"ip"`
+			SessionID  string `json:"session_id,omitempty"`
+			AssignedIP string `json:"assigned_ip"`
+			RxPackets  uint64 `json:"rx_packets"`
+			TxPackets  uint64 `json:"tx_packets"`
+			RxBytes    uint64 `json:"rx_bytes"`
+			TxBytes    uint64 `json:"tx_bytes"`
+		}
+		resp := egressResp{IP: reportedEgressIP, AssignedIP: clientIP}
+		for _, s := range snap.Sessions {
+			if s.AssignedIP == clientIP {
+				resp.SessionID = s.ID
+				resp.RxPackets = s.RxPackets
+				resp.TxPackets = s.TxPackets
+				resp.RxBytes = s.RxBytes
+				resp.TxBytes = s.TxBytes
+				break
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+	tunnelSrv := &http.Server{Addr: tunnelHTTP, Handler: tunnelMux}
+	go func() {
+		var ln net.Listener
+		for attempt := 0; attempt < 50 && ctx.Err() == nil; attempt++ {
+			var err error
+			ln, err = net.Listen("tcp", tunnelHTTP)
+			if err == nil {
+				break
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if ln == nil {
+			log.Printf("in-tunnel HTTP server failed to bind %s", tunnelHTTP)
+			return
+		}
+		log.Printf("nexus-gateway in-tunnel /egress listening on %s (egress_ip=%s)", tunnelHTTP, reportedEgressIP)
+		if err := tunnelSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("in-tunnel HTTP server error: %v", err)
+		}
+	}()
+
 	server := &http3.Server{
 		Addr:            *listen,
 		EnableDatagrams: true,
@@ -154,6 +216,7 @@ func main() {
 		if statusSrv != nil {
 			_ = statusSrv.Close()
 		}
+		_ = tunnelSrv.Close()
 	}()
 
 	log.Printf("nexus-gateway listening on %s (tun=%s pool=%s gw=%s cap=%d)",
@@ -161,4 +224,27 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+}
+
+func detectPublicIPv4(poolPrefix netip.Prefix) string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok || ipNet.IP == nil {
+			continue
+		}
+		v4 := ipNet.IP.To4()
+		if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(v4)
+		if !ok || poolPrefix.Contains(addr) || addr.IsPrivate() {
+			continue
+		}
+		return addr.String()
+	}
+	return ""
 }

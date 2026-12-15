@@ -1,31 +1,78 @@
 package main
 
-// The Android build the landing page offers. Bump all three with every APK
-// uploaded to otsi.cc; the ?v= part makes browsers fetch the new file instead
-// of a cached older one.
-//
-// The same three values feed the signed policy's appUpdate block (see
-// control_plane_v1.go), so the app's "Update Available" check and the
-// landing page can never disagree about which build is latest. Bump them
-// together with pubspec.yaml's version on every release, or an installed
-// build newer than these values will keep being told to update.
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Fallback release values when apk-release.json is absent.
 const (
-	androidAPKVersion = "2.0.0+39"
-	androidAPKLabel   = "v2.0.0 (build 39)"
-	androidAPKURL     = "https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39"
-	// androidAPKMinVersion forces an update when set (e.g. "2.0.0").
-	// Empty means updates are optional. Only set it when an old build
-	// must stop working.
+	androidAPKVersion    = "2.0.0+39"
+	androidAPKLabel      = "v2.0.0 (build 39)"
+	androidAPKURL        = "https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39"
 	androidAPKMinVersion = ""
 )
 
-// androidReleaseNotes is what the app shows in "What's new in this version"
-// after an update to androidAPKVersion. Plain-language lines, one change
-// each. Keep them true: only list changes that actually shipped in this
-// build (here: the build-39 working-tree fixes — new checkout screen and
-// the APK update settings row). Empty means the app shows no What's-new
-// sheet for this version.
 var androidReleaseNotes = []string{
-	"New checkout screen when you choose a plan",
-	"APK update settings in Settings, so you can allow app updates to install",
+	"Fixed Connect button and server-sync handling",
+	"Added release version numbering and update notifications",
+}
+
+type apkReleaseManifest struct {
+	Version      string   `json:"version"`
+	Build        int      `json:"build"`
+	APKURL       string   `json:"apkUrl"`
+	MinVersion   string   `json:"minVersion"`
+	ReleaseNotes []string `json:"releaseNotes"`
+}
+
+// loadAPKReleaseInfo reads apk-release.json dynamically so bumping the release
+// manifest updates /v1/policy and /apk-meta without recompiling the backend.
+func loadAPKReleaseInfo() (latestVer string, latestBuild int, apkURL string, minVer string, notes []string) {
+	latestVer, latestBuild = splitAppVersion(androidAPKVersion)
+	apkURL = androidAPKURL
+	minVer = androidAPKMinVersion
+	notes = androidReleaseNotes
+
+	candidates := []string{}
+	if p := strings.TrimSpace(os.Getenv("APK_RELEASE_FILE")); p != "" {
+		candidates = append(candidates, p)
+	}
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "apk-release.json"))
+	}
+	candidates = append(candidates, "apk-release.json", "/home/sfbhenfezi/otsi-vpn/apk-release.json")
+
+	for _, p := range candidates {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var m apkReleaseManifest
+		if json.Unmarshal(raw, &m) != nil {
+			continue
+		}
+		if v := strings.TrimSpace(m.Version); v != "" {
+			latestVer = v
+		}
+		if m.Build > 0 {
+			latestBuild = m.Build
+		}
+		if u := strings.TrimSpace(m.APKURL); u != "" {
+			apkURL = u
+		} else if latestVer != "" && latestBuild > 0 {
+			apkURL = fmt.Sprintf("https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=%s-%d", latestVer, latestBuild)
+		}
+		if mv := strings.TrimSpace(m.MinVersion); mv != "" {
+			minVer = mv
+		}
+		if m.ReleaseNotes != nil {
+			notes = m.ReleaseNotes
+		}
+		break
+	}
+	return latestVer, latestBuild, apkURL, minVer, notes
 }

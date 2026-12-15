@@ -4,7 +4,8 @@ import 'package:neverdark/services/app_update.dart';
 const _latest = AppUpdateInfo(
   latestVersion: '2.0.0',
   latestBuild: 39,
-  apkUrl: 'https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39',
+  apkUrl:
+      'https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39',
   releaseNotes: ['New checkout screen when you choose a plan'],
 );
 
@@ -37,25 +38,41 @@ void main() {
   group('isUpdateAvailable', () {
     test('older build of the same version is an update', () {
       expect(
-        isUpdateAvailable(installedVersion: '2.0.0', installedBuild: 35, latest: _latest),
+        isUpdateAvailable(
+          installedVersion: '2.0.0',
+          installedBuild: 35,
+          latest: _latest,
+        ),
         isTrue,
       );
     });
     test('same version and build is not an update', () {
       expect(
-        isUpdateAvailable(installedVersion: '2.0.0', installedBuild: 39, latest: _latest),
+        isUpdateAvailable(
+          installedVersion: '2.0.0',
+          installedBuild: 39,
+          latest: _latest,
+        ),
         isFalse,
       );
     });
     test('newer build of the same version is not an update', () {
       expect(
-        isUpdateAvailable(installedVersion: '2.0.0', installedBuild: 40, latest: _latest),
+        isUpdateAvailable(
+          installedVersion: '2.0.0',
+          installedBuild: 40,
+          latest: _latest,
+        ),
         isFalse,
       );
     });
     test('older version is an update even with a higher build number', () {
       expect(
-        isUpdateAvailable(installedVersion: '1.9.9', installedBuild: 99, latest: _latest),
+        isUpdateAvailable(
+          installedVersion: '1.9.9',
+          installedBuild: 99,
+          latest: _latest,
+        ),
         isTrue,
       );
     });
@@ -64,7 +81,11 @@ void main() {
         isUpdateAvailable(
           installedVersion: '2.0.0',
           installedBuild: 35,
-          latest: const AppUpdateInfo(latestVersion: '', latestBuild: 0, apkUrl: ''),
+          latest: const AppUpdateInfo(
+            latestVersion: '',
+            latestBuild: 0,
+            apkUrl: '',
+          ),
         ),
         isFalse,
       );
@@ -72,14 +93,22 @@ void main() {
         isUpdateAvailable(
           installedVersion: '2.0.0',
           installedBuild: 35,
-          latest: const AppUpdateInfo(latestVersion: '2.0.0', latestBuild: 39, apkUrl: ''),
+          latest: const AppUpdateInfo(
+            latestVersion: '2.0.0',
+            latestBuild: 39,
+            apkUrl: '',
+          ),
         ),
         isFalse,
       );
     });
     test('no banner when the installed version is unknown', () {
       expect(
-        isUpdateAvailable(installedVersion: '', installedBuild: 0, latest: _latest),
+        isUpdateAvailable(
+          installedVersion: '',
+          installedBuild: 0,
+          latest: _latest,
+        ),
         isFalse,
       );
     });

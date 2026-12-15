@@ -138,7 +138,11 @@ func dial(ctx context.Context, authority string, base *tls.Config, connect func(
 	if config.ServerName == "" {
 		config.ServerName = req.URL.Hostname()
 	}
-	conn, err := connect(ctx, config, &quic.Config{EnableDatagrams: true})
+	conn, err := connect(ctx, config, &quic.Config{
+		EnableDatagrams: true,
+		MaxIdleTimeout:  8 * time.Second,
+		KeepAlivePeriod: 3 * time.Second,
+	})
 	if err != nil {
 		return nil, err
 	}

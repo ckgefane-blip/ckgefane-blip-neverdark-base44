@@ -13,8 +13,8 @@ import 'pay_controller.dart';
 /// larger tiers are named by size. Shared with the Account screen.
 String planTierName(int devices) {
   if (devices <= 1) return 'Solo';
-  if (devices == 2) return 'Plus';
-  if (devices == 3) return 'Family';
+  if (devices <= 3) return 'Plus';
+  if (devices <= 5) return 'Family';
   return 'Max';
 }
 
@@ -70,6 +70,7 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   /// Selected payment currency. RUB / NGN / Crypto pay through the v2
   /// order flow; USD pays through the hosted checkout order.
   String _currency = 'RUB';
+  String _planPeriod = '1m'; // 1m (Monthly) | 3m (3 Months) | 12m (Annually)
   String _payStep = 'tiers'; // tiers | card | paid | status
   final _noteCtrl = TextEditingController();
   Timer? _tickTimer;
@@ -118,7 +119,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
 
   Future<void> _recoverOrder() => _updateOrder(
         () => ControlPlaneClient.latestCheckoutOrder(
-            widget.baseUrl, widget.accountKey),
+          widget.baseUrl,
+          widget.accountKey,
+        ),
       );
 
   Future<void> _updateOrder(
@@ -164,11 +167,26 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     }
   }
 
+  Map<String, int> _minorUnitDigits = const {
+    'RUB': 2,
+    'USD': 2,
+    'NGN': 2,
+    'USDT': 6,
+    'XTR': 0,
+  };
+
   Future<List<_Tier>> _load() async {
     final result = await ControlPlaneClient.fetchCheckoutCatalog(widget.baseUrl)
         .timeout(const Duration(seconds: 12));
     final rows = result['tiers'];
     _sandbox = result['sandbox'] == true;
+    final digits = result['minorUnitDigits'];
+    if (digits is Map) {
+      _minorUnitDigits = {
+        for (final e in digits.entries)
+          if (e.value is int) e.key.toString(): e.value as int,
+      };
+    }
     if (result['_ok'] != true || rows is! List) {
       throw const FormatException('Catalogue unavailable');
     }
@@ -176,10 +194,16 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     for (final row in rows) {
       if (row is! Map) continue;
       final devices = row['devices'];
-      final prices = row['prices'];
-      final amount = prices is Map ? prices['RUB'] : null;
-      if (devices is int && devices > 0 && amount is int && amount > 0) {
-        tiers.add(_Tier(devices, amount));
+      final pricesRaw = row['prices'];
+      if (devices is int && devices > 0 && pricesRaw is Map) {
+        final prices = <String, int>{
+          for (final e in pricesRaw.entries)
+            if (e.value is int && (e.value as int) > 0)
+              e.key.toString(): e.value as int,
+        };
+        if (prices.isNotEmpty) {
+          tiers.add(_Tier(devices, planTierName(devices), prices));
+        }
       }
     }
     if (tiers.isEmpty || tiers.first.devices != 1) {
@@ -215,16 +239,74 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   /// Amount in the selected currency for one month, from the v2 payment
   /// card when the server has sent it; null when unknown (the exact
   /// amount always comes from the created order).
-  String? get _wayAmount {
-    final price = widget.controller.card?.prices['1m']?[_wayForCurrency];
-    if (price == null || price.isEmpty) return null;
-    switch (_currency) {
-      case 'NGN':
-        return '₦$price';
-      case 'Crypto':
-        return '$price USDT';
+  String get _periodHeadline {
+    final ru = widget.langCode == 'ru';
+    switch (_planPeriod) {
+      case '6m':
+        return ru
+            ? '6 месяцев доступа к VPN · Скидка 10%'
+            : '6 months of VPN access · Save 10%';
+      case '12m':
+        return ru
+            ? '12 месяцев доступа к VPN · Скидка 20%'
+            : '12 months of VPN access · Save 20%';
       default:
-        return '$price ₽';
+        return ru ? 'Один месяц доступа к VPN' : 'One month of VPN access';
+    }
+  }
+
+  String get _periodUnit {
+    switch (_planPeriod) {
+      case '6m':
+        return '6 months';
+      case '12m':
+        return '12 months';
+      default:
+        return '1 month';
+    }
+  }
+
+  String _catalogCurrencyKey() => _currency == 'Crypto' ? 'USDT' : _currency;
+
+  int _tierAmountForPeriod(int monthlyMinor) {
+    switch (_planPeriod) {
+      case '6m':
+        return (monthlyMinor * 6 * 90) ~/ 100;
+      case '12m':
+        return (monthlyMinor * 12 * 80) ~/ 100;
+      default:
+        return monthlyMinor;
+    }
+  }
+
+  String _formatTierPrice(_Tier tier) {
+    final cur = _catalogCurrencyKey();
+    final baseMinor = tier.prices[cur] ?? tier.prices['RUB'] ?? 0;
+    final minor = _tierAmountForPeriod(baseMinor);
+    final digits = _minorUnitDigits[cur] ?? 2;
+    if (digits == 0) {
+      return '$minor $cur';
+    }
+    var factor = 1;
+    for (var i = 0; i < digits; i++) {
+      factor *= 10;
+    }
+    final whole = minor ~/ factor;
+    final frac = (minor % factor).toString().padLeft(digits, '0');
+    final displayFrac = digits > 2 ? frac.substring(0, 2) : frac;
+    switch (cur) {
+      case 'USD':
+        return '\$$whole.$displayFrac';
+      case 'NGN':
+        final w = whole.toString().replaceAllMapped(
+              RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+              (m) => '${m[1]},',
+            );
+        return '₦$w.$displayFrac';
+      case 'USDT':
+        return '$whole.$displayFrac USDT';
+      default:
+        return '$whole.$displayFrac RUB';
     }
   }
 
@@ -234,7 +316,7 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
       return;
     }
     final ord = await widget.controller.createOrder(
-      plan: '1m',
+      plan: _planPeriod,
       way: _wayForCurrency,
       network: _wayForCurrency == 'usdt' ? 'bybit_uid' : '',
     );
@@ -252,7 +334,7 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     final res = await ControlPlaneClient.createCheckout(
       widget.baseUrl,
       widget.accountKey,
-      '1m',
+      _planPeriod,
       'USD',
     );
     if (!mounted) return;
@@ -307,8 +389,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     final status = order?['status'];
     final orderId = order?['id'];
     final pending = status == 'awaiting_payment';
-    final activeUntil =
-        DateTime.tryParse(order?['activeUntil']?.toString() ?? '');
+    final activeUntil = DateTime.tryParse(
+      order?['activeUntil']?.toString() ?? '',
+    );
     final active =
         status == 'active' && activeUntil?.isAfter(DateTime.now()) == true;
     final date = expiry == null
@@ -326,24 +409,41 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.chevron_left, size: 18, color: c.accent),
-              Text('Account', style: TextStyle(color: c.accentSoft, fontSize: 12, fontWeight: FontWeight.w700)),
+              Text(
+                'Account',
+                style: TextStyle(
+                  color: c.accentSoft,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ],
           ),
         ),
         const SizedBox(height: 8),
-        Text(label('Choose your plan', 'Выберите тариф'),
-            style: TextStyle(color: c.textPrimary, fontSize: 22, fontWeight: FontWeight.w600)),
+        Text(
+          label('Choose your plan', 'Выберите тариф'),
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 4),
-        Text(label('One month of VPN access', 'Один месяц доступа к VPN'),
-            style: TextStyle(color: c.textSecondary, fontSize: 12)),
+        Text(
+          _periodHeadline,
+          style: TextStyle(color: c.textSecondary, fontSize: 12),
+        ),
         if (date != null || widget.paidDeviceLimit != null) ...[
           const SizedBox(height: 12),
           if (date != null)
             Text(
-              expiry!.isAfter(DateTime.now()) ? 'Current access ends $date' : 'Access ended $date',
+              expiry!.isAfter(DateTime.now())
+                  ? 'Current access ends $date'
+                  : 'Access ended $date',
               style: TextStyle(color: c.textSecondary, fontSize: 12),
             ),
-          if (widget.paidDeviceLimit case final limit?)
+          if (widget.paidDeviceLimit case final limit? when limit > 0)
             Text(
               '${widget.registeredDevices} of $limit devices registered',
               style: TextStyle(color: c.textSecondary, fontSize: 12),
@@ -366,7 +466,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: selected ? c.accent.withValues(alpha: 0.2) : Colors.transparent,
+                      color: selected
+                          ? c.accent.withValues(alpha: 0.2)
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(7),
                     ),
                     alignment: Alignment.center,
@@ -375,7 +477,50 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                       style: TextStyle(
                         color: selected ? c.accentSoft : c.textSecondary,
                         fontSize: 11.5,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.border),
+          ),
+          child: Row(
+            children: [
+              ('1m', label('1 month', '1 мес.')),
+              ('6m', label('6 months', '6 мес.')),
+              ('12m', label('12 months', '12 мес.')),
+            ].map((item) {
+              final selected = _planPeriod == item.$1;
+              return Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() => _planPeriod = item.$1),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? c.accent.withValues(alpha: 0.2)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      item.$2,
+                      style: TextStyle(
+                        color: selected ? c.accentSoft : c.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
                       ),
                     ),
                   ),
@@ -385,11 +530,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           ),
         ),
         const SizedBox(height: 8),
-        Text(_methodLine, style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
-        if (_wayAmount != null && _currency != 'USD') ...[
-          const SizedBox(height: 2),
-          Text('One month · $_wayAmount', style: TextStyle(color: c.accentSoft, fontSize: 11.5, fontWeight: FontWeight.w700)),
-        ],
+        Text(
+          _methodLine,
+          style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+        ),
         const SizedBox(height: 12),
         FutureBuilder<List<_Tier>>(
           future: _catalog,
@@ -405,8 +549,13 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label('Could not load plan prices.', 'Не удалось загрузить цены.'),
-                      style: TextStyle(color: c.textPrimary, fontSize: 13)),
+                  Text(
+                    label(
+                      'Could not load plan prices.',
+                      'Не удалось загрузить цены.',
+                    ),
+                    style: TextStyle(color: c.textPrimary, fontSize: 13),
+                  ),
                   TextButton(
                     onPressed: () => setState(() => _catalog = _load()),
                     child: Text(label('Try again', 'Повторить')),
@@ -423,93 +572,154 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final tier in tiers)
-                  Builder(builder: (context) {
-                    final baseline = tiers.first.amount * tier.devices;
-                    final savings =
-                        ((baseline - tier.amount) * 100 / baseline).round();
-                    final isSelected = tier == selected;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: InkWell(
-                        onTap: () => setState(() => _selectedDevices = tier.devices),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.all(13),
-                          decoration: BoxDecoration(
-                            color: c.surface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: isSelected ? c.accent : c.border),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-                                color: isSelected ? c.accent : c.textMuted,
-                                size: 18,
+                  Builder(
+                    builder: (context) {
+                      final soloBase =
+                          tiers.first.prices[_catalogCurrencyKey()] ??
+                              tiers.first.prices['RUB'] ??
+                              1;
+                      final soloTotal = _tierAmountForPeriod(soloBase);
+                      final tierBase = tier.prices[_catalogCurrencyKey()] ??
+                          tier.prices['RUB'] ??
+                          0;
+                      final tierTotal = _tierAmountForPeriod(tierBase);
+                      final baseline = soloTotal * tier.devices;
+                      final savings = baseline > 0 && tierTotal < baseline
+                          ? ((baseline - tierTotal) * 100 / baseline).round()
+                          : 0;
+                      final isSelected = tier == selected;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          onTap: () =>
+                              setState(() => _selectedDevices = tier.devices),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            padding: const EdgeInsets.all(13),
+                            decoration: BoxDecoration(
+                              color: c.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isSelected ? c.accent : c.border,
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      planTierName(tier.devices),
-                                      style: TextStyle(color: c.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
-                                    ),
-                                    Text(
-                                      tier.devices == 1
-                                          ? '1 device · one month'
-                                          : '${tier.devices} devices · one month',
-                                      style: TextStyle(color: c.textSecondary, fontSize: 11),
-                                    ),
-                                    if (savings > 0)
-                                      Text(
-                                        label('Save $savings%', 'Экономия $savings%'),
-                                        style: TextStyle(color: c.okGreen, fontSize: 11),
-                                      ),
-                                  ],
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  isSelected
+                                      ? Icons.radio_button_checked
+                                      : Icons.radio_button_off,
+                                  color: isSelected ? c.accent : c.textMuted,
+                                  size: 18,
                                 ),
-                              ),
-                              Text(tier.price, style: TextStyle(color: c.accentSoft, fontSize: 15, fontWeight: FontWeight.w700)),
-                            ],
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        tier.label,
+                                        style: TextStyle(
+                                          color: c.textPrimary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        tier.devices == 1
+                                            ? '1 device · $_periodUnit'
+                                            : '${tier.devices} devices · $_periodUnit',
+                                        style: TextStyle(
+                                          color: c.textSecondary,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                      if (savings > 0)
+                                        Text(
+                                          label(
+                                            'Save $savings%',
+                                            'Экономия $savings%',
+                                          ),
+                                          style: TextStyle(
+                                            color: c.okGreen,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  _formatTierPrice(tier),
+                                  style: TextStyle(
+                                    color: c.accentSoft,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  }),
+                      );
+                    },
+                  ),
                 const SizedBox(height: 4),
-                Text(label('Savings compared with one Solo plan per device.',
-                    'Экономия по сравнению с отдельным тарифом на каждое устройство.'),
-                    style: TextStyle(color: c.textMuted, fontSize: 10.5)),
-                Text(label('One-time payment · Buy again to renew',
-                    'Разовый платёж · Для продления оплатите ещё раз'),
-                    style: TextStyle(color: c.textMuted, fontSize: 10.5)),
+                Text(
+                  label(
+                    'Savings compared with one Solo plan per device.',
+                    'Экономия по сравнению с отдельным тарифом на каждое устройство.',
+                  ),
+                  style: TextStyle(color: c.textMuted, fontSize: 10.5),
+                ),
+                Text(
+                  label(
+                    'One-time payment · Buy again to renew',
+                    'Разовый платёж · Для продления оплатите ещё раз',
+                  ),
+                  style: TextStyle(color: c.textMuted, fontSize: 10.5),
+                ),
                 const SizedBox(height: 12),
                 if (_sandbox)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(label('Test checkout · no money will be charged',
-                        'Тестовая оплата · Деньги не списываются'),
-                        style: TextStyle(color: c.accentSoft, fontSize: 11.5)),
+                    child: Text(
+                      label(
+                        'Test checkout · no money will be charged',
+                        'Тестовая оплата · Деньги не списываются',
+                      ),
+                      style: TextStyle(color: c.accentSoft, fontSize: 11.5),
+                    ),
                   ),
                 if (_orderError)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(label('Could not update payment status.',
-                        'Не удалось обновить статус оплаты.'),
-                        style: TextStyle(color: c.danger, fontSize: 12)),
+                    child: Text(
+                      label(
+                        'Could not update payment status.',
+                        'Не удалось обновить статус оплаты.',
+                      ),
+                      style: TextStyle(color: c.danger, fontSize: 12),
+                    ),
                   ),
                 if (orderId is String && (pending || status == 'review'))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(label('Order $orderId', 'Заказ $orderId'),
-                        style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                    child: Text(
+                      label('Order $orderId', 'Заказ $orderId'),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
                   ),
                 if (status == 'review')
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(label('Payment needs review.', 'Платёж требует проверки.'),
-                        style: TextStyle(color: c.textSecondary, fontSize: 12)),
+                    child: Text(
+                      label(
+                        'Payment needs review.',
+                        'Платёж требует проверки.',
+                      ),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
                   ),
                 if (active)
                   FilledButton(
@@ -523,11 +733,16 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                   FilledButton(
                     onPressed: _working
                         ? null
-                        : () => _updateOrder(() =>
-                            ControlPlaneClient.simulateCheckoutPayment(
-                                widget.baseUrl, widget.accountKey, orderId)),
-                    child:
-                        Text(label('Simulate payment', 'Имитировать платёж')),
+                        : () => _updateOrder(
+                              () => ControlPlaneClient.simulateCheckoutPayment(
+                                widget.baseUrl,
+                                widget.accountKey,
+                                orderId,
+                              ),
+                            ),
+                    child: Text(
+                      label('Simulate payment', 'Имитировать платёж'),
+                    ),
                   ),
                 if (_payStep == 'tiers' && !pending && status != 'review') ...[
                   if (_currency == 'USD')
@@ -538,12 +753,15 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                       child: FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: c.accent,
-                          foregroundColor: c.bg,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          foregroundColor: c.textOnAccent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                        onPressed: widget.controller.busy || widget.accountKey.isEmpty
-                            ? null
-                            : () => _startPayment(selected.devices),
+                        onPressed:
+                            widget.controller.busy || widget.accountKey.isEmpty
+                                ? null
+                                : () => _startPayment(selected.devices),
                         child: Text(
                           widget.controller.busy
                               ? 'Creating order...'
@@ -556,8 +774,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                     ),
                   if (widget.controller.errorMessage.isNotEmpty) ...[
                     const SizedBox(height: 8),
-                    Text(widget.controller.errorMessage,
-                        style: TextStyle(color: c.danger, fontSize: 12)),
+                    Text(
+                      widget.controller.errorMessage,
+                      style: TextStyle(color: c.danger, fontSize: 12),
+                    ),
                   ],
                 ],
                 if (_payStep != 'tiers' && ord != null) ...[
@@ -569,16 +789,27 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                 if (pending || _orderError || status == 'review')
                   TextButton(
                     onPressed: _working ? null : _recoverOrder,
-                    child: Text(label('Check payment status', 'Проверить статус оплаты')),
+                    child: Text(
+                      label('Check payment status', 'Проверить статус оплаты'),
+                    ),
                   ),
                 if (_sandbox && !pending && status != 'review')
                   TextButton(
                     onPressed: _working
                         ? null
-                        : () => _updateOrder(() =>
-                            ControlPlaneClient.createCheckoutOrder(
-                                widget.baseUrl, widget.accountKey, selected.devices)),
-                    child: Text(label('Create test checkout order', 'Создать тестовый заказ')),
+                        : () => _updateOrder(
+                              () => ControlPlaneClient.createCheckoutOrder(
+                                widget.baseUrl,
+                                widget.accountKey,
+                                selected.devices,
+                              ),
+                            ),
+                    child: Text(
+                      label(
+                        'Create test checkout order',
+                        'Создать тестовый заказ',
+                      ),
+                    ),
                   ),
               ],
             );
@@ -593,7 +824,8 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   /// Buttons appear only when the server returned the matching URL.
   Widget _buildHostedSection(NdColors c, _Tier selected) {
     final checkoutUrl = _hosted?['checkoutUrl'] as String?;
-    final telegramUrl = (_hosted?['telegramUrl'] ?? _hosted?['telegramStarsUrl']) as String?;
+    final telegramUrl =
+        (_hosted?['telegramUrl'] ?? _hosted?['telegramStarsUrl']) as String?;
     final hostedId = _hosted?['id'] as String?;
     final hostedActive = _hosted?['status'] == 'active';
     return Column(
@@ -606,9 +838,13 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
               style: FilledButton.styleFrom(
                 backgroundColor: c.accent,
                 foregroundColor: c.bg,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
-              onPressed: _hostedWorking || widget.accountKey.isEmpty ? null : _startHostedCheckout,
+              onPressed: _hostedWorking || widget.accountKey.isEmpty
+                  ? null
+                  : _startHostedCheckout,
               child: Text(
                 _hostedWorking ? 'Creating order...' : 'Continue to payment',
                 style: const TextStyle(fontWeight: FontWeight.w700),
@@ -621,8 +857,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           ],
         ] else ...[
           if (hostedId != null)
-            Text('Order $hostedId · ${selected.devices == 1 ? 'Solo' : planTierName(selected.devices)}',
-                style: TextStyle(color: c.textSecondary, fontSize: 12)),
+            Text(
+              'Order $hostedId · ${selected.devices == 1 ? 'Solo' : planTierName(selected.devices)}',
+              style: TextStyle(color: c.textSecondary, fontSize: 12),
+            ),
           const SizedBox(height: 8),
           if (checkoutUrl != null && checkoutUrl.isNotEmpty)
             FilledButton(
@@ -650,7 +888,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           const SizedBox(height: 8),
           OutlinedButton(
             onPressed: _hostedWorking ? null : _checkHostedStatus,
-            child: Text(_hostedWorking ? 'Checking...' : 'Check payment status'),
+            child: Text(
+              _hostedWorking ? 'Checking...' : 'Check payment status',
+            ),
           ),
         ],
       ],
@@ -670,7 +910,11 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
       children: [
         Row(
           children: [
-            Icon(Icons.timer_outlined, size: 16, color: lowTime ? c.accentSoft : c.accent),
+            Icon(
+              Icons.timer_outlined,
+              size: 16,
+              color: lowTime ? c.accentSoft : c.accent,
+            ),
             const SizedBox(width: 6),
             Text(
               'Time left: $mins:$secs',
@@ -699,7 +943,14 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('EXACT AMOUNT TO SEND', style: TextStyle(color: c.textMuted, fontSize: 10, letterSpacing: 1.0)),
+              Text(
+                'EXACT AMOUNT TO SEND',
+                style: TextStyle(
+                  color: c.textMuted,
+                  fontSize: 10,
+                  letterSpacing: 1.0,
+                ),
+              ),
               const SizedBox(height: 4),
               Row(
                 children: [
@@ -708,7 +959,11 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                       textDirection: TextDirection.ltr,
                       child: SelectableText(
                         '${ord.amount} ${ord.currency}',
-                        style: TextStyle(color: c.textPrimary, fontSize: 22, fontWeight: FontWeight.w800),
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
@@ -738,32 +993,44 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ...ord.payTo.entries.map((e) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(e.key.toUpperCase(), style: TextStyle(color: c.textMuted, fontSize: 10)),
-                              Directionality(
-                                textDirection: TextDirection.ltr,
-                                child: SelectableText(
-                                  e.value,
-                                  style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+              ...ord.payTo.entries.map(
+                (e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              e.key.toUpperCase(),
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 10,
+                              ),
+                            ),
+                            Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: SelectableText(
+                                e.value,
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          icon: Icon(Icons.copy, size: 18, color: c.accent),
-                          onPressed: () => _copy(e.value),
-                        ),
-                      ],
-                    ),
-                  )),
+                      ),
+                      IconButton(
+                        icon: Icon(Icons.copy, size: 18, color: c.accent),
+                        onPressed: () => _copy(e.value),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               if (ord.way == 'sbp' || ord.way == 'ngn') ...[
                 const Divider(height: 16),
                 Row(
@@ -772,12 +1039,19 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('COMMENT / NARRATION', style: TextStyle(color: c.textMuted, fontSize: 10)),
+                          Text(
+                            'COMMENT / NARRATION',
+                            style: TextStyle(color: c.textMuted, fontSize: 10),
+                          ),
                           Directionality(
                             textDirection: TextDirection.ltr,
                             child: SelectableText(
                               ord.code,
-                              style: TextStyle(color: c.accent, fontSize: 16, fontWeight: FontWeight.w800),
+                              style: TextStyle(
+                                color: c.accent,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                         ],
@@ -814,7 +1088,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                   final ok = await ctrl.cancelOrder();
                   if (ok && mounted) setState(() => _payStep = 'tiers');
                 },
-          child: Text('Cancel this order', style: TextStyle(color: c.textMuted)),
+          child: Text(
+            'Cancel this order',
+            style: TextStyle(color: c.textMuted),
+          ),
         ),
       ],
     );
@@ -858,7 +1135,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
         ),
         if (ctrl.errorMessage.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(ctrl.errorMessage, style: TextStyle(color: c.danger, fontSize: 12)),
+          Text(
+            ctrl.errorMessage,
+            style: TextStyle(color: c.danger, fontSize: 12),
+          ),
         ],
         const SizedBox(height: 14),
         FilledButton(
@@ -888,7 +1168,8 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   Widget _buildStatusStep(NdColors c, PayOrderView ord) {
     final ctrl = widget.controller;
     String headline = 'Checking your payment';
-    String body = 'Usually under 1 hour (08:00–23:00). This screen checks every 5 seconds.';
+    String body =
+        'Usually under 1 hour (08:00–23:00). This screen checks every 5 seconds.';
     Color tone = c.accent;
 
     switch (ord.status) {
@@ -901,7 +1182,8 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
         break;
       case PayStatus.partial:
         headline = 'We received part of your payment';
-        body = 'Send ${ord.shortfallAmount} ${ord.currency} more to the same place with code ${ord.code}.';
+        body =
+            'Send ${ord.shortfallAmount} ${ord.currency} more to the same place with code ${ord.code}.';
         tone = c.accentSoft;
         break;
       case PayStatus.expired:
@@ -937,12 +1219,29 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(headline, style: TextStyle(color: tone, fontSize: 15, fontWeight: FontWeight.w700)),
+              Text(
+                headline,
+                style: TextStyle(
+                  color: tone,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 6),
-              Text(body, style: TextStyle(color: c.textPrimary, fontSize: 12.5, height: 1.4)),
+              Text(
+                body,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
               if (ctrl.errorReason == 'network_error') ...[
                 const SizedBox(height: 6),
-                Text('Cannot reach server right now. Retrying...', style: TextStyle(color: c.accentSoft, fontSize: 11.5)),
+                Text(
+                  'Cannot reach server right now. Retrying...',
+                  style: TextStyle(color: c.accentSoft, fontSize: 11.5),
+                ),
               ],
             ],
           ),
@@ -953,10 +1252,14 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
             onPressed: widget.onConnect,
             child: const Text('Connect'),
           )
-        else if (ord.status == PayStatus.partial || ord.status == PayStatus.expired || ord.status == PayStatus.rejected)
+        else if (ord.status == PayStatus.partial ||
+            ord.status == PayStatus.expired ||
+            ord.status == PayStatus.rejected)
           FilledButton(
             onPressed: () => setState(() => _payStep = 'paid'),
-            child: Text(ord.status == PayStatus.expired ? 'I paid' : 'I paid again'),
+            child: Text(
+              ord.status == PayStatus.expired ? 'I paid' : 'I paid again',
+            ),
           ),
         if (ord.status == PayStatus.partial) ...[
           const SizedBox(height: 8),
@@ -971,11 +1274,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
 }
 
 class _Tier {
-  const _Tier(this.devices, this.amount);
+  const _Tier(this.devices, this.label, this.prices);
 
   final int devices;
-  final int amount;
-
-  String get price =>
-      '${amount ~/ 100}.${(amount % 100).toString().padLeft(2, '0')} RUB';
+  final String label;
+  final Map<String, int> prices;
 }

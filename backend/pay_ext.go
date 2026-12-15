@@ -567,6 +567,22 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			return
 		}
 		targetLast4 := strings.ToUpper(strings.TrimSpace(parts[0]))
+		if parts[1] == "revoke" {
+			var req struct {
+				Confirm string `json:"confirm"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(targetLast4) != 4 || req.Confirm != targetLast4 {
+				payJSON(w, 400, map[string]string{"error": "confirmation_required"})
+				return
+			}
+			status, code := s.store.revokeAccountBySuffix(targetLast4)
+			if status != http.StatusOK {
+				payJSON(w, status, map[string]string{"error": code})
+				return
+			}
+			payJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
 		var fullKey string
 		s.store.mu.Lock()
 		for k := range s.store.state.Accounts {
@@ -610,4 +626,30 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			payJSON(w, 404, map[string]string{"error": "not_found"})
 		}
 	})
+}
+
+func (s *Store) revokeAccountBySuffix(suffix string) (int, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var key string
+	for candidate := range s.state.Accounts {
+		if !strings.EqualFold(last4(candidate), suffix) {
+			continue
+		}
+		if key != "" {
+			return http.StatusConflict, "ambiguous_key_suffix"
+		}
+		key = candidate
+	}
+	if key == "" {
+		return http.StatusNotFound, "customer_not_found"
+	}
+	account := s.state.Accounts[key]
+	delete(s.state.Accounts, key)
+	if err := s.persistStateLocked(); err != nil {
+		s.state.Accounts[key] = account
+		return http.StatusInternalServerError, "revoke_persistence_failed"
+	}
+	return http.StatusOK, ""
 }

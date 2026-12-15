@@ -32,6 +32,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.otsi.neverdark/vpn"
         private const val VPN_PREPARE_REQUEST = 4041
+        private const val UPDATE_INSTALL_PERMISSION_REQUEST = 4043
     }
 
     private var pendingPrepareResult: MethodChannel.Result? = null
@@ -41,7 +42,7 @@ class MainActivity : FlutterActivity() {
     @Volatile private var updateDownloadedBytes: Long = 0L
     @Volatile private var updateTotalBytes: Long = 0L
     @Volatile private var updateError: String = ""
-    @Volatile private var pendingInstallFile: File? = null
+    private var pendingInstallPermissionResult: MethodChannel.Result? = null
     private var installReceiverRegistered = false
 
     private val installResultReceiver = object : BroadcastReceiver() {
@@ -88,18 +89,19 @@ class MainActivity : FlutterActivity() {
         installReceiverRegistered = true
     }
 
+    private fun canInstallUpdates(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
     private fun launchApkInstaller(apkFile: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !packageManager.canRequestPackageInstalls()
-        ) {
-            pendingInstallFile = apkFile
+        if (!canInstallUpdates()) {
             updateState = "permission_required"
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName"),
-            ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            startActivity(intent)
             return
+        }
+        @Suppress("DEPRECATION")
+        val archive = packageManager.getPackageArchiveInfo(apkFile.path, 0)
+            ?: error("The downloaded file is not a valid Android update.")
+        check(archive.packageName == packageName) {
+            "This update is for a different app."
         }
         if (NeverdarkVpnService.isRunning) {
             try {
@@ -156,16 +158,33 @@ class MainActivity : FlutterActivity() {
                 val outFile = File(updatesDir, "neverdark-vpn-v${safeVer}+${build}.apk")
                 val tmpFile = File(updatesDir, "neverdark-vpn-v${safeVer}+${build}.apk.tmp")
 
-                conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    instanceFollowRedirects = true
+                val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: ""
+                val candidates = if (url.contains("neverdark-vpn-release.apk") &&
+                    (primaryAbi == "arm64-v8a" || primaryAbi == "armeabi-v7a")
+                ) {
+                    listOf(url.replace("neverdark-vpn-release.apk", "neverdark-vpn-$primaryAbi.apk"), url)
+                } else {
+                    listOf(url)
                 }
-                val code = conn.responseCode
-                if (code !in 200..299) {
+                var activeConn: HttpURLConnection? = null
+                var code = -1
+                for (candidateUrl in candidates) {
+                    activeConn?.disconnect()
+                    val c = (URL(candidateUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        instanceFollowRedirects = true
+                    }
+                    activeConn = c
+                    conn = c
+                    code = c.responseCode
+                    if (code in 200..299) break
+                }
+                val okConn = activeConn
+                if (okConn == null || code !in 200..299) {
                     throw RuntimeException("HTTP $code")
                 }
-                val total = conn.contentLengthLong.coerceAtLeast(0L)
+                val total = okConn.contentLengthLong.coerceAtLeast(0L)
                 updateTotalBytes = total
                 if (total > 0L && outFile.exists() && outFile.length() == total) {
                     updateDownloadedBytes = total
@@ -180,7 +199,7 @@ class MainActivity : FlutterActivity() {
                     }
                     return@thread
                 }
-                conn.inputStream.use { input ->
+                okConn.inputStream.use { input ->
                     FileOutputStream(tmpFile).use { output ->
                         val buf = ByteArray(16 * 1024)
                         var copied = 0L
@@ -221,6 +240,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        handleLabNexusIntent(intent)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -378,13 +398,20 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    "consumeUpdateNotification" -> {
+                        val openUpdate = intent.getBooleanExtra("openUpdate", false)
+                        intent.removeExtra("openUpdate")
+                        result.success(openUpdate)
+                    }
+
                     "scheduleUpdateCheck" -> {
                         val baseUrl = call.argument<String>("baseUrl") ?: ""
-                        val ver = call.argument<String>("installedVersion") ?: ""
-                        val build = call.argument<Int>("installedBuild") ?: 0
-                        if (Build.VERSION.SDK_INT >= 33 &&
+                        val requested = call.argument<Boolean>("enabled")
+                        val enabled = UpdateCheckReceiver.configure(this, baseUrl, requested)
+                        if (enabled && Build.VERSION.SDK_INT >= 33 &&
                             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-                            PackageManager.PERMISSION_GRANTED
+                            PackageManager.PERMISSION_GRANTED &&
+                            UpdateCheckReceiver.shouldRequestPermission(this, requested == true)
                         ) {
                             ActivityCompat.requestPermissions(
                                 this,
@@ -392,8 +419,7 @@ class MainActivity : FlutterActivity() {
                                 4042,
                             )
                         }
-                        UpdateCheckReceiver.saveConfigAndSchedule(this, baseUrl, ver, build)
-                        result.success(true)
+                        result.success(enabled)
                     }
 
                     "notifyAppUpdate" -> {
@@ -404,15 +430,38 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "requestUpdateInstallPermission" -> {
+                        when {
+                            canInstallUpdates() -> result.success(true)
+                            pendingInstallPermissionResult != null -> result.success(false)
+                            else -> {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:$packageName"),
+                                )
+                                pendingInstallPermissionResult = result
+                                try {
+                                    startActivityForResult(intent, UPDATE_INSTALL_PERMISSION_REQUEST)
+                                } catch (e: android.content.ActivityNotFoundException) {
+                                    pendingInstallPermissionResult = null
+                                    result.error("settings_unavailable", "Could not open install settings", null)
+                                }
+                            }
+                        }
+                    }
+
                     "downloadAndInstallUpdate" -> {
                         val apkUrl = call.argument<String>("url") ?: ""
                         val latestVer = call.argument<String>("version") ?: ""
                         val latestBuild = call.argument<Int>("build") ?: 0
-                        if (apkUrl.isBlank()) {
-                            result.success(false)
-                        } else {
-                            startInAppApkDownload(apkUrl, latestVer, latestBuild)
-                            result.success(true)
+                        when {
+                            apkUrl.isBlank() -> result.success("error")
+                            !canInstallUpdates() -> result.success("permission_required")
+                            updateState == "installing" -> result.success("installing")
+                            else -> {
+                                startInAppApkDownload(apkUrl, latestVer, latestBuild)
+                                result.success("downloading")
+                            }
                         }
                     }
 
@@ -465,6 +514,21 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLabNexusIntent(intent)
+    }
+
+    private fun handleLabNexusIntent(intent: Intent?) {
+        if (intent?.action != NeverdarkVpnService.ACTION_LAB_ENABLE_NEXUS) return
+        val svc = Intent(this, NeverdarkVpnService::class.java).apply {
+            action = NeverdarkVpnService.ACTION_LAB_ENABLE_NEXUS
+            putExtras(intent)
+        }
+        startService(svc)
+    }
+
     override fun onDestroy() {
         if (installReceiverRegistered) {
             try {
@@ -478,24 +542,19 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
-        val f = pendingInstallFile
-        if (f != null && f.exists() &&
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
-        ) {
-            pendingInstallFile = null
-            try {
-                launchApkInstaller(f)
-            } catch (t: Throwable) {
-                updateState = "error"
-                updateError = t.localizedMessage ?: "Install failed"
-            }
-        } else if (pendingInstallFile == null && updateState == "installing") {
+        if (updateState == "installing") {
             updateState = "idle"
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == UPDATE_INSTALL_PERMISSION_REQUEST) {
+            val result = pendingInstallPermissionResult
+            pendingInstallPermissionResult = null
+            result?.success(canInstallUpdates())
+            return
+        }
         if (requestCode == VPN_PREPARE_REQUEST) {
             pendingPrepareResult?.success(resultCode == Activity.RESULT_OK)
             pendingPrepareResult = null

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:neverdark/ui/app.dart';
 
@@ -12,6 +13,7 @@ Future<void> pumpApp(WidgetTester tester) async {
 /// pumpApp, then let the 2.5 s splash finish and dismiss the first-run
 /// onboarding overlay, so the tabs can be tapped.
 Future<void> pumpAppPastSplash(WidgetTester tester) async {
+  FlutterSecureStorage.setMockInitialValues({'nd_onboarding_done': 'true'});
   await pumpApp(tester);
   await tester.pump(const Duration(seconds: 3));
   await tester.pump();
@@ -23,29 +25,34 @@ Future<void> pumpAppPastSplash(WidgetTester tester) async {
 
 void main() {
   group('menu tree: exactly 3 bottom tabs', () {
-    testWidgets('Home, Ghost Split, Settings — and no Account, Plan or Weather tab',
-        (WidgetTester tester) async {
-      await pumpApp(tester);
-      expect(find.byKey(const Key('navHome')), findsOneWidget);
-      expect(find.byKey(const Key('navGhostSplit')), findsOneWidget);
-      expect(find.byKey(const Key('navSettings')), findsOneWidget);
-      expect(find.text('Plan'), findsNothing);
-      expect(find.text('Weather'), findsNothing);
-    });
+    testWidgets(
+      'Home, Ghost Split, Settings — and no Account, Plan or Weather tab',
+      (WidgetTester tester) async {
+        await pumpApp(tester);
+        expect(find.byKey(const Key('navHome')), findsOneWidget);
+        expect(find.byKey(const Key('navGhostSplit')), findsOneWidget);
+        expect(find.byKey(const Key('navSettings')), findsOneWidget);
+        expect(find.text('Plan'), findsNothing);
+        expect(find.text('Weather'), findsNothing);
+      },
+    );
 
-    testWidgets('Home is minimal: power, status, location strip; no detail cards',
-        (WidgetTester tester) async {
-      await pumpApp(tester);
-      expect(find.byIcon(Icons.power_settings_new), findsWidgets);
-      expect(find.byKey(const Key('locationStrip')), findsOneWidget);
-      expect(find.text('NETWORK RESILIENCE'), findsNothing);
-      expect(find.text('ROUTE'), findsNothing);
-      expect(find.text('DATA USED'), findsNothing);
-      expect(find.byType(Switch), findsNothing);
-    });
+    testWidgets(
+      'Home is minimal: power, status, location strip; no detail cards',
+      (WidgetTester tester) async {
+        await pumpApp(tester);
+        expect(find.byIcon(Icons.power_settings_new), findsWidgets);
+        expect(find.byKey(const Key('locationStrip')), findsOneWidget);
+        expect(find.text('NETWORK RESILIENCE'), findsNothing);
+        expect(find.text('ROUTE'), findsNothing);
+        expect(find.text('DATA USED'), findsNothing);
+        expect(find.byType(Switch), findsNothing);
+      },
+    );
 
-    testWidgets('splash shows the new mark on near-black before onboarding',
-        (WidgetTester tester) async {
+    testWidgets('splash shows the new mark on near-black before onboarding', (
+      WidgetTester tester,
+    ) async {
       await pumpApp(tester);
       expect(find.byKey(const Key('splashMark')), findsOneWidget);
       expect(find.byType(SvgPicture), findsWidgets);
@@ -53,8 +60,9 @@ void main() {
   });
 
   group('menu tree: Locations sheet', () {
-    testWidgets('All | Saved, Singapore Live, London Lab, rest Coming soon',
-        (WidgetTester tester) async {
+    testWidgets('All and Saved show locations without provisioned servers', (
+      WidgetTester tester,
+    ) async {
       await pumpAppPastSplash(tester);
       await tester.ensureVisible(find.byKey(const Key('locationStrip')));
       await tester.tap(find.byKey(const Key('locationStrip')));
@@ -70,22 +78,21 @@ void main() {
       // until the row is built. (scrollUntilVisible cannot be used: the
       // sheet holds more than one Scrollable — the search field's too.)
       await tester.dragUntilVisible(
-        find.text('Singapore'),
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Singapore'),
+        ),
         find.byType(ListView),
         const Offset(0, -100),
       );
       await tester.pump();
-      expect(find.text('Singapore'), findsOneWidget);
-      expect(find.text('Live'), findsOneWidget);
-      await tester.dragUntilVisible(
-        find.text('London'),
-        find.byType(ListView),
-        const Offset(0, -100),
-      );
+      expect(find.text('Singapore'), findsWidgets);
+      expect(find.text('Singapore · Coming soon'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'London');
       await tester.pump();
-      expect(find.text('London'), findsOneWidget);
-      expect(find.text('Lab'), findsOneWidget);
-      expect(find.text('178.128.41.48 · NEXUS lab gateway'), findsOneWidget);
+      expect(find.text('London · Coming soon'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pump();
       expect(find.textContaining('Coming soon'), findsWidgets);
       await tester.tap(find.text('Saved'));
       await tester.pump();
@@ -103,46 +110,54 @@ void main() {
   });
 
   group('menu tree: Ghost Split tab', () {
-    testWidgets('master switch, per-type General | Selective, preset chips, counts',
-        (WidgetTester tester) async {
-      await pumpAppPastSplash(tester);
-      await tester.tap(find.byKey(const Key('navGhostSplit')));
-      await tester.pump();
-      expect(find.text('Websites'), findsOneWidget);
-      expect(find.text('Apps'), findsOneWidget);
-      expect(find.text('General'), findsNWidgets(2));
-      expect(find.text('Selective'), findsNWidgets(2));
-      expect(find.text('General: VPN everywhere except the list.'), findsNWidgets(2));
-      expect(find.text('2 in list'), findsNWidgets(2));
-      for (final chip in ['Banks', 'Gov', 'Maps', 'Taxi']) {
-        expect(find.text(chip), findsOneWidget);
-      }
-      // Switch Websites to Selective: the meaning line changes.
-      await tester.tap(find.text('Selective').first);
-      await tester.pump();
-      expect(find.text('Selective: VPN only for the list.'), findsOneWidget);
-      // Un-tap the Banks chip: the Websites list count drops to 1.
-      await tester.tap(find.text('Banks'));
-      await tester.pump();
-      expect(find.text('1 in list'), findsOneWidget);
-      expect(find.text('2 in list'), findsOneWidget);
-    });
+    testWidgets(
+      'master switch, per-type General | Selective, preset chips, counts',
+      (WidgetTester tester) async {
+        await pumpAppPastSplash(tester);
+        await tester.tap(find.byKey(const Key('navGhostSplit')));
+        await tester.pump();
+        expect(find.text('WEBSITES'), findsOneWidget);
+        expect(find.text('APPS'), findsOneWidget);
+        expect(find.text('General'), findsNWidgets(2));
+        expect(find.text('Selective'), findsNWidgets(2));
+        expect(
+          find.text('General: VPN everywhere except the list.'),
+          findsNWidgets(2),
+        );
+        expect(find.text('Websites on the list'), findsOneWidget);
+        expect(find.text('Apps on the list'), findsOneWidget);
+        expect(find.text('2'), findsNWidgets(2));
+        for (final chip in ['✓ Banks', '✓ Gov', '✓ Maps', '✓ Taxi']) {
+          expect(find.text(chip), findsOneWidget);
+        }
+        // Switch Websites to Selective: the meaning line changes.
+        await tester.tap(find.text('Selective').first);
+        await tester.pump();
+        expect(find.text('Selective: VPN only for the list.'), findsOneWidget);
+        // Un-tap the Banks chip: the Websites list count drops to 1.
+        await tester.tap(find.text('✓ Banks'));
+        await tester.pump();
+        expect(find.text('1'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget);
+      },
+    );
   });
 
   group('menu tree: Settings → Account → Plan', () {
-    testWidgets('Settings rows carry their current state as subtitles',
-        (WidgetTester tester) async {
+    testWidgets('Settings rows carry their current state as subtitles', (
+      WidgetTester tester,
+    ) async {
       await pumpAppPastSplash(tester);
       await tester.tap(find.byKey(const Key('navSettings')));
       await tester.pump();
       expect(find.text('Trial · 3 days left'), findsOneWidget);
-      expect(find.text('Singapore Live · London Lab'), findsOneWidget);
-      expect(find.text('v2.0.0+39'), findsOneWidget);
-      expect(find.text('English'), findsWidgets);
+      expect(find.text('Version 2.0.0 · Build 39'), findsOneWidget);
+      expect(find.text('English · Dark'), findsOneWidget);
     });
 
-    testWidgets('Account screen, then Choose plan opens the Plan screen',
-        (WidgetTester tester) async {
+    testWidgets('Account screen, then Choose plan opens the Plan screen', (
+      WidgetTester tester,
+    ) async {
       await pumpAppPastSplash(tester);
       await tester.tap(find.byKey(const Key('navSettings')));
       await tester.pump();

@@ -6,13 +6,16 @@ class V0Strings {
       'languageLine': 'Your language. Your space.',
       'continue': 'Continue',
       'networkIntro': 'Works on any network: mobile or Wi-Fi.',
-      'split': 'Banks and maps stay on your mobile network. Blocked apps go through the tunnel.',
+      'split':
+          'Banks and maps stay on your mobile network. Blocked apps go through the tunnel.',
       'anonymous': 'No email. You receive a key. Save it.',
       'permission': 'Allow NEVERDARK to set up a VPN connection?',
-      'browserNote': 'In browser preview, no system permission is requested and no tunnel is created.',
+      'browserNote':
+          'In browser preview, no system permission is requested and no tunnel is created.',
       'allow': 'Allow',
       'dontAllow': 'Don’t allow',
-      'saveKey': 'This key is your account. Save it somewhere safe. We cannot restore it.',
+      'saveKey':
+          'This key is your account. Save it somewhere safe. We cannot restore it.',
       'copy': 'Copy',
       'trial': 'Get 3 trial days',
       'saved': 'I saved the key',
@@ -42,8 +45,10 @@ class V0Strings {
       'wxOnline': 'Online',
       'wxOffline': 'No connection',
       'wxLoading': 'Loading servers…',
-      'wxNoServers': 'No servers loaded yet. Pull to refresh or check your connection.',
-      'wxFootnote': 'Tested directly from this phone, outside the VPN. Reachable means your network can open a connection to that server; R1, R3 and R4 are its main connection routes (R4 goes through Cloudflare); R5 is a backup through Cloudflare, used only when the others fail.',
+      'wxNoServers':
+          'No servers loaded yet. Pull to refresh or check your connection.',
+      'wxFootnote':
+          'Tested directly from this phone, outside the VPN. Reachable means your network can open a connection to that server; R1, R3 and R4 are its main connection routes (R4 goes through Cloudflare); R5 is a backup through Cloudflare, used only when the others fail.',
       'connectedTo': 'Connected to',
       'chooseCountry': 'Choose a country',
       'automatic': 'Automatic · best for my network',
@@ -51,7 +56,8 @@ class V0Strings {
       'recent': 'RECENT',
       'favorites': 'FAVORITES',
       'allCountries': 'ALL COUNTRIES',
-      'countryUnreachable': 'Country unreachable — Switch to nearest alternative?',
+      'countryUnreachable':
+          'Country unreachable — Switch to nearest alternative?',
       'switchNearest': 'Switch to nearest alternative',
       'keepCurrent': 'Keep current',
       'yourIdentity': 'YOUR IDENTITY',
@@ -124,10 +130,12 @@ class V0Strings {
       'notRemote': 'Not erased remotely',
       'weatherNote': 'Illustrative preview data, not live telemetry.',
       'permissionTitle': 'VPN permission preview',
-      'securityWarning': 'Security warning: this preview card contains no usable recovery credential.',
+      'securityWarning':
+          'Security warning: this preview card contains no usable recovery credential.',
       'enterGift': 'Enter your gift code',
       'invalidGift': 'Enter a code with at least 6 letters or numbers.',
-      'giftAccepted': 'Code format accepted for preview. No access was changed.',
+      'giftAccepted':
+          'Code format accepted for preview. No access was changed.',
       'safePreview': 'No IP addresses, account keys, or URLs are included.',
       'all': 'All',
       'noCountries': 'No countries match your search.',
@@ -149,11 +157,13 @@ class V0Strings {
       'stayConnected': 'STAY CONNECTED',
       'unlockGift': 'Unlock access with a one-time code',
       'previewCredential': 'Preview credential',
-      'sampleKeyNotice': 'This is sample UI only. No real account key has been created.',
+      'sampleKeyNotice':
+          'This is sample UI only. No real account key has been created.',
       'keepRecoveryKey': 'Keep your recovery key somewhere safe',
       'activeNow': 'Android · Active now',
       'daysLeft': '3 days left',
-      'productPreviewNote': 'This is a product preview. No real account, tunnel, or payment is connected.',
+      'productPreviewNote':
+          'This is a product preview. No real account, tunnel, or payment is connected.',
       'dismissPreview': 'Dismiss preview notice',
       'lastActiveYesterday': 'Last active yesterday',
       'lastActiveThreeDays': 'Last active 3 days ago',
@@ -182,30 +192,41 @@ class V0Strings {
       'onboardingHelp': 'Six steps · language and key preview',
       'opensourceHelp': 'Dependency and license notices',
       'footerLabel': 'Product preview',
-      'footerNote': 'No tunnel, account service, or payment provider is connected.',
-      'trialFine': '3-day trial · Cancel anytime. Prices are illustrative; conversions are approximate.',
-      'paymentFine': 'Payment methods and access are simulated in this preview. No checkout provider is connected.',
+      'footerNote':
+          'No tunnel, account service, or payment provider is connected.',
+      'trialFine':
+          '3-day trial · Cancel anytime. Prices are illustrative; conversions are approximate.',
+      'paymentFine':
+          'Payment methods and access are simulated in this preview. No checkout provider is connected.',
       'orderStatus': 'Order status',
       'topUp': 'Top-up remainder',
       'lockedPrice': 'Locked preview price',
       'paymentMethods': 'PAYMENT METHODS',
       'reachabilityNote': 'This preview has no live reachability data.',
-      'accountPrivacy': 'Your Account Key is separate from tunnel credentials. We never ask for an email address.',
+      'accountPrivacy':
+          'Your Account Key is separate from tunnel credentials. We never ask for an email address.',
       'exitLocation': 'EXIT LOCATION',
       'currency': 'Currency',
       'demoData': 'DEMO DATA',
       'carrierSample': 'Carrier sample',
       'unknownMeaning': 'Unknown does not mean offline.',
-      'planFine': 'Payment methods and access are simulated in this preview. No checkout provider is connected.',
-      'checkoutFine': 'Demonstration only. No payment address, checkout request, or transaction is created.',
-      'giftFine': 'Preview validation only; no code is redeemed against a service.',
-      'recoveryFine': 'Sample recovery card only. Do not use this value as an account credential.',
-      'pinFine': 'App PIN and duress response are simulated in this preview. No real data is erased.',
+      'planFine':
+          'Payment methods and access are simulated in this preview. No checkout provider is connected.',
+      'checkoutFine':
+          'Demonstration only. No payment address, checkout request, or transaction is created.',
+      'giftFine':
+          'Preview validation only; no code is redeemed against a service.',
+      'recoveryFine':
+          'Sample recovery card only. Do not use this value as an account credential.',
+      'pinFine':
+          'App PIN and duress response are simulated in this preview. No real data is erased.',
       'localWipe': 'Local preview preferences · cached sample state',
       'remoteData': 'Server-side account · billing records · other devices',
       'closePreview': 'Close preview',
-      'scenarioFine': 'Scenario states are illustrative. Choosing one does not change network traffic.',
-      'openSourceFine': 'This interface uses open-source software. Product marks and sample content belong to their respective owners.',
+      'scenarioFine':
+          'Scenario states are illustrative. Choosing one does not change network traffic.',
+      'openSourceFine':
+          'This interface uses open-source software. Product marks and sample content belong to their respective owners.',
       'licenseFine': 'License details are available from each project.',
     },
     'Русский': {
@@ -213,13 +234,16 @@ class V0Strings {
       'languageLine': 'Ваш язык. Ваше пространство.',
       'continue': 'Продолжить',
       'networkIntro': 'Работает в любой сети: мобильной или Wi-Fi.',
-      'split': 'Банки и карты остаются в мобильной сети. Заблокированные приложения идут через туннель.',
+      'split':
+          'Банки и карты остаются в мобильной сети. Заблокированные приложения идут через туннель.',
       'anonymous': 'Без почты. Вы получите ключ. Сохраните его.',
       'permission': 'Разрешить NEVERDARK подготовить VPN-соединение?',
-      'browserNote': 'В браузере системное разрешение не запрашивается и туннель не создаётся.',
+      'browserNote':
+          'В браузере системное разрешение не запрашивается и туннель не создаётся.',
       'allow': 'Разрешить',
       'dontAllow': 'Не разрешать',
-      'saveKey': 'Этот ключ — ваш аккаунт. Сохраните его. Мы не сможем восстановить ключ.',
+      'saveKey':
+          'Этот ключ — ваш аккаунт. Сохраните его. Мы не сможем восстановить ключ.',
       'copy': 'Скопировать',
       'trial': 'Получить 3 пробных дня',
       'saved': 'Я сохранил ключ',
@@ -249,8 +273,10 @@ class V0Strings {
       'wxOnline': 'В сети',
       'wxOffline': 'Нет соединения',
       'wxLoading': 'Загрузка серверов…',
-      'wxNoServers': 'Серверы ещё не загружены. Обновите или проверьте подключение.',
-      'wxFootnote': 'Проверка напрямую с телефона, вне VPN. «Доступен» значит, что ваша сеть может открыть соединение с сервером; R1, R3 и R4 — основные маршруты подключения (R4 идёт через Cloudflare); R5 — запасной маршрут через Cloudflare, используется, только если остальные не работают.',
+      'wxNoServers':
+          'Серверы ещё не загружены. Обновите или проверьте подключение.',
+      'wxFootnote':
+          'Проверка напрямую с телефона, вне VPN. «Доступен» значит, что ваша сеть может открыть соединение с сервером; R1, R3 и R4 — основные маршруты подключения (R4 идёт через Cloudflare); R5 — запасной маршрут через Cloudflare, используется, только если остальные не работают.',
       'connectedTo': 'Подключено:',
       'chooseCountry': 'Выберите страну',
       'automatic': 'Автоматически · лучше для моей сети',
@@ -331,7 +357,8 @@ class V0Strings {
       'notRemote': 'Не удаляется удалённо',
       'weatherNote': 'Демонстрационные данные, не телеметрия.',
       'permissionTitle': 'Демо VPN-разрешения',
-      'securityWarning': 'Важно: эта карточка не содержит рабочего ключа восстановления.',
+      'securityWarning':
+          'Важно: эта карточка не содержит рабочего ключа восстановления.',
       'enterGift': 'Введите подарочный код',
       'invalidGift': 'Введите код длиной не менее 6 букв или цифр.',
       'giftAccepted': 'Формат кода подходит для демо. Доступ не изменён.',
@@ -356,11 +383,13 @@ class V0Strings {
       'stayConnected': 'ОСТАВАЙТЕСЬ НА СВЯЗИ',
       'unlockGift': 'Откройте доступ одноразовым кодом',
       'previewCredential': 'Демо-учётные данные',
-      'sampleKeyNotice': 'Это только образец. Реальный ключ аккаунта не создан.',
+      'sampleKeyNotice':
+          'Это только образец. Реальный ключ аккаунта не создан.',
       'keepRecoveryKey': 'Храните ключ восстановления в надёжном месте',
       'activeNow': 'Android · Активно сейчас',
       'daysLeft': 'Осталось 3 дня',
-      'productPreviewNote': 'Демонстрация продукта. Аккаунт, туннель и оплата не подключены.',
+      'productPreviewNote':
+          'Демонстрация продукта. Аккаунт, туннель и оплата не подключены.',
       'dismissPreview': 'Закрыть уведомление о демо',
       'lastActiveYesterday': 'Последняя активность вчера',
       'lastActiveThreeDays': 'Последняя активность 3 дня назад',
@@ -390,29 +419,37 @@ class V0Strings {
       'opensourceHelp': 'Зависимости и лицензии',
       'footerLabel': 'Демонстрация продукта',
       'footerNote': 'Туннель, аккаунт и оплата не подключены.',
-      'trialFine': '3 пробных дня · Отмена в любое время. Цены и конвертация приведены для примера.',
-      'paymentFine': 'Оплата и доступ показаны для демонстрации. Сервис оплаты не подключён.',
+      'trialFine':
+          '3 пробных дня · Отмена в любое время. Цены и конвертация приведены для примера.',
+      'paymentFine':
+          'Оплата и доступ показаны для демонстрации. Сервис оплаты не подключён.',
       'orderStatus': 'Статус заказа',
       'topUp': 'Осталось доплатить',
       'lockedPrice': 'Цена зафиксирована в демо',
       'paymentMethods': 'СПОСОБЫ ОПЛАТЫ',
       'reachabilityNote': 'В демо нет данных о доступности в реальном времени.',
-      'accountPrivacy': 'Ключ аккаунта отделён от данных туннеля. Мы не запрашиваем почту.',
+      'accountPrivacy':
+          'Ключ аккаунта отделён от данных туннеля. Мы не запрашиваем почту.',
       'exitLocation': 'МЕСТО ВЫХОДА',
       'currency': 'Валюта',
       'demoData': 'ДЕМО-ДАННЫЕ',
       'carrierSample': 'Пример оператора',
       'unknownMeaning': 'Неизвестно не значит «нет связи».',
-      'planFine': 'Оплата и доступ показаны для демонстрации. Сервис оплаты не подключён.',
-      'checkoutFine': 'Демонстрация: платёжные реквизиты и транзакция не создаются.',
+      'planFine':
+          'Оплата и доступ показаны для демонстрации. Сервис оплаты не подключён.',
+      'checkoutFine':
+          'Демонстрация: платёжные реквизиты и транзакция не создаются.',
       'giftFine': 'Проверка только для демо; код не активируется.',
-      'recoveryFine': 'Демо-карточка восстановления. Не используйте этот ключ как настоящий.',
-      'pinFine': 'PIN и экстренное действие показаны для демо. Реальные данные не удаляются.',
+      'recoveryFine':
+          'Демо-карточка восстановления. Не используйте этот ключ как настоящий.',
+      'pinFine':
+          'PIN и экстренное действие показаны для демо. Реальные данные не удаляются.',
       'localWipe': 'Локальные настройки демо · образец кэша',
       'remoteData': 'Серверный аккаунт · платежи · другие устройства',
       'closePreview': 'Закрыть демо',
       'scenarioFine': 'Сценарии демонстрационные и не меняют сетевой трафик.',
-      'openSourceFine': 'Интерфейс использует ПО с открытым кодом. Знаки принадлежат их владельцам.',
+      'openSourceFine':
+          'Интерфейс использует ПО с открытым кодом. Знаки принадлежат их владельцам.',
       'licenseFine': 'Лицензии доступны в проектах.',
     },
     'فارسی': {
@@ -420,13 +457,16 @@ class V0Strings {
       'languageLine': 'زبان شما. فضای شما.',
       'continue': 'ادامه',
       'networkIntro': 'با هر شبکه‌ای کار می‌کند: موبایل یا Wi-Fi.',
-      'split': 'بانک‌ها و نقشه‌ها روی شبکه موبایل می‌مانند. برنامه‌های مسدود از تونل عبور می‌کنند.',
+      'split':
+          'بانک‌ها و نقشه‌ها روی شبکه موبایل می‌مانند. برنامه‌های مسدود از تونل عبور می‌کنند.',
       'anonymous': 'بدون ایمیل. یک کلید دریافت می‌کنید. آن را نگه دارید.',
       'permission': 'اجازه می‌دهید NEVERDARK اتصال VPN را آماده کند؟',
-      'browserNote': 'در پیش‌نمایش مرورگر، اجازه سیستمی درخواست نمی‌شود و تونلی ساخته نمی‌شود.',
+      'browserNote':
+          'در پیش‌نمایش مرورگر، اجازه سیستمی درخواست نمی‌شود و تونلی ساخته نمی‌شود.',
       'allow': 'اجازه دادن',
       'dontAllow': 'اجازه ندادن',
-      'saveKey': 'این کلید حساب شماست. آن را در جای امن نگه دارید. امکان بازیابی نداریم.',
+      'saveKey':
+          'این کلید حساب شماست. آن را در جای امن نگه دارید. امکان بازیابی نداریم.',
       'copy': 'کپی',
       'trial': 'دریافت ۳ روز آزمایشی',
       'saved': 'کلید را ذخیره کردم',
@@ -522,7 +562,8 @@ class V0Strings {
       'notRemote': 'از راه دور پاک نمی‌شود',
       'weatherNote': 'داده نمایشی است و زنده نیست.',
       'permissionTitle': 'پیش‌نمایش مجوز VPN',
-      'securityWarning': 'هشدار: این کارت پیش‌نمایش، کلید بازیابی قابل استفاده ندارد.',
+      'securityWarning':
+          'هشدار: این کارت پیش‌نمایش، کلید بازیابی قابل استفاده ندارد.',
       'enterGift': 'کد هدیه را وارد کنید',
       'invalidGift': 'کدی با حداقل ۶ حرف یا عدد وارد کنید.',
       'giftAccepted': 'قالب کد برای پیش‌نمایش پذیرفته شد. دسترسی تغییر نکرد.',
@@ -547,11 +588,13 @@ class V0Strings {
       'stayConnected': 'همیشه متصل بمانید',
       'unlockGift': 'با یک کد یک‌بارمصرف دسترسی بگیرید',
       'previewCredential': 'اعتبار آزمایشی',
-      'sampleKeyNotice': 'این فقط نمونه رابط است. کلید حساب واقعی ساخته نشده است.',
+      'sampleKeyNotice':
+          'این فقط نمونه رابط است. کلید حساب واقعی ساخته نشده است.',
       'keepRecoveryKey': 'کلید بازیابی را در جای امن نگه دارید',
       'activeNow': 'Android · اکنون فعال',
       'daysLeft': '۳ روز باقی‌مانده',
-      'productPreviewNote': 'پیش‌نمایش محصول است؛ حساب، تونل یا پرداختی متصل نیست.',
+      'productPreviewNote':
+          'پیش‌نمایش محصول است؛ حساب، تونل یا پرداختی متصل نیست.',
       'dismissPreview': 'بستن پیام پیش‌نمایش',
       'lastActiveYesterday': 'آخرین فعالیت دیروز',
       'lastActiveThreeDays': 'آخرین فعالیت ۳ روز پیش',
@@ -581,29 +624,35 @@ class V0Strings {
       'opensourceHelp': 'اعلان وابستگی‌ها و مجوزها',
       'footerLabel': 'پیش‌نمایش محصول',
       'footerNote': 'هیچ تونل، حساب یا پرداختی متصل نیست.',
-      'trialFine': '۳ روز آزمایشی · لغو در هر زمان. قیمت و تبدیل ارز نمایشی است.',
-      'paymentFine': 'روش پرداخت و دسترسی شبیه‌سازی شده؛ درگاه پرداخت متصل نیست.',
+      'trialFine':
+          '۳ روز آزمایشی · لغو در هر زمان. قیمت و تبدیل ارز نمایشی است.',
+      'paymentFine':
+          'روش پرداخت و دسترسی شبیه‌سازی شده؛ درگاه پرداخت متصل نیست.',
       'orderStatus': 'وضعیت سفارش',
       'topUp': 'مبلغ باقی‌مانده',
       'lockedPrice': 'قیمت نمایشی قفل‌شده',
       'paymentMethods': 'روش‌های پرداخت',
       'reachabilityNote': 'پیش‌نمایش داده زنده دسترسی ندارد.',
-      'accountPrivacy': 'کلید حساب از اعتبار تونل جداست. ایمیل درخواست نمی‌کنیم.',
+      'accountPrivacy':
+          'کلید حساب از اعتبار تونل جداست. ایمیل درخواست نمی‌کنیم.',
       'exitLocation': 'موقعیت خروجی',
       'currency': 'ارز',
       'demoData': 'داده آزمایشی',
       'carrierSample': 'نمونه اپراتور',
       'unknownMeaning': 'نامشخص به معنی قطع بودن نیست.',
-      'planFine': 'پرداخت و دسترسی فقط شبیه‌سازی شده‌اند؛ درگاه پرداخت متصل نیست.',
+      'planFine':
+          'پرداخت و دسترسی فقط شبیه‌سازی شده‌اند؛ درگاه پرداخت متصل نیست.',
       'checkoutFine': 'نمایشی است؛ آدرس پرداخت یا تراکنشی ساخته نمی‌شود.',
       'giftFine': 'فقط اعتبارسنجی نمایشی است؛ کدی فعال نمی‌شود.',
-      'recoveryFine': 'کارت بازیابی نمونه است؛ این مقدار را برای حساب واقعی استفاده نکنید.',
+      'recoveryFine':
+          'کارت بازیابی نمونه است؛ این مقدار را برای حساب واقعی استفاده نکنید.',
       'pinFine': 'رمز و پاک‌سازی اضطراری نمایشی‌اند؛ داده واقعی پاک نمی‌شود.',
       'localWipe': 'تنظیمات آزمایشی محلی · نمونه حافظه نهان',
       'remoteData': 'حساب سرور · سوابق پرداخت · دستگاه‌های دیگر',
       'closePreview': 'بستن پیش‌نمایش',
       'scenarioFine': 'سناریوها نمایشی هستند و ترافیک شبکه را تغییر نمی‌دهند.',
-      'openSourceFine': 'این رابط از نرم‌افزار متن‌باز استفاده می‌کند؛ نشان‌ها متعلق به صاحبانشان است.',
+      'openSourceFine':
+          'این رابط از نرم‌افزار متن‌باز استفاده می‌کند؛ نشان‌ها متعلق به صاحبانشان است.',
       'licenseFine': 'جزئیات مجوز در پروژه‌ها موجود است.',
     },
     'العربية': {
@@ -611,13 +660,15 @@ class V0Strings {
       'languageLine': 'لغتك. مساحتك.',
       'continue': 'متابعة',
       'networkIntro': 'يعمل على أي شبكة: الهاتف المحمول أو Wi-Fi.',
-      'split': 'تبقى البنوك والخرائط على شبكة الهاتف. تمر التطبيقات المحجوبة عبر النفق.',
+      'split':
+          'تبقى البنوك والخرائط على شبكة الهاتف. تمر التطبيقات المحجوبة عبر النفق.',
       'anonymous': 'بلا بريد إلكتروني. ستحصل على مفتاح. احتفظ به.',
       'permission': 'هل تسمح لـ NEVERDARK بإعداد اتصال VPN؟',
       'browserNote': 'في معاينة المتصفح لا يُطلب إذن النظام ولا يتم إنشاء نفق.',
       'allow': 'سماح',
       'dontAllow': 'عدم السماح',
-      'saveKey': 'هذا المفتاح هو حسابك. احتفظ به في مكان آمن. لا يمكننا استعادته.',
+      'saveKey':
+          'هذا المفتاح هو حسابك. احتفظ به في مكان آمن. لا يمكننا استعادته.',
       'copy': 'نسخ',
       'trial': 'احصل على 3 أيام تجريبية',
       'saved': 'لقد حفظت المفتاح',
@@ -713,7 +764,8 @@ class V0Strings {
       'notRemote': 'لا يُحذف عن بُعد',
       'weatherNote': 'بيانات توضيحية وليست مباشرة.',
       'permissionTitle': 'معاينة إذن VPN',
-      'securityWarning': 'تحذير: بطاقة المعاينة هذه لا تحتوي على بيانات استرداد صالحة.',
+      'securityWarning':
+          'تحذير: بطاقة المعاينة هذه لا تحتوي على بيانات استرداد صالحة.',
       'enterGift': 'أدخل رمز الهدية',
       'invalidGift': 'أدخل رمزًا من 6 أحرف أو أرقام على الأقل.',
       'giftAccepted': 'تم قبول تنسيق الرمز للمعاينة. لم يتغير الوصول.',
@@ -738,7 +790,8 @@ class V0Strings {
       'stayConnected': 'ابق على اتصال',
       'unlockGift': 'افتح الوصول برمز لمرة واحدة',
       'previewCredential': 'بيانات اعتماد تجريبية',
-      'sampleKeyNotice': 'هذه واجهة نموذجية فقط. لم يتم إنشاء مفتاح حساب حقيقي.',
+      'sampleKeyNotice':
+          'هذه واجهة نموذجية فقط. لم يتم إنشاء مفتاح حساب حقيقي.',
       'keepRecoveryKey': 'احتفظ بمفتاح الاسترداد في مكان آمن',
       'activeNow': 'Android · نشط الآن',
       'daysLeft': 'متبقي 3 أيام',
@@ -772,14 +825,16 @@ class V0Strings {
       'opensourceHelp': 'التبعيات والتراخيص',
       'footerLabel': 'معاينة المنتج',
       'footerNote': 'لا يوجد نفق أو حساب أو دفع متصل.',
-      'trialFine': 'تجربة 3 أيام · إلغاء في أي وقت. الأسعار والتحويلات توضيحية.',
+      'trialFine':
+          'تجربة 3 أيام · إلغاء في أي وقت. الأسعار والتحويلات توضيحية.',
       'paymentFine': 'طرق الدفع والوصول تجريبية. لا يوجد مزود دفع متصل.',
       'orderStatus': 'حالة الطلب',
       'topUp': 'المبلغ المتبقي',
       'lockedPrice': 'سعر تجريبي ثابت',
       'paymentMethods': 'طرق الدفع',
       'reachabilityNote': 'لا تتوفر بيانات وصول مباشرة في المعاينة.',
-      'accountPrivacy': 'مفتاح الحساب منفصل عن بيانات النفق. لا نطلب بريدًا إلكترونيًا.',
+      'accountPrivacy':
+          'مفتاح الحساب منفصل عن بيانات النفق. لا نطلب بريدًا إلكترونيًا.',
       'exitLocation': 'موقع الخروج',
     },
     'Français': {
@@ -787,13 +842,16 @@ class V0Strings {
       'languageLine': 'Votre langue. Votre espace.',
       'continue': 'Continuer',
       'networkIntro': 'Fonctionne sur tous les réseaux : mobile ou Wi-Fi.',
-      'split': 'Les banques et les cartes restent sur le réseau mobile. Les applications bloquées passent par le tunnel.',
+      'split':
+          'Les banques et les cartes restent sur le réseau mobile. Les applications bloquées passent par le tunnel.',
       'anonymous': 'Pas d’e-mail. Vous recevez une clé. Gardez-la.',
       'permission': 'Autoriser NEVERDARK à préparer une connexion VPN ?',
-      'browserNote': 'Dans l’aperçu navigateur, aucune autorisation système n’est demandée et aucun tunnel n’est créé.',
+      'browserNote':
+          'Dans l’aperçu navigateur, aucune autorisation système n’est demandée et aucun tunnel n’est créé.',
       'allow': 'Autoriser',
       'dontAllow': 'Ne pas autoriser',
-      'saveKey': 'Cette clé est votre compte. Conservez-la en lieu sûr. Nous ne pouvons pas la restaurer.',
+      'saveKey':
+          'Cette clé est votre compte. Conservez-la en lieu sûr. Nous ne pouvons pas la restaurer.',
       'copy': 'Copier',
       'trial': 'Obtenir 3 jours d’essai',
       'saved': 'J’ai enregistré la clé',
@@ -816,7 +874,8 @@ class V0Strings {
       'recent': 'RÉCENTS',
       'favorites': 'FAVORIS',
       'allCountries': 'TOUS LES PAYS',
-      'countryUnreachable': 'Pays inaccessible — passer à l’alternative la plus proche ?',
+      'countryUnreachable':
+          'Pays inaccessible — passer à l’alternative la plus proche ?',
       'switchNearest': 'Passer à l’alternative la plus proche',
       'keepCurrent': 'Garder le pays actuel',
       'yourIdentity': 'VOTRE IDENTITÉ',
@@ -856,7 +915,8 @@ class V0Strings {
       'exportDiagnostics': 'Exporter le diagnostic',
       'replayOnboarding': 'Revoir la présentation',
       'openSource': 'Mentions open source',
-      'otsi': '© 2026 OTSI · Tous droits réservés (propriétaire du produit : OTSI)',
+      'otsi':
+          '© 2026 OTSI · Tous droits réservés (propriétaire du produit : OTSI)',
       'system': 'Système',
       'light': 'Clair',
       'darkTheme': 'Sombre',
@@ -889,7 +949,8 @@ class V0Strings {
       'notRemote': 'Non effacé à distance',
       'weatherNote': 'Données illustratives, non en temps réel.',
       'permissionTitle': 'Aperçu de l’autorisation VPN',
-      'securityWarning': 'Sécurité : cette carte d’aperçu ne contient aucune clé de récupération utilisable.',
+      'securityWarning':
+          'Sécurité : cette carte d’aperçu ne contient aucune clé de récupération utilisable.',
       'enterGift': 'Saisir le code cadeau',
       'invalidGift': 'Saisissez au moins 6 lettres ou chiffres.',
       'giftAccepted': 'Format accepté pour l’aperçu. Aucun accès n’a changé.',
@@ -914,11 +975,13 @@ class V0Strings {
       'stayConnected': 'RESTER CONNECTÉ',
       'unlockGift': 'Débloquer avec un code à usage unique',
       'previewCredential': 'Identifiant de démonstration',
-      'sampleKeyNotice': 'Interface d’exemple uniquement. Aucune vraie clé de compte n’a été créée.',
+      'sampleKeyNotice':
+          'Interface d’exemple uniquement. Aucune vraie clé de compte n’a été créée.',
       'keepRecoveryKey': 'Conservez votre clé de récupération en lieu sûr',
       'activeNow': 'Android · Actif maintenant',
       'daysLeft': '3 jours restants',
-      'productPreviewNote': 'Aperçu produit. Aucun compte, tunnel ou paiement n’est connecté.',
+      'productPreviewNote':
+          'Aperçu produit. Aucun compte, tunnel ou paiement n’est connecté.',
       'dismissPreview': 'Fermer l’avis d’aperçu',
       'lastActiveYesterday': 'Actif hier',
       'lastActiveThreeDays': 'Actif il y a 3 jours',
@@ -929,7 +992,8 @@ class V0Strings {
       'tryConnect': 'Essayer la connexion',
       'mainNavigation': 'Navigation principale',
       'smart': 'Optimal',
-      'sampleKeyNote': 'Exemple d’aperçu uniquement, pas un véritable identifiant.',
+      'sampleKeyNote':
+          'Exemple d’aperçu uniquement, pas un véritable identifiant.',
       'scenarioConnected': 'Connecté',
       'scenarioAlternate': 'Liste blanche (route alternative)',
       'scenarioNoRoute': 'Liste blanche (aucune route)',
@@ -948,29 +1012,39 @@ class V0Strings {
       'opensourceHelp': 'Dépendances et licences',
       'footerLabel': 'Aperçu du produit',
       'footerNote': 'Aucun tunnel, compte ou paiement connecté.',
-      'trialFine': 'Essai de 3 jours · Annulable à tout moment. Prix et conversion indicatifs.',
-      'paymentFine': 'Paiement et accès simulés. Aucun prestataire de paiement connecté.',
+      'trialFine':
+          'Essai de 3 jours · Annulable à tout moment. Prix et conversion indicatifs.',
+      'paymentFine':
+          'Paiement et accès simulés. Aucun prestataire de paiement connecté.',
       'orderStatus': 'État de la commande',
       'topUp': 'Montant restant à régler',
       'lockedPrice': 'Prix indicatif verrouillé',
       'paymentMethods': 'MOYENS DE PAIEMENT',
-      'reachabilityNote': 'Aucune donnée d’accessibilité en direct dans cet aperçu.',
-      'accountPrivacy': 'La clé du compte est distincte des identifiants du tunnel. Aucun e-mail requis.',
+      'reachabilityNote':
+          'Aucune donnée d’accessibilité en direct dans cet aperçu.',
+      'accountPrivacy':
+          'La clé du compte est distincte des identifiants du tunnel. Aucun e-mail requis.',
       'exitLocation': 'EMPLACEMENT DE SORTIE',
       'currency': 'Devise',
       'demoData': 'DONNÉES DE DÉMO',
       'carrierSample': 'Exemple opérateur',
       'unknownMeaning': 'Inconnu ne signifie pas hors ligne.',
-      'planFine': 'Paiement et accès simulés. Aucun prestataire de paiement connecté.',
-      'checkoutFine': 'Démonstration : aucune adresse de paiement ou transaction créée.',
+      'planFine':
+          'Paiement et accès simulés. Aucun prestataire de paiement connecté.',
+      'checkoutFine':
+          'Démonstration : aucune adresse de paiement ou transaction créée.',
       'giftFine': 'Validation d’aperçu uniquement ; aucun code n’est activé.',
-      'recoveryFine': 'Carte de récupération exemple. Ne l’utilisez pas comme identifiant réel.',
-      'pinFine': 'PIN et effacement d’urgence simulés. Aucune donnée réelle n’est supprimée.',
+      'recoveryFine':
+          'Carte de récupération exemple. Ne l’utilisez pas comme identifiant réel.',
+      'pinFine':
+          'PIN et effacement d’urgence simulés. Aucune donnée réelle n’est supprimée.',
       'localWipe': 'Préférences locales d’aperçu · cache exemple',
       'remoteData': 'Compte serveur · facturation · autres appareils',
       'closePreview': 'Fermer l’aperçu',
-      'scenarioFine': 'Scénarios illustratifs, sans effet sur le trafic réseau.',
-      'openSourceFine': 'Interface utilisant des logiciels libres. Les marques appartiennent à leurs propriétaires.',
+      'scenarioFine':
+          'Scénarios illustratifs, sans effet sur le trafic réseau.',
+      'openSourceFine':
+          'Interface utilisant des logiciels libres. Les marques appartiennent à leurs propriétaires.',
       'licenseFine': 'Consultez les licences dans chaque projet.',
     },
     'Deutsch': {
@@ -978,13 +1052,17 @@ class V0Strings {
       'languageLine': 'Deine Sprache. Dein Raum.',
       'continue': 'Weiter',
       'networkIntro': 'Funktioniert in jedem Netzwerk: Mobilfunk oder WLAN.',
-      'split': 'Banken und Karten bleiben im Mobilfunknetz. Blockierte Apps nutzen den Tunnel.',
-      'anonymous': 'Keine E-Mail. Du erhältst einen Schlüssel. Bewahre ihn sicher auf.',
+      'split':
+          'Banken und Karten bleiben im Mobilfunknetz. Blockierte Apps nutzen den Tunnel.',
+      'anonymous':
+          'Keine E-Mail. Du erhältst einen Schlüssel. Bewahre ihn sicher auf.',
       'permission': 'Darf NEVERDARK eine VPN-Verbindung vorbereiten?',
-      'browserNote': 'In der Browser-Vorschau wird keine Systemberechtigung angefragt und kein Tunnel erstellt.',
+      'browserNote':
+          'In der Browser-Vorschau wird keine Systemberechtigung angefragt und kein Tunnel erstellt.',
       'allow': 'Erlauben',
       'dontAllow': 'Nicht erlauben',
-      'saveKey': 'Dieser Schlüssel ist dein Konto. Bewahre ihn sicher auf. Wir können ihn nicht wiederherstellen.',
+      'saveKey':
+          'Dieser Schlüssel ist dein Konto. Bewahre ihn sicher auf. Wir können ihn nicht wiederherstellen.',
       'copy': 'Kopieren',
       'trial': '3 Testtage erhalten',
       'saved': 'Ich habe den Schlüssel gespeichert',
@@ -1007,7 +1085,8 @@ class V0Strings {
       'recent': 'ZULETZT',
       'favorites': 'FAVORITEN',
       'allCountries': 'ALLE LÄNDER',
-      'countryUnreachable': 'Land nicht erreichbar — zur nächsten Alternative wechseln?',
+      'countryUnreachable':
+          'Land nicht erreichbar — zur nächsten Alternative wechseln?',
       'switchNearest': 'Zur nächsten Alternative wechseln',
       'keepCurrent': 'Aktuellen Standort behalten',
       'yourIdentity': 'DEINE IDENTITÄT',
@@ -1038,7 +1117,8 @@ class V0Strings {
       'language': 'Sprache',
       'privacySecurity': 'DATENSCHUTZ & SICHERHEIT',
       'killSwitch': 'Notausschalter',
-      'alwaysOnNote': 'Always-on-VPN muss in den Systemeinstellungen aktiviert sein.',
+      'alwaysOnNote':
+          'Always-on-VPN muss in den Systemeinstellungen aktiviert sein.',
       'disguise': 'App-Tarnung',
       'appPin': 'App-PIN & Notfall-Löschung',
       'unreachableRule': 'Wenn mein Land nicht erreichbar ist',
@@ -1080,10 +1160,12 @@ class V0Strings {
       'notRemote': 'Nicht aus der Ferne gelöscht',
       'weatherNote': 'Beispieldaten, keine Live-Telemetrie.',
       'permissionTitle': 'VPN-Berechtigungsvorschau',
-      'securityWarning': 'Sicherheitshinweis: Diese Vorschaukarte enthält keinen nutzbaren Wiederherstellungsschlüssel.',
+      'securityWarning':
+          'Sicherheitshinweis: Diese Vorschaukarte enthält keinen nutzbaren Wiederherstellungsschlüssel.',
       'enterGift': 'Geschenkcode eingeben',
       'invalidGift': 'Mindestens 6 Buchstaben oder Zahlen eingeben.',
-      'giftAccepted': 'Codeformat für die Vorschau akzeptiert. Der Zugriff bleibt unverändert.',
+      'giftAccepted':
+          'Codeformat für die Vorschau akzeptiert. Der Zugriff bleibt unverändert.',
       'safePreview': 'Keine IP-Adressen, Kontoschlüssel oder URLs enthalten.',
       'all': 'Alle',
       'noCountries': 'Keine Länder gefunden.',
@@ -1105,11 +1187,14 @@ class V0Strings {
       'stayConnected': 'VERBUNDEN BLEIBEN',
       'unlockGift': 'Zugang mit einem einmaligen Code freischalten',
       'previewCredential': 'Vorschau-Zugangsdaten',
-      'sampleKeyNotice': 'Nur eine Beispieloberfläche. Es wurde kein echter Kontoschlüssel erstellt.',
-      'keepRecoveryKey': 'Bewahre deinen Wiederherstellungsschlüssel sicher auf',
+      'sampleKeyNotice':
+          'Nur eine Beispieloberfläche. Es wurde kein echter Kontoschlüssel erstellt.',
+      'keepRecoveryKey':
+          'Bewahre deinen Wiederherstellungsschlüssel sicher auf',
       'activeNow': 'Android · Jetzt aktiv',
       'daysLeft': 'Noch 3 Tage',
-      'productPreviewNote': 'Produktvorschau. Kein Konto, Tunnel oder Zahlung verbunden.',
+      'productPreviewNote':
+          'Produktvorschau. Kein Konto, Tunnel oder Zahlung verbunden.',
       'dismissPreview': 'Vorschauhinweis schließen',
       'lastActiveYesterday': 'Gestern aktiv',
       'lastActiveThreeDays': 'Vor 3 Tagen aktiv',
@@ -1139,32 +1224,44 @@ class V0Strings {
       'opensourceHelp': 'Abhängigkeiten und Lizenzen',
       'footerLabel': 'Produktvorschau',
       'footerNote': 'Kein Tunnel, Konto oder Zahlung verbunden.',
-      'trialFine': '3 Testtage · Jederzeit kündbar. Preise und Umrechnung sind Beispiele.',
-      'paymentFine': 'Zahlung und Zugriff werden simuliert. Kein Zahlungsanbieter verbunden.',
+      'trialFine':
+          '3 Testtage · Jederzeit kündbar. Preise und Umrechnung sind Beispiele.',
+      'paymentFine':
+          'Zahlung und Zugriff werden simuliert. Kein Zahlungsanbieter verbunden.',
       'orderStatus': 'Bestellstatus',
       'topUp': 'Restbetrag',
       'lockedPrice': 'Vorschau-Festpreis',
       'paymentMethods': 'ZAHLUNGSMETHODEN',
-      'reachabilityNote': 'Diese Vorschau enthält keine Live-Erreichbarkeitsdaten.',
-      'accountPrivacy': 'Der Kontoschlüssel ist getrennt von Tunnel-Zugangsdaten. Keine E-Mail nötig.',
+      'reachabilityNote':
+          'Diese Vorschau enthält keine Live-Erreichbarkeitsdaten.',
+      'accountPrivacy':
+          'Der Kontoschlüssel ist getrennt von Tunnel-Zugangsdaten. Keine E-Mail nötig.',
       'exitLocation': 'AUSGANGSSTANDORT',
       'currency': 'Währung',
       'demoData': 'BEISPIELDATEN',
       'carrierSample': 'Netzbetreiber-Beispiel',
       'unknownMeaning': 'Unbekannt bedeutet nicht offline.',
-      'planFine': 'Zahlung und Zugriff sind simuliert. Kein Zahlungsanbieter verbunden.',
-      'checkoutFine': 'Demo: Es werden keine Zahlungsadresse und keine Transaktion erstellt.',
-      'giftFine': 'Nur Formatprüfung in der Vorschau; kein Code wird eingelöst.',
-      'recoveryFine': 'Beispiel-Wiederherstellungskarte. Nicht als echtes Konto verwenden.',
-      'pinFine': 'PIN und Notfall-Löschung sind simuliert. Keine echten Daten werden gelöscht.',
+      'planFine':
+          'Zahlung und Zugriff sind simuliert. Kein Zahlungsanbieter verbunden.',
+      'checkoutFine':
+          'Demo: Es werden keine Zahlungsadresse und keine Transaktion erstellt.',
+      'giftFine':
+          'Nur Formatprüfung in der Vorschau; kein Code wird eingelöst.',
+      'recoveryFine':
+          'Beispiel-Wiederherstellungskarte. Nicht als echtes Konto verwenden.',
+      'pinFine':
+          'PIN und Notfall-Löschung sind simuliert. Keine echten Daten werden gelöscht.',
       'localWipe': 'Lokale Vorschau-Einstellungen · Beispiel-Cache',
       'remoteData': 'Serverkonto · Abrechnung · andere Geräte',
       'closePreview': 'Vorschau schließen',
-      'scenarioFine': 'Szenarien sind Beispiele und ändern den Netzwerkverkehr nicht.',
-      'openSourceFine': 'Diese Oberfläche nutzt Open-Source-Software. Marken gehören ihren jeweiligen Eigentümern.',
+      'scenarioFine':
+          'Szenarien sind Beispiele und ändern den Netzwerkverkehr nicht.',
+      'openSourceFine':
+          'Diese Oberfläche nutzt Open-Source-Software. Marken gehören ihren jeweiligen Eigentümern.',
       'licenseFine': 'Lizenzdetails stehen in den jeweiligen Projekten.',
     },
   };
-  static String t(String lang, String key) => data[lang]?[key] ?? data['English']?[key] ?? key;
+  static String t(String lang, String key) =>
+      data[lang]?[key] ?? data['English']?[key] ?? key;
   static bool isRtl(String lang) => lang == 'فارسی' || lang == 'العربية';
 }

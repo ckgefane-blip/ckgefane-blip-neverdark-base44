@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sync"
@@ -106,11 +107,30 @@ func (c *HTTP2Client) Close() error {
 // DialHTTP2 opens a CONNECT-IP capsule stream over HTTP/2 (TLS 1.3 + X25519MLKEM768 + mTLS).
 // ctx bounds the dial/handshake only; once established, the stream remains open until Close().
 func DialHTTP2(ctx context.Context, authority string, base *tls.Config) (*HTTP2Client, error) {
+	return DialHTTP2WithDialer(ctx, authority, base, nil)
+}
+
+// DialHTTP2WithDialer is like DialHTTP2 but uses dialer (for Android SocketProtector).
+func DialHTTP2WithDialer(ctx context.Context, authority string, base *tls.Config, dialer *net.Dialer) (*HTTP2Client, error) {
 	if base == nil || base.InsecureSkipVerify || len(base.Certificates) == 0 {
 		return nil, errors.New("CONNECT-IP requires verified TLS and a device certificate")
 	}
 	config := HTTP2TLSConfig(base)
 	transport := &http2.Transport{TLSClientConfig: config}
+	if dialer != nil {
+		transport.DialTLSContext = func(dctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+			raw, err := dialer.DialContext(dctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			tc := tls.Client(raw, cfg)
+			if err := tc.HandshakeContext(dctx); err != nil {
+				_ = raw.Close()
+				return nil, err
+			}
+			return tc, nil
+		}
+	}
 	body, send := io.Pipe()
 	u := &url.URL{Scheme: "https", Host: authority, Path: tunnelPath, RawPath: tunnelPath}
 	streamCtx, streamCancel := context.WithCancel(context.Background())

@@ -168,20 +168,28 @@ class AndroidVpnBridge {
     }
   }
 
-  static Future<bool> scheduleUpdateCheck({
+  static Future<bool> consumeUpdateNotification() async {
+    try {
+      return await _channel.invokeMethod<bool>('consumeUpdateNotification') ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool?> configureUpdateChecks({
     required String baseUrl,
-    required String installedVersion,
-    required int installedBuild,
+    bool? enabled,
   }) async {
     try {
-      final ok = await _channel.invokeMethod<bool>('scheduleUpdateCheck', {
+      return await _channel.invokeMethod<bool>('scheduleUpdateCheck', {
         'baseUrl': baseUrl,
-        'installedVersion': installedVersion,
-        'installedBuild': installedBuild,
+        'enabled': enabled,
       });
-      return ok ?? false;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -213,7 +221,8 @@ class AndroidVpnBridge {
 
   static Future<bool> isIgnoringBatteryOptimizations() async {
     try {
-      final ok = await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations');
+      final ok =
+          await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations');
       return ok ?? true;
     } catch (_) {
       return true;
@@ -222,33 +231,47 @@ class AndroidVpnBridge {
 
   static Future<bool> requestIgnoreBatteryOptimizations() async {
     try {
-      final ok = await _channel.invokeMethod<bool>('requestIgnoreBatteryOptimizations');
+      final ok = await _channel
+          .invokeMethod<bool>('requestIgnoreBatteryOptimizations');
       return ok ?? false;
     } catch (_) {
       return false;
     }
   }
 
-  static Future<bool> downloadAndInstallUpdate({
+  static Future<bool?> requestUpdateInstallPermission() async {
+    try {
+      return await _channel
+          .invokeMethod<bool>('requestUpdateInstallPermission');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<String> downloadAndInstallUpdate({
     required String url,
     required String version,
     required int build,
   }) async {
     try {
-      final ok = await _channel.invokeMethod<bool>('downloadAndInstallUpdate', {
+      final state =
+          await _channel.invokeMethod<String>('downloadAndInstallUpdate', {
         'url': url,
         'version': version,
         'build': build,
       });
-      return ok ?? false;
+      return state ?? 'error';
     } catch (_) {
-      return false;
+      return 'error';
     }
   }
 
   static Future<Map<String, dynamic>> getUpdateDownloadState() async {
     try {
-      final res = await _channel.invokeMapMethod<String, dynamic>('getUpdateDownloadState');
+      final res = await _channel
+          .invokeMapMethod<String, dynamic>('getUpdateDownloadState');
       return res ?? const {};
     } catch (_) {
       return const {};

@@ -51,7 +51,8 @@ class PayError implements Exception {
 class PayCardPlan {
   final String plan; // 1m | 3m | 12m
   final int days;
-  final Map<String, String> amounts; // way -> display amount (e.g. "3", "280.00", "4750")
+  final Map<String, String>
+      amounts; // way -> display amount (e.g. "3", "280.00", "4750")
 
   const PayCardPlan({
     required this.plan,
@@ -62,7 +63,8 @@ class PayCardPlan {
 
 class PayCardResponse {
   final List<String> waysOn;
-  final Map<String, Map<String, String>> prices; // plan -> way -> formatted base string
+  final Map<String, Map<String, String>>
+      prices; // plan -> way -> formatted base string
   final Map<String, List<String>> networks; // usdt -> ["bybit_uid"]
 
   const PayCardResponse({
@@ -83,7 +85,8 @@ class PayCardResponse {
           final pMap = (wEntry.value as Map)['prices'] as Map;
           for (final pEntry in pMap.entries) {
             final plan = pEntry.key.toString();
-            pricesOut.putIfAbsent(plan, () => <String, String>{})[way] = pEntry.value.toString();
+            pricesOut.putIfAbsent(plan, () => <String, String>{})[way] =
+                pEntry.value.toString();
           }
         }
       }
@@ -181,14 +184,18 @@ class PayOrderView {
       status: PayStatus.parse(json['status'] as String?),
       amount: (json['amount'] as String?) ?? '',
       amountMinor: (json['amountMinor'] as num?)?.toInt() ?? 0,
-      expiresAt: json['expiresAt'] is String ? DateTime.tryParse(json['expiresAt'] as String) : null,
+      expiresAt: json['expiresAt'] is String
+          ? DateTime.tryParse(json['expiresAt'] as String)
+          : null,
       canExtend: json['canExtend'] == true,
       payTo: payToMap,
       notice: (json['notice'] as String?) ??
           'Pay only to the details shown in this app. We never change payment details in chat.',
       shortfallAmount: (json['shortfallAmount'] as String?) ?? '',
       rejectReason: (json['rejectReason'] as String?) ?? '',
-      endsAt: json['endsAt'] is String ? DateTime.tryParse(json['endsAt'] as String) : null,
+      endsAt: json['endsAt'] is String
+          ? DateTime.tryParse(json['endsAt'] as String)
+          : null,
       serverClockOffset: serverClockOffset,
     );
   }

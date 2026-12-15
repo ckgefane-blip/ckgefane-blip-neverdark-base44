@@ -26,29 +26,45 @@ class UpdateCheckReceiver : BroadcastReceiver() {
         private const val CHANNEL_ID = "neverdark_updates"
         private const val NOTIF_ID = 4102
 
-        fun saveConfigAndSchedule(
-            context: Context,
-            baseUrl: String,
-            installedVersion: String,
-            installedBuild: Int,
-        ) {
-            if (baseUrl.isBlank() || installedVersion.isBlank()) return
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString("baseUrl", baseUrl.trimEnd('/'))
-                .putString("installedVersion", installedVersion)
-                .putInt("installedBuild", installedBuild)
-                .apply()
+        private fun prefs(context: Context) =
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-            val alarm = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        fun shouldRequestPermission(context: Context, userEnabled: Boolean): Boolean {
+            val prefs = prefs(context)
+            if (!userEnabled && prefs.getBoolean("askedPermission", false)) return false
+            prefs.edit().putBoolean("askedPermission", true).apply()
+            return true
+        }
+
+        fun configure(context: Context, baseUrl: String, requested: Boolean?): Boolean {
+            val prefs = prefs(context)
+            val enabled = requested ?: prefs.getBoolean("enabled", true)
+            prefs.edit().putString("baseUrl", baseUrl.trimEnd('/'))
+                .putBoolean("enabled", enabled).apply()
+            schedule(context, reset = requested != null)
+            return enabled
+        }
+
+        private fun schedule(context: Context, reset: Boolean = false) {
+            val prefs = prefs(context)
+            val alarm = context.getSystemService(AlarmManager::class.java)
             val intent = Intent(context, UpdateCheckReceiver::class.java).apply {
                 action = ACTION_CHECK_UPDATE
             }
-            val pi = PendingIntent.getBroadcast(
-                context,
-                NOTIF_ID,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            val existing = PendingIntent.getBroadcast(
+                context, NOTIF_ID, intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             )
+            if (!prefs.getBoolean("enabled", true)) {
+                existing?.let {
+                    alarm.cancel(it)
+                    it.cancel()
+                }
+                context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+                return
+            }
+            if (prefs.getString("baseUrl", "").isNullOrBlank() || (existing != null && !reset)) return
+            val pi = PendingIntent.getBroadcast(context, NOTIF_ID, intent, PendingIntent.FLAG_IMMUTABLE)
             alarm.setInexactRepeating(
                 AlarmManager.RTC_WAKEUP,
                 System.currentTimeMillis() + AlarmManager.INTERVAL_HALF_DAY / 2,
@@ -72,11 +88,12 @@ class UpdateCheckReceiver : BroadcastReceiver() {
             }
 
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("enabled", true)) return
             val tag = "$latestVersion+$latestBuild"
             if (prefs.getString("lastNotifiedTag", "") == tag) return
-            prefs.edit().putString("lastNotifiedTag", tag).apply()
 
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (!nm.areNotificationsEnabled()) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
@@ -86,6 +103,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                     description = "Notifications when a new NEVERDARK version is available"
                 }
                 nm.createNotificationChannel(channel)
+                if (nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
             }
 
             val tapIntent = Intent(context, MainActivity::class.java).apply {
@@ -109,6 +127,7 @@ class UpdateCheckReceiver : BroadcastReceiver() {
                 .build()
 
             nm.notify(NOTIF_ID, notification)
+            prefs.edit().putString("lastNotifiedTag", tag).apply()
         }
 
         private fun isNewer(
@@ -130,10 +149,25 @@ class UpdateCheckReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val baseUrl = prefs.getString("baseUrl", "") ?: ""
-        val curVer = prefs.getString("installedVersion", "") ?: ""
-        val curBuild = prefs.getInt("installedBuild", 0)
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                schedule(context, reset = true)
+                if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+                }
+                return
+            }
+            ACTION_CHECK_UPDATE -> Unit
+            else -> return
+        }
+        val prefs = prefs(context)
+        if (!prefs.getBoolean("enabled", true)) return
+        val baseUrl = prefs.getString("baseUrl", "").orEmpty()
+        @Suppress("DEPRECATION")
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        val curVer = installed.versionName.orEmpty()
+        @Suppress("DEPRECATION")
+        val curBuild = installed.versionCode
         if (baseUrl.isBlank() || curVer.isBlank()) return
 
         val pending = goAsync()

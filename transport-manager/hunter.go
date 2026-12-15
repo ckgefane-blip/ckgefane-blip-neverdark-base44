@@ -205,7 +205,7 @@ func (h *Hunter) probeAll(
 	if probeFn == nil {
 		probeFn = defaultRouteProbe
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	sem := make(chan struct{}, 4)
@@ -276,7 +276,14 @@ func (h *Hunter) TryOrder(
 		h.mu.Unlock()
 	}
 	byScore := func(list []probeResult) {
-		sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
+		sort.SliceStable(list, func(i, j int) bool {
+			pi := routePriorityRank(list[i].ep)
+			pj := routePriorityRank(list[j].ep)
+			if pi != pj {
+				return pi < pj
+			}
+			return list[i].score > list[j].score
+		})
 	}
 	byScore(passed)
 	byScore(failed)
@@ -298,6 +305,26 @@ func (h *Hunter) TryOrder(
 // isBackupRoute reports whether a route is a last-resort route.
 func isBackupRoute(ep *ParsedEndpoint) bool {
 	return ep != nil && rungOf(ep.Label) == "R5"
+}
+
+// routePriorityRank prefers direct R1 (Reality+Vision :443) and R3 (xhttp :8443)
+// ahead of R4 (cloudflared CDN) and R5 (backup).
+func routePriorityRank(ep *ParsedEndpoint) int {
+	if ep == nil {
+		return 99
+	}
+	switch rungOf(ep.Label) {
+	case "R1":
+		return 0
+	case "R3":
+		return 1
+	case "R4":
+		return 3
+	case "R5":
+		return 4
+	default:
+		return 2
+	}
 }
 
 // HuntBestCandidate returns the best route that passed the outside probe.
