@@ -1,0 +1,28 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- NEVERDARK mark: cyan power-button arc around a white "N".
+         The mark is drawn in the middle 58% of the 108dp adaptive-icon
+         canvas (the same framing as the square app icon), so it stays
+         inside the safe zone on every launcher shape. -->
+    <group
+        android:translateX="18.36"
+        android:translateY="20.52"
+        android:scaleX="0.7128"
+        android:scaleY="0.7128">
+        <path
+            android:pathData="M71,23.2 A34,34 0 1,1 29,23.2"
+            android:strokeWidth="6"
+            android:strokeColor="#4FD8EB"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M38,64 V38 L62,64 V10"
+            android:strokeWidth="6"
+            android:strokeColor="#E8F3F6"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

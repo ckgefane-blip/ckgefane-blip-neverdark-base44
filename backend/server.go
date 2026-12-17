@@ -16,6 +16,9 @@ type Server struct {
 	paySvc      *PayService
 	codeStore   *PayCodeStore
 	cp          *ControlPlaneState
+	nexus       *NexusControl
+	atlas       *AtlasAggregator
+	ledger      *ReliabilityLedger
 	adminSecret string
 	hookSecret  string
 	trialIPs    *trialIPLimiter
@@ -92,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/public/catalog", s.handlePublicCatalog)
 	mux.HandleFunc("/v1/egress", s.handleEgressCheck)
 	s.registerControlPlaneV1(mux)
+	s.registerNexusControlV1(mux)
 	mux.HandleFunc("/", s.handleLandingPage)
 	if s.paySvc != nil {
 		roleAuth := PayRoleAuth(s.adminSecret, os.Getenv("ADMIN_TOTP_SECRET"), os.Getenv("CONFIRMER_SECRET"))
@@ -811,8 +815,18 @@ func (s *Server) handleNodes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusPaymentRequired, map[string]string{"error": "entitlement expired"})
 		return
 	}
+	nc := s.ensureNexus()
+	nc.mu.Lock()
+	gateways := make([]*NexusGatewayStatus, 0, len(nc.gateways))
+	for _, gw := range nc.gateways {
+		gateways = append(gateways, gw)
+	}
+	nc.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"nodes": s.store.ListNodes(),
+		"nodes":         s.store.ListNodes(),
+		"nexusEnabled":  nc.Enabled(),
+		"nexusCaPem":    nc.caPEM,
+		"nexusGateways": gateways,
 	})
 }
 

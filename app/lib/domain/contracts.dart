@@ -14,9 +14,13 @@ enum VpnState {
 }
 
 enum RouteMode { standard, stealth, whitelist }
+
 enum NetworkPath { wifi, mobile, both }
+
 enum OrderState { waiting, confirming, active, expired, underpaid }
+
 enum Appearance { dark, light, system }
+
 enum Disguise { defaultIcon, calculator, notes, weather }
 
 class Connection {

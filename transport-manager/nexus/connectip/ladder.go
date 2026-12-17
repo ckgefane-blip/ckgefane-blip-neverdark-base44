@@ -1,5 +1,3 @@
-//go:build nexus_http2_lab && http2legacy
-
 package connectip
 
 import (
@@ -10,28 +8,42 @@ import (
 	"time"
 )
 
-// LabConnection carries the selected transport label. HTTP/2 callers can
-// expose reduced resilience because it has no unreliable datagrams.
-type LabConnection struct {
+// Connection carries the selected transport label ("h3" or "h2"). HTTP/2 callers
+// can expose reduced resilience because it has no unreliable datagrams.
+type Connection struct {
 	*Tunnel
 	Carrier string
 	stop    context.CancelFunc
 	closer  io.Closer
 }
 
-func (c *LabConnection) Close() error {
+// NewConnection wraps an already established tunnel so callers that dialled a
+// single carrier directly can use the same type as DialLadder.
+func NewConnection(t *Tunnel, carrier string, c io.Closer) *Connection {
+	return &Connection{Tunnel: t, Carrier: carrier, stop: func() {}, closer: c}
+}
+
+// LabConnection is an alias for Connection preserved for backwards compatibility.
+type LabConnection = Connection
+
+func (c *Connection) Close() error {
 	c.stop()
 	return c.closer.Close()
 }
 
 type candidateResult struct {
-	connection *LabConnection
+	connection *Connection
 	err        error
 }
 
-// DialLabLadder starts QUIC first and starts HTTP/2 after the delay or a QUIC
+// DialLabLadder is preserved as an alias for DialLadder.
+func DialLabLadder(ctx context.Context, authority string, config *tls.Config, delay time.Duration) (*Connection, error) {
+	return DialLadder(ctx, authority, config, delay)
+}
+
+// DialLadder starts QUIC first and starts HTTP/2 after the delay or a QUIC
 // error. Both handshakes use the same verified hybrid security profile.
-func DialLabLadder(ctx context.Context, authority string, config *tls.Config, delay time.Duration) (*LabConnection, error) {
+func DialLadder(ctx context.Context, authority string, config *tls.Config, delay time.Duration) (*Connection, error) {
 	if delay < 0 {
 		return nil, errors.New("carrier delay cannot be negative")
 	}

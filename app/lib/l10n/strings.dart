@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,12 +20,15 @@ class _StringsDelegate extends LocalizationsDelegate<Strings> {
       const ['ru', 'en', 'fa', 'ar', 'fr', 'de'].contains(locale.languageCode);
   @override
   Future<Strings> load(Locale locale) async {
-    final fallback = jsonDecode(await rootBundle.loadString(
-        'lib/l10n/app_en.arb')) as Map<String, dynamic>;
-    final translated = jsonDecode(await rootBundle.loadString(
-        'lib/l10n/app_${locale.languageCode}.arb')) as Map<String, dynamic>;
+    final fallback = jsonDecode(
+      await rootBundle.loadString('lib/l10n/app_en.arb'),
+    ) as Map<String, dynamic>;
+    final translated = jsonDecode(
+      await rootBundle.loadString('lib/l10n/app_${locale.languageCode}.arb'),
+    ) as Map<String, dynamic>;
     return Strings({...fallback, ...translated});
   }
+
   @override
   bool shouldReload(_StringsDelegate old) => false;
 }

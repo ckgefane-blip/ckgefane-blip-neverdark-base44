@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../../data/pay_api.dart';
 import '../../domain/pay_models.dart';
 
@@ -111,7 +113,12 @@ class PayController extends ChangeNotifier {
     errorReason = '';
     notifyListeners();
     try {
-      final updated = await PayApi.claimOrder(baseUrl, accountKey, ord.id, note);
+      final updated = await PayApi.claimOrder(
+        baseUrl,
+        accountKey,
+        ord.id,
+        note,
+      );
       currentOrder = updated;
       startPolling();
       return updated;
@@ -192,7 +199,8 @@ class PayController extends ChangeNotifier {
           stopPolling();
           await _storage.delete(key: _kOpenOrderId);
           onActive?.call();
-        } else if (fresh.status == PayStatus.refunded || fresh.status == PayStatus.voided) {
+        } else if (fresh.status == PayStatus.refunded ||
+            fresh.status == PayStatus.voided) {
           stopPolling();
           await _storage.delete(key: _kOpenOrderId);
         }

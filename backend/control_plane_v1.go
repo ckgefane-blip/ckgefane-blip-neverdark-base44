@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -118,6 +119,18 @@ func (s *Server) registerControlPlaneV1(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/admin/telemetry", s.handleAdminTelemetry)
 }
 
+// splitAppVersion splits a "version+build" string such as "2.0.0+39" into
+// its version part ("2.0.0") and build number (39). A missing or
+// non-numeric build is 0; a missing version part is "".
+func splitAppVersion(v string) (string, int) {
+	ver, build, _ := strings.Cut(v, "+")
+	n, err := strconv.Atoi(strings.TrimSpace(build))
+	if err != nil {
+		n = 0
+	}
+	return ver, n
+}
+
 func (s *Server) handleSignedPolicy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
@@ -130,6 +143,7 @@ func (s *Server) handleSignedPolicy(w http.ResponseWriter, r *http.Request) {
 	pubB64 := cp.pubKeyB64
 	cp.mu.Unlock()
 
+	latestVer, latestBuild, apkURL, minVer, releaseNotes := loadAPKReleaseInfo()
 	policyObj := map[string]any{
 		"schemaVersion": 1,
 		"version":       ver,
@@ -138,6 +152,20 @@ func (s *Server) handleSignedPolicy(w http.ResponseWriter, r *http.Request) {
 		"ipv6":          "tunnel",
 		"ladder":        []string{"R1", "R3", "R2", "R4", "R0"},
 		"directDomains": []string{"ru", "su", "xn--p1ai"},
+		// App-update notice. This block lives inside the signed payload,
+		// so a tampered version or download link fails signature checks.
+		// releaseNotes describes latestAppVersion only; the app shows
+		// them once, after an update to that version, and shows nothing
+		// when the list is empty.
+		"appUpdate": map[string]any{
+			"latestAppVersion": latestVer,
+			"latestAppBuild":   latestBuild,
+			"latestVersion":    latestVer,
+			"latestBuild":      latestBuild,
+			"apkUrl":           apkURL,
+			"minAppVersion":    minVer,
+			"releaseNotes":     releaseNotes,
+		},
 		"rules": []map[string]any{
 			{"match": []string{"geosite:netflix", "geosite:disney", "geosite:hulu"}, "pool": "stream", "fallback": "fast"},
 			{"match": []string{"*"}, "pool": "fast"},

@@ -1,7 +1,10 @@
 name: neverdark
 description: Anonymous, mock-only VPN client prototype. No traffic is tunneled.
 publish_to: none
-version: 2.0.0+35
+# The shipped build is 2.0.0+39 (see backend/release_info.go); keep this in
+# step with it on every release, or the app's own update check will keep
+# telling users on the latest build that an update is available.
+version: 2.0.0+55
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
@@ -15,7 +18,9 @@ dependencies:
   qr_flutter: ^4.1.0
   share_plus: ^10.1.4
   webview_flutter: ^4.10.0
+  flutter_svg: ^2.2.1
   intl: any
+  package_info_plus: ^9.0.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -23,7 +28,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/neverdark_logo.png
+    - assets/images/neverdark_mark.svg
+    - assets/images/neverdark_mark_light.svg
+    - assets/images/neverdark_logo_horizontal.svg
     - lib/l10n/app_en.arb
     - lib/l10n/app_ru.arb
     - lib/l10n/app_fa.arb

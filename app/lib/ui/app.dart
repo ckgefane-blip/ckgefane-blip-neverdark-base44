@@ -1,20 +1,24 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+
 import '../l10n/v0_strings.dart';
 import '../data/pay_api.dart';
 import '../domain/pay_models.dart';
+
+import 'package:flutter_svg/flutter_svg.dart';
+
 import '../features/pay/checkout_plan_screen.dart';
-import '../features/pay/howto_screen.dart';
 import '../features/pay/pay_controller.dart';
-import '../features/pay/pay_flow_sheet.dart';
 import '../platform/android_vpn_bridge.dart';
+import '../services/app_update.dart';
 import '../services/control_plane_client.dart';
 import '../theme/tokens.dart';
-import 'payment_webview.dart';
 
 class CountryItem {
   final String name;
@@ -37,28 +41,184 @@ class CountryItem {
 }
 
 const List<CountryItem> kCountryList = [
-  CountryItem(name: 'Brazil', flag: '🇧🇷', speed: 'Slow', city: 'São Paulo', ping: '—', code: 'BR'),
-  CountryItem(name: 'Canada', flag: '🇨🇦', speed: 'Good', city: 'Toronto', ping: '—', code: 'CA'),
-  CountryItem(name: 'Egypt', flag: '🇪🇬', speed: 'Good', city: 'Cairo', ping: '—', code: 'EG'),
-  CountryItem(name: 'Finland', flag: '🇫🇮', speed: 'Good', city: 'Helsinki', ping: '—', code: 'FI'),
-  CountryItem(name: 'France', flag: '🇫🇷', speed: 'Good', city: 'Paris', ping: '—', code: 'FR'),
-  CountryItem(name: 'Germany', flag: '🇩🇪', speed: 'Fast', city: 'Frankfurt', ping: '24 ms', code: 'DE'),
-  CountryItem(name: 'India', flag: '🇮🇳', speed: 'Slow', city: 'Mumbai', ping: '—', code: 'IN'),
-  CountryItem(name: 'Italy', flag: '🇮🇹', speed: 'Good', city: 'Milan', ping: '—', code: 'IT'),
-  CountryItem(name: 'Japan', flag: '🇯🇵', speed: 'Good', city: 'Tokyo', ping: '—', code: 'JP'),
-  CountryItem(name: 'Kazakhstan', flag: '🇰🇿', speed: 'Good', city: 'Almaty', ping: '—', code: 'KZ'),
-  CountryItem(name: 'Netherlands', flag: '🇳🇱', speed: 'Fast', city: 'Amsterdam', ping: '31 ms', code: 'NL', badge: 'Unstable'),
-  CountryItem(name: 'Nigeria', flag: '🇳🇬', speed: 'Fast', city: 'Lagos', ping: '—', code: 'NG'),
-  CountryItem(name: 'Poland', flag: '🇵🇱', speed: 'Good', city: 'Warsaw', ping: '—', code: 'PL'),
-  CountryItem(name: 'Singapore', flag: '🇸🇬', speed: 'Good', city: 'Singapore', ping: '—', code: 'SG'),
-  CountryItem(name: 'South Africa', flag: '🇿🇦', speed: 'Slow', city: 'Johannesburg', ping: '—', code: 'ZA'),
-  CountryItem(name: 'Spain', flag: '🇪🇸', speed: 'Good', city: 'Madrid', ping: '—', code: 'ES'),
-  CountryItem(name: 'Sweden', flag: '🇸🇪', speed: 'Fast', city: 'Stockholm', ping: '—', code: 'SE'),
-  CountryItem(name: 'Switzerland', flag: '🇨🇭', speed: 'Fast', city: 'Zurich', ping: '42 ms', code: 'CH'),
-  CountryItem(name: 'Turkey', flag: '🇹🇷', speed: 'Fast', city: 'Istanbul', ping: '—', code: 'TR'),
-  CountryItem(name: 'UAE', flag: '🇦🇪', speed: 'Good', city: 'Dubai', ping: '—', code: 'AE'),
-  CountryItem(name: 'UK', flag: '🇬🇧', speed: 'Fast', city: 'London', ping: '38 ms', code: 'GB'),
-  CountryItem(name: 'US', flag: '🇺🇸', speed: 'Slow', city: 'New York', ping: '—', code: 'US', badge: 'Busy'),
+  CountryItem(
+    name: 'Brazil',
+    flag: '🇧🇷',
+    speed: 'Slow',
+    city: 'São Paulo',
+    ping: '—',
+    code: 'BR',
+  ),
+  CountryItem(
+    name: 'Canada',
+    flag: '🇨🇦',
+    speed: 'Good',
+    city: 'Toronto',
+    ping: '—',
+    code: 'CA',
+  ),
+  CountryItem(
+    name: 'Egypt',
+    flag: '🇪🇬',
+    speed: 'Good',
+    city: 'Cairo',
+    ping: '—',
+    code: 'EG',
+  ),
+  CountryItem(
+    name: 'Finland',
+    flag: '🇫🇮',
+    speed: 'Good',
+    city: 'Helsinki',
+    ping: '—',
+    code: 'FI',
+  ),
+  CountryItem(
+    name: 'France',
+    flag: '🇫🇷',
+    speed: 'Good',
+    city: 'Paris',
+    ping: '—',
+    code: 'FR',
+  ),
+  CountryItem(
+    name: 'Germany',
+    flag: '🇩🇪',
+    speed: 'Fast',
+    city: 'Frankfurt',
+    ping: '24 ms',
+    code: 'DE',
+  ),
+  CountryItem(
+    name: 'India',
+    flag: '🇮🇳',
+    speed: 'Slow',
+    city: 'Mumbai',
+    ping: '—',
+    code: 'IN',
+  ),
+  CountryItem(
+    name: 'Italy',
+    flag: '🇮🇹',
+    speed: 'Good',
+    city: 'Milan',
+    ping: '—',
+    code: 'IT',
+  ),
+  CountryItem(
+    name: 'Japan',
+    flag: '🇯🇵',
+    speed: 'Good',
+    city: 'Tokyo',
+    ping: '—',
+    code: 'JP',
+  ),
+  CountryItem(
+    name: 'Kazakhstan',
+    flag: '🇰🇿',
+    speed: 'Good',
+    city: 'Almaty',
+    ping: '—',
+    code: 'KZ',
+  ),
+  CountryItem(
+    name: 'Netherlands',
+    flag: '🇳🇱',
+    speed: 'Fast',
+    city: 'Amsterdam',
+    ping: '31 ms',
+    code: 'NL',
+    badge: 'Unstable',
+  ),
+  CountryItem(
+    name: 'Nigeria',
+    flag: '🇳🇬',
+    speed: 'Fast',
+    city: 'Lagos',
+    ping: '—',
+    code: 'NG',
+  ),
+  CountryItem(
+    name: 'Poland',
+    flag: '🇵🇱',
+    speed: 'Good',
+    city: 'Warsaw',
+    ping: '—',
+    code: 'PL',
+  ),
+  CountryItem(
+    name: 'Singapore',
+    flag: '🇸🇬',
+    speed: 'Good',
+    city: 'Singapore',
+    ping: '—',
+    code: 'SG',
+  ),
+  CountryItem(
+    name: 'South Africa',
+    flag: '🇿🇦',
+    speed: 'Slow',
+    city: 'Johannesburg',
+    ping: '—',
+    code: 'ZA',
+  ),
+  CountryItem(
+    name: 'Spain',
+    flag: '🇪🇸',
+    speed: 'Good',
+    city: 'Madrid',
+    ping: '—',
+    code: 'ES',
+  ),
+  CountryItem(
+    name: 'Sweden',
+    flag: '🇸🇪',
+    speed: 'Fast',
+    city: 'Stockholm',
+    ping: '—',
+    code: 'SE',
+  ),
+  CountryItem(
+    name: 'Switzerland',
+    flag: '🇨🇭',
+    speed: 'Fast',
+    city: 'Zurich',
+    ping: '42 ms',
+    code: 'CH',
+  ),
+  CountryItem(
+    name: 'Turkey',
+    flag: '🇹🇷',
+    speed: 'Fast',
+    city: 'Istanbul',
+    ping: '—',
+    code: 'TR',
+  ),
+  CountryItem(
+    name: 'UAE',
+    flag: '🇦🇪',
+    speed: 'Good',
+    city: 'Dubai',
+    ping: '—',
+    code: 'AE',
+  ),
+  CountryItem(
+    name: 'UK',
+    flag: '🇬🇧',
+    speed: 'Fast',
+    city: 'London',
+    ping: '38 ms',
+    code: 'GB',
+  ),
+  CountryItem(
+    name: 'US',
+    flag: '🇺🇸',
+    speed: 'Slow',
+    city: 'New York',
+    ping: '—',
+    code: 'US',
+    badge: 'Busy',
+  ),
 ];
 
 const List<String> kLanguages = [
@@ -77,8 +237,8 @@ class NeverdarkApp extends StatefulWidget {
   State<NeverdarkApp> createState() => _NeverdarkAppState();
 }
 
-class _NeverdarkAppState extends State<NeverdarkApp> {
-  static const _checkoutPreview = bool.fromEnvironment('ND_CHECKOUT_PREVIEW');
+class _NeverdarkAppState extends State<NeverdarkApp>
+    with WidgetsBindingObserver {
   int? _paidDeviceLimit;
   DateTime? _accessExpiry;
   int _tabIndex = 0;
@@ -88,13 +248,29 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   bool _connected = false;
   bool _connecting = false;
   bool _ghostSplit = true;
-  bool _bannerVisible = true;
+  // Ghost Split per-type modes: 'general' (VPN everywhere except the
+  // list) or 'selective' (VPN only for the list). The lists are kept
+  // in the app; the native bridge only takes the master switch today.
+  String _ghostWebsitesMode = 'general';
+  String _ghostAppsMode = 'general';
+  final List<String> _ghostWebsites = ['Banks', 'Gov'];
+  final List<String> _ghostApps = ['Maps', 'Taxi'];
+  // Settings sub-screen: 'root' | 'account' | 'plan' | 'network' | 'about'.
+  String _settingsPage = 'root';
   bool _showSplash = true;
   Timer? _splashTimer;
   bool _showOnboarding = true;
   int _onboardingStep = 0;
   bool _onboardingSavedKey = false;
-  CountryItem _country = const CountryItem(name: 'Automatic', flag: '✳', speed: 'Smart', city: 'Best available', ping: '—', code: 'AUTO');
+  static const _automaticCountry = CountryItem(
+    name: 'Automatic',
+    flag: '✳',
+    speed: 'Smart',
+    city: 'Best available',
+    ping: '—',
+    code: 'AUTO',
+  );
+  CountryItem _country = _automaticCountry;
   int _connSeq = 0;
   String _egressIp = '';
   String _egressCountry = '';
@@ -102,13 +278,13 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   String _egressCity = '';
   bool _countryConfirmed = false;
   String _activeRung = 'R1';
+  String _activeEngine = 'Xray';
   String _errorCode = '';
   List<String> _favorites = ['Germany', 'Switzerland'];
   final List<String> _recent = ['Germany', 'Netherlands'];
-  String _currency = 'USD';
-  String _selectedPlan = 'M3';
   int _entitlementDays = 3;
   bool _entitlementActive = false;
+  String? _accountPlanCode;
   bool _killSwitch = false;
   String _survivalMode = 'balanced'; // balanced | reliability | battery
   String _resilienceSim = 'Wi-Fi';
@@ -132,17 +308,32 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   String _disguise = 'Default';
   String _unreachableRule = 'Ask';
   bool _shareDiagnostics = false;
+  DateTime? _connectedAt;
+  bool _alwaysOnVpn = true;
+  bool _smoothNetworkSwitch = true;
+  String _obfuscationMode = 'Auto';
+  bool _appPinEnabled = true;
+  bool _duressWipe = false;
+  bool _blockScreenshots = true;
   bool _weatherProbing = false;
   DateTime? _lastWeatherProbe;
+
   /// Real NEVERDARK servers, each probed from this phone directly (outside the VPN).
   List<_ServerProbe> _serverProbes = const [];
+
   /// The phone's own internet, probed directly: (reachable, connect ms).
   (bool?, int?) _internetProbe = (null, null);
   bool _keyRevealed = false;
-  bool _giftPlan = false;
-  List<String> _devices = [
-    'This device|Android · Active now',
-  ];
+  bool _keyGenerating = false;
+  String? _unsavedAccountKey;
+  String _keyGenError = '';
+  bool _localStateLoaded = false;
+  bool _localStateReadFailed = false;
+  bool _onboardingCompleted = false;
+  bool _savingOnboarding = false;
+  String? _verifiedEntitlementKey;
+
+  List<String> _devices = ['This device|Android · Active now'];
 
   int _weatherTick = 0;
   final PayController _payCtrl = PayController();
@@ -151,19 +342,42 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   DateTime? _lastHeartbeat;
   String _lastReportedState = 'DISCONNECTED';
   String _signedPolicyVersion = '';
+  // App-update state, from the signed policy's appUpdate block (see
+  // _syncAccountFromBackend). Null until the policy has been fetched once;
+  // no banner is ever shown before that, and never on a failed fetch.
+  AppUpdateInfo? _latestAppUpdate;
+  String _installedAppVersion = '';
+  int _installedAppBuild = 0;
+  // Full version and build automatically prompted for during this app run.
+  String _updateSheetShownForVersion = '';
+  bool _updateSheetOpen = false;
+  final ValueNotifier<int> _updateUiTick = ValueNotifier<int>(0);
+  bool _updateNotificationsEnabled = true;
+  String _updateDownloadState = 'idle';
+  int _updateDownloadPercent = 0;
+  int _updateDownloadedBytes = 0;
+  int _updateTotalBytes = 0;
+  String _updateDownloadError = '';
+  Timer? _updatePollTimer;
+  bool _batteryOptIgnored = true;
+  bool _batteryBannerDismissed = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _splashTimer = Timer(const Duration(milliseconds: 2500), () {
       if (mounted) setState(() => _showSplash = false);
     });
     _loadPersistedState();
+    _checkBatteryOptimization();
     _refreshNativeStatus();
     _statusTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       _refreshNativeStatus();
       _weatherTick++;
-      if (_tabIndex == 3 && _weatherTick % 8 == 0) {
+      if (_tabIndex == 2 &&
+          _settingsPage == 'network' &&
+          _weatherTick % 8 == 0) {
         _runWeatherProbes();
       }
     });
@@ -174,7 +388,11 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   static Future<int?> _tcpConnectMs(String host, int port) async {
     final sw = Stopwatch()..start();
     try {
-      final sock = await Socket.connect(host, port, timeout: const Duration(seconds: 4));
+      final sock = await Socket.connect(
+        host,
+        port,
+        timeout: const Duration(seconds: 4),
+      );
       sw.stop();
       sock.destroy();
       return sw.elapsedMilliseconds;
@@ -213,30 +431,47 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     // routes show up without restarting the app. Without an active plan /v1/nodes
     // is refused, so fall back to the public list (names only, nothing to probe).
     if (_controlPlaneUrl.isNotEmpty && _accountKey.isNotEmpty) {
-      final fresh = await ControlPlaneClient.fetchNodes(_controlPlaneUrl, _accountKey);
+      final fresh = await ControlPlaneClient.fetchNodes(
+        _controlPlaneUrl,
+        _accountKey,
+      );
       if (fresh['_ok'] == true && fresh['nodes'] is List) {
-        _backendNodes = (fresh['nodes'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+        _backendNodes = (fresh['nodes'] as List)
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
       }
     }
     var nodes = _backendNodes;
     if (nodes.isEmpty && _controlPlaneUrl.isNotEmpty) {
       final res = await ControlPlaneClient.fetchServers(_controlPlaneUrl);
       if (res['_ok'] == true && res['servers'] is List) {
-        nodes = (res['servers'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+        nodes = (res['servers'] as List)
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
       }
     }
 
-    final results = await Future.wait(nodes.map((n) async {
-      final routes = _routesOf(n);
-      final measured = await Future.wait(routes.map((r) async => (r.$1, r.$2, r.$3, await _tcpConnectMs(r.$2, r.$3))));
-      final code = (n['countryCode']?.toString() ?? '').toUpperCase();
-      return _ServerProbe(
-        code: code,
-        name: (n['countryName']?.toString().isNotEmpty ?? false) ? n['countryName'].toString() : code,
-        city: n['city']?.toString() ?? '',
-        routes: measured,
-      );
-    }));
+    final results = await Future.wait(
+      nodes.map((n) async {
+        final routes = _routesOf(n);
+        final measured = await Future.wait(
+          routes.map(
+            (r) async => (r.$1, r.$2, r.$3, await _tcpConnectMs(r.$2, r.$3)),
+          ),
+        );
+        final code = (n['countryCode']?.toString() ?? '').toUpperCase();
+        return _ServerProbe(
+          code: code,
+          name: (n['countryName']?.toString().isNotEmpty ?? false)
+              ? n['countryName'].toString()
+              : code,
+          city: n['city']?.toString() ?? '',
+          routes: measured,
+        );
+      }),
+    );
     final internetMs = await _tcpConnectMs('1.1.1.1', 443);
 
     if (!mounted) return;
@@ -250,16 +485,26 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _splashTimer?.cancel();
     _statusTimer?.cancel();
+    _updatePollTimer?.cancel();
     _payCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _loadPersistedState() async {
-    final data = await ControlPlaneClient.loadLocalState();
-    if (!mounted || data.isEmpty) return;
+    setState(() => _localStateReadFailed = false);
+    final Map<String, String?> data;
+    try {
+      data = await ControlPlaneClient.loadLocalState();
+    } catch (_) {
+      if (mounted) setState(() => _localStateReadFailed = true);
+      return;
+    }
+    if (!mounted) return;
     setState(() {
+      _localStateLoaded = true;
       _accountKey = data['accountKey'] ?? '';
       _deviceId = data['deviceId'] ?? '';
       _controlPlaneUrl = data['baseUrl'] ?? '';
@@ -267,35 +512,100 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
         _serverConfig = data['serverConfig']!;
         _endpointLabel = data['endpointLabel'] ?? 'Saved Endpoint';
       }
-      if (data['onboardingDone'] == 'true') {
+      _onboardingCompleted = data['onboardingDone'] == 'true';
+      if (_onboardingCompleted) {
         _showOnboarding = false;
       }
     });
-    if (_controlPlaneUrl.isNotEmpty && _accountKey.isNotEmpty) {
+    if (_controlPlaneUrl.isNotEmpty) {
+      unawaited(_initializeUpdateChecks());
       await _syncAccountFromBackend();
     }
   }
 
+  Future<void> _finishOnboarding() async {
+    if (_savingOnboarding) return;
+    setState(() => _savingOnboarding = true);
+    try {
+      await ControlPlaneClient.setOnboardingDone(true);
+      if (!mounted) return;
+      setState(() {
+        _onboardingCompleted = true;
+        _showOnboarding = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      final navContext = _navKey.currentContext;
+      if (navContext != null) {
+        ScaffoldMessenger.maybeOf(navContext)?.showSnackBar(
+          const SnackBar(content: Text('Could not save setup. Please retry.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _savingOnboarding = false);
+    }
+  }
+
+  Future<void> _createOnboardingAccount() async {
+    if (!_localStateLoaded ||
+        _onboardingCompleted ||
+        _controlPlaneUrl.isEmpty ||
+        _accountKey.isNotEmpty ||
+        _keyGenerating) {
+      return;
+    }
+    setState(() {
+      _keyGenerating = true;
+      _keyGenError = '';
+    });
+    try {
+      if (_unsavedAccountKey == null) {
+        final result = await ControlPlaneClient.registerAccount(
+          _controlPlaneUrl,
+          _deviceId,
+        );
+        final key = result['key'];
+        if (result['_ok'] != true || key is! String || key.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _keyGenError = 'Account setup is unavailable. Tap + to retry.';
+            });
+          }
+          return;
+        }
+        _unsavedAccountKey = key;
+      }
+      final key = _unsavedAccountKey!;
+      await ControlPlaneClient.saveAccountKey(key);
+      if (!mounted) return;
+      setState(() => _accountKey = key);
+      _unsavedAccountKey = null;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _keyGenError =
+            'Could not save your account on this phone. Tap + to retry.');
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _keyGenerating = false);
+    }
+    await _syncAccountFromBackend();
+  }
+
   Future<void> _syncAccountFromBackend() async {
     if (_controlPlaneUrl.isEmpty) return;
-    if (_accountKey.isEmpty) {
-      final reg = await ControlPlaneClient.registerAccount(_controlPlaneUrl, _deviceId);
-      if (reg['_ok'] == true && reg['key'] is String) {
-        _accountKey = reg['key'] as String;
-        await ControlPlaneClient.saveAccountKey(_accountKey);
-      }
+    final key = _accountKey;
+    if (key.isEmpty) return;
+    final res = await ControlPlaneClient.fetchAccount(
+      _controlPlaneUrl,
+      key,
+      _deviceId,
+    );
+    if (!mounted || key != _accountKey) return;
+    if (res['_ok'] != true) {
+      setState(() => _verifiedEntitlementKey = null);
+      return;
     }
-    if (_accountKey.isEmpty) return;
-    var res = await ControlPlaneClient.fetchAccount(_controlPlaneUrl, _accountKey, _deviceId);
-    if (res['_status'] == 403 || res['_status'] == 404) {
-      final reg = await ControlPlaneClient.registerAccount(_controlPlaneUrl, _deviceId);
-      if (reg['_ok'] == true && reg['key'] is String) {
-        _accountKey = reg['key'] as String;
-        await ControlPlaneClient.saveAccountKey(_accountKey);
-        res = await ControlPlaneClient.fetchAccount(_controlPlaneUrl, _accountKey, _deviceId);
-      }
-    }
-    if (!mounted || res['_ok'] != true) return;
     _payCtrl.configure(baseUrl: _controlPlaneUrl, accountKey: _accountKey);
     unawaited(_payCtrl.loadPaymentCard());
     unawaited(_payCtrl.restoreOpenOrderIfAny());
@@ -303,7 +613,10 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     final days = (res['daysRemaining'] as num?)?.toInt();
     final devs = res['devices'];
     setState(() {
+      _verifiedEntitlementKey =
+          res['active'] is bool && days != null ? key : null;
       _paidDeviceLimit = res['paidDeviceLimit'] as int?;
+      _accountPlanCode = res['planCode'] as String?;
       _accessExpiry = DateTime.tryParse(res['expiresAt']?.toString() ?? '');
       if (days != null) {
         _entitlementDays = days;
@@ -312,17 +625,29 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       if (devs is List) {
         _devices = devs.map((d) {
           final m = d as Map;
-          return '${m['name'] ?? 'Device'}|${m['platform'] ?? 'android'}';
+          return '${m['name'] ?? 'Device'}|${m['platform'] ?? 'android'}|${m['deviceId'] ?? m['id'] ?? ''}';
         }).toList();
       }
     });
-    final nodesRes = await ControlPlaneClient.fetchNodes(_controlPlaneUrl, _accountKey);
-    if (mounted && nodesRes['_ok'] == true && nodesRes['nodes'] is List) {
-      final list = (nodesRes['nodes'] as List).whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+    final nodesRes = await ControlPlaneClient.fetchNodes(
+      _controlPlaneUrl,
+      _accountKey,
+    );
+    if (mounted &&
+        key == _accountKey &&
+        nodesRes['_ok'] == true &&
+        nodesRes['nodes'] is List) {
+      final list = (nodesRes['nodes'] as List)
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
       _backendNodes = list;
       final selectedCfg = _configForCountry(_country.code, list);
       if (selectedCfg.isNotEmpty) {
-        await ControlPlaneClient.saveServerConfig(selectedCfg, '${list.length} Auto Routes');
+        await ControlPlaneClient.saveServerConfig(
+          selectedCfg,
+          '${list.length} Auto Routes',
+        );
         if (mounted) {
           setState(() {
             _serverConfig = selectedCfg;
@@ -331,9 +656,122 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
         }
       }
     }
-    final policyRes = await ControlPlaneClient.fetchSignedPolicy(_controlPlaneUrl);
-    if (mounted && policyRes['_ok'] == true && policyRes['version'] != null) {
-      setState(() => _signedPolicyVersion = policyRes['version'].toString());
+  }
+
+  Future<void> _configureUpdateChecks({bool requestPermission = false}) async {
+    final enabled = await AndroidVpnBridge.configureUpdateChecks(
+      baseUrl: _controlPlaneUrl,
+      enabled: requestPermission ? _updateNotificationsEnabled : null,
+    );
+    if (mounted && enabled != null) {
+      setState(() => _updateNotificationsEnabled = enabled);
+    }
+  }
+
+  Future<void> _initializeUpdateChecks() async {
+    await _configureUpdateChecks();
+    await _refreshUpdateFromNotification(initial: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _localStateLoaded) {
+      unawaited(_refreshUpdateFromNotification());
+    }
+  }
+
+  Future<void> _refreshUpdateFromNotification({bool initial = false}) async {
+    final openUpdate = await AndroidVpnBridge.consumeUpdateNotification();
+    if (mounted && (initial || openUpdate)) {
+      await _syncUpdatePolicy(openUpdate: openUpdate);
+    }
+  }
+
+  Future<void> _syncUpdatePolicy({bool openUpdate = false}) async {
+    final policyRes = await ControlPlaneClient.fetchSignedPolicy(
+      _controlPlaneUrl,
+    );
+    if (!mounted || policyRes['_ok'] != true) return;
+    // The policy lives under the "policy" key of the signed response; the
+    // top level has no "version" key, so read it from there. The appUpdate
+    // block is part of that signed payload.
+    final policyRaw = policyRes['policy'];
+    final policy = policyRaw is Map<String, dynamic>
+        ? policyRaw
+        : policyRaw is Map
+            ? Map<String, dynamic>.from(policyRaw)
+            : null;
+    if (policy == null) return;
+    final appUpdateRaw = policy['appUpdate'];
+    final update = AppUpdateInfo.fromPolicy(
+      appUpdateRaw is Map<String, dynamic>
+          ? appUpdateRaw
+          : appUpdateRaw is Map
+              ? Map<String, dynamic>.from(appUpdateRaw)
+              : null,
+    );
+    String installedVersion = '';
+    int installedBuild = 0;
+    try {
+      final info = await PackageInfo.fromPlatform();
+      installedVersion = info.version;
+      installedBuild = int.tryParse(info.buildNumber) ?? 0;
+    } catch (_) {
+      // Installed version unknown: show no banner rather than a wrong one.
+    }
+    final lastSeen = await ControlPlaneClient.loadLastSeenAppVersion();
+    final showWhatsNew = shouldShowWhatsNew(
+      lastSeenFullVersion: lastSeen,
+      installedVersion: installedVersion,
+      installedBuild: installedBuild,
+      latest: update,
+    );
+    if (mounted) {
+      setState(() {
+        if (policy['version'] != null) {
+          _signedPolicyVersion = policy['version'].toString();
+        }
+        _latestAppUpdate = update;
+        _installedAppVersion = installedVersion;
+        _installedAppBuild = installedBuild;
+      });
+    }
+    if (installedVersion.isEmpty) return;
+    if (_updateNotificationsEnabled) {
+      if (isUpdateAvailable(
+            installedVersion: installedVersion,
+            installedBuild: installedBuild,
+            latest: update,
+          ) &&
+          update.apkUrl.isNotEmpty) {
+        unawaited(
+          AndroidVpnBridge.notifyAppUpdate(
+            latestVersion: update.latestVersion,
+            latestBuild: update.latestBuild,
+            apkUrl: update.apkUrl,
+          ),
+        );
+      }
+    }
+    final installedFull = '$installedVersion+$installedBuild';
+    if (showWhatsNew) {
+      // Record it now, before showing, so the sheet appears exactly once
+      // per version even if the app is killed while it is open.
+      await ControlPlaneClient.saveLastSeenAppVersion(installedFull);
+      if (mounted) _showWhatsNewSheet(update.releaseNotes, installedVersion);
+    } else if (lastSeen == null) {
+      // First launch with a version on record: remember it silently, so a
+      // future update is detected, without showing a sheet for a fresh install.
+      await ControlPlaneClient.saveLastSeenAppVersion(installedFull);
+    }
+    if (!showWhatsNew && mounted && _hasAvailableUpdate) {
+      final key = '${update.latestVersion}+${update.latestBuild}';
+      if (openUpdate || _updateSheetShownForVersion != key) {
+        _updateSheetShownForVersion = key;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showUpdatePromptSheet(update);
+        });
+      }
     }
   }
 
@@ -344,7 +782,9 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     final isNative = status['native'] == true;
     if (!isNative) return;
     final logsRaw = status['logs'];
-    final parsedLogs = logsRaw is List ? logsRaw.map((e) => e.toString()).toList() : _nativeLogs;
+    final parsedLogs = logsRaw is List
+        ? logsRaw.map((e) => e.toString()).toList()
+        : _nativeLogs;
     setState(() {
       _nativeState = state;
       _protected = status['protected'] == true;
@@ -354,6 +794,8 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       _txBytes = (status['txBytes'] as num?)?.toInt() ?? 0;
       _latencyMs = (status['latencyMs'] as num?)?.toInt() ?? 0;
       _activeRung = (status['rung'] as String?) ?? 'R1';
+      _activeEngine = (status['engine'] as String?) ??
+          (_activeRung == 'NEXUS' ? 'NEXUS' : 'Xray');
       _errorCode = (status['errorCode'] as String?) ?? '';
       _egressIp = (status['egressIp'] as String?) ?? '';
       _egressCountry = (status['egressCountry'] as String?) ?? '';
@@ -362,7 +804,16 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       _countryConfirmed = status['countryConfirmed'] == true;
       _lastError = (status['lastError'] as String?) ?? '';
       _nativeLogs = parsedLogs;
-      _connected = state == 'CONNECTED' || state == 'CONNECTING' || state == 'VERIFYING' || state == 'DEGRADED' || state == 'RECONNECTING';
+      _connected = state == 'CONNECTED' ||
+          state == 'CONNECTING' ||
+          state == 'VERIFYING' ||
+          state == 'DEGRADED' ||
+          state == 'RECONNECTING';
+      if (state == 'CONNECTED') {
+        _connectedAt ??= DateTime.now();
+      } else if (state == 'DISCONNECTED') {
+        _connectedAt = null;
+      }
       if (state == 'CONNECTED' || state == 'DISCONNECTED') {
         _connecting = false;
       }
@@ -407,7 +858,8 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       );
     } else if (state == 'CONNECTED' &&
         _activeSessionId.isNotEmpty &&
-        (_lastHeartbeat == null || now.difference(_lastHeartbeat!).inSeconds >= 30)) {
+        (_lastHeartbeat == null ||
+            now.difference(_lastHeartbeat!).inSeconds >= 30)) {
       _lastHeartbeat = now;
       unawaited(
         ControlPlaneClient.heartbeatSession(
@@ -445,12 +897,6 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
         );
       }
     }
-  }
-
-  String _formatBytes(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   String t(String key) => V0Strings.t(_language, key);
@@ -501,7 +947,9 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   bool _hasLiveNode(String code) {
     if (code == 'AUTO') return _backendNodes.isNotEmpty;
     return _backendNodes.any(
-      (n) => (n['countryCode']?.toString().toUpperCase() ?? '') == code.toUpperCase() &&
+      (n) =>
+          (n['countryCode']?.toString().toUpperCase() ?? '') ==
+              code.toUpperCase() &&
           (n['uri']?.toString().isNotEmpty ?? false),
     );
   }
@@ -510,18 +958,76 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     if (nodes.isEmpty) return _serverConfig;
     if (code != 'AUTO') {
       final exact = nodes
-          .where((n) => (n['countryCode']?.toString().toUpperCase() ?? '') == code.toUpperCase())
+          .where(
+            (n) =>
+                (n['countryCode']?.toString().toUpperCase() ?? '') ==
+                code.toUpperCase(),
+          )
           .map((n) => n['uri']?.toString() ?? '')
           .where((u) => u.isNotEmpty)
           .toList();
       if (exact.isNotEmpty) return exact.join('\n');
     }
-    return nodes.map((n) => n['uri']?.toString() ?? '').where((u) => u.isNotEmpty).join('\n');
+    return nodes
+        .map((n) => n['uri']?.toString() ?? '')
+        .where((u) => u.isNotEmpty)
+        .join('\n');
+  }
+
+  void _showPlanRequiredDialog(BuildContext context, NdColors c) {
+    final navCtx = _navKey.currentContext;
+    if (navCtx == null) return;
+    showDialog<void>(
+      context: navCtx,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: c.border),
+        ),
+        title: Text(
+          'Access ended',
+          style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Your trial or plan has expired. Choose a plan in Account to load servers and connect.',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: c.accent,
+              foregroundColor: c.textOnAccent,
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              setState(() {
+                _tabIndex = 2;
+                _settingsPage = 'plan';
+              });
+            },
+            child: const Text('Choose plan'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _onCountryChanged(CountryItem item) async {
+    if (_backendNodes.isEmpty && _controlPlaneUrl.isNotEmpty) {
+      await _syncAccountFromBackend();
+    }
+    if (!mounted) return;
     if (item.code != 'AUTO' && !_hasLiveNode(item.code)) {
-      if (mounted) {
+      if (_verifiedEntitlementKey == _accountKey &&
+          !_entitlementActive &&
+          _entitlementDays <= 0) {
+        _showPlanRequiredDialog(context, _colors(context));
+      } else {
         _showNoServerDialog(context, _colors(context), item);
       }
       return;
@@ -532,11 +1038,15 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       _country = item;
       _countryConfirmed = false;
       _egressIp = '';
-      if (!_recent.contains(item.name) && item.code != 'AUTO') _recent.insert(0, item.name);
+      if (!_recent.contains(item.name) && item.code != 'AUTO')
+        _recent.insert(0, item.name);
       if (nextCfg.isNotEmpty) _serverConfig = nextCfg;
     });
     if (nextCfg.isNotEmpty) {
-      await ControlPlaneClient.saveServerConfig(nextCfg, _endpointLabel.isNotEmpty ? _endpointLabel : 'Auto Route');
+      await ControlPlaneClient.saveServerConfig(
+        nextCfg,
+        _endpointLabel.isNotEmpty ? _endpointLabel : 'Auto Route',
+      );
     }
     if (!mounted || seq != _connSeq) return;
     if (_connected && _serverConfig.isNotEmpty) {
@@ -549,6 +1059,40 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       );
       if (!mounted || seq != _connSeq) return;
       await _refreshNativeStatus();
+    }
+  }
+
+  Future<void> _refreshNodesBeforeConnect() async {
+    if (_controlPlaneUrl.isEmpty || _accountKey.isEmpty) return;
+    try {
+      final nodesRes = await ControlPlaneClient.fetchNodes(
+        _controlPlaneUrl,
+        _accountKey,
+      ).timeout(const Duration(seconds: 3));
+      if (!mounted || nodesRes['_ok'] != true || nodesRes['nodes'] is! List) {
+        return;
+      }
+      final list = (nodesRes['nodes'] as List)
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      if (list.isEmpty) return;
+      _backendNodes = list;
+      final selectedCfg = _configForCountry(_country.code, list);
+      if (selectedCfg.isNotEmpty) {
+        await ControlPlaneClient.saveServerConfig(
+          selectedCfg,
+          '${list.length} Auto Routes',
+        );
+        if (mounted) {
+          setState(() {
+            _serverConfig = selectedCfg;
+            _endpointLabel = '${list.length} Auto Routes';
+          });
+        }
+      }
+    } catch (_) {
+      // Offline or timed out: fall back to cached _serverConfig.
     }
   }
 
@@ -580,12 +1124,33 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       });
       return;
     }
-    if (_country.code != 'AUTO' && _backendNodes.isNotEmpty && !_hasLiveNode(_country.code)) {
+    if (_controlPlaneUrl.isNotEmpty) {
+      setState(() => _connecting = true);
+      if (_serverConfig.trim().isEmpty || _accountKey.isEmpty) {
+        await _syncAccountFromBackend().timeout(
+          const Duration(seconds: 8),
+          onTimeout: () {},
+        );
+      } else {
+        await _refreshNodesBeforeConnect();
+      }
+      if (!mounted || seq != _connSeq) return;
+      setState(() => _connecting = false);
+    }
+    if (_country.code != 'AUTO' &&
+        _backendNodes.isNotEmpty &&
+        !_hasLiveNode(_country.code)) {
       _showNoServerDialog(context, _colors(context), _country);
       return;
     }
     if (_serverConfig.trim().isEmpty) {
-      _openServerConfigSheet(context, _colors(context));
+      if (_verifiedEntitlementKey == _accountKey &&
+          !_entitlementActive &&
+          _entitlementDays <= 0) {
+        _showPlanRequiredDialog(context, _colors(context));
+      } else {
+        _showUnreachableDialog(context, _colors(context));
+      }
       return;
     }
     setState(() {
@@ -623,11 +1188,11 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       _connected = false;
       _connecting = false;
       _ghostSplit = true;
-      _country = kCountryList[5];
+      _country = _automaticCountry;
       _favorites = ['Germany', 'Switzerland'];
       _entitlementDays = 3;
       _entitlementActive = false;
-      _bannerVisible = true;
+      _accountPlanCode = null;
       _paidDeviceLimit = null;
       _accessExpiry = null;
       _tabIndex = 0;
@@ -681,105 +1246,119 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       ),
       home: Directionality(
         textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
-        child: Builder(
-          builder: (ctx) => _buildScaffold(ctx, c),
-        ),
+        child: Builder(builder: (ctx) => _buildScaffold(ctx, c)),
       ),
     );
   }
 
   Widget _buildScaffold(BuildContext context, NdColors c) {
     final isDark = c.bg.computeLuminance() < 0.2;
-    return Scaffold(
-      backgroundColor: c.bg,
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: isDark
-              ? RadialGradient(
-                  center: const Alignment(0.0, -0.45),
-                  radius: 1.05,
-                  colors: [
-                    c.accent.withValues(alpha: 0.085),
-                    c.bg.withValues(alpha: 0.0),
-                  ],
-                )
-              : null,
-        ),
-        child: SafeArea(
-          child: Stack(
-            children: [
-              Column(
+    final onSettingsSubPage = _tabIndex == 2 && _settingsPage != 'root';
+    return PopScope(
+      canPop: !onSettingsSubPage,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        setState(() {
+          _settingsPage = _settingsPage == 'plan' ? 'account' : 'root';
+        });
+      },
+      child: Scaffold(
+        backgroundColor: c.bg,
+        body: Stack(
+          children: [
+            SafeArea(
+              child: Stack(
                 children: [
-                  _buildHeader(context, c),
-                  if (_bannerVisible) _buildBanner(c),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-                      child: _buildActiveTab(context, c),
-                    ),
+                  Column(
+                    children: [
+                      if (_tabIndex == 0) _buildHeader(context, c),
+                      if (_tabIndex == 0 &&
+                          !_batteryOptIgnored &&
+                          !_batteryBannerDismissed)
+                        _buildBatteryBanner(c),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (ctx, constraints) => SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: (constraints.maxHeight - 28)
+                                    .clamp(0.0, double.infinity),
+                              ),
+                              child: _buildActiveTab(ctx, c),
+                            ),
+                          ),
+                        ),
+                      ),
+                      _buildBottomNav(c),
+                    ],
                   ),
-                  _buildBottomNav(c),
+                  if (_showOnboarding) _buildOnboardingOverlay(context, c),
                 ],
               ),
-              if (_showOnboarding) _buildOnboardingOverlay(context, c),
-              if (_showSplash) _buildSplashOverlay(c),
-            ],
-          ),
+            ),
+            if (_showSplash || !_localStateLoaded) _buildSplashOverlay(c),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildSplashOverlay(NdColors c) {
+    // Brand splash: solid #0D1A1F, framed app icon, NEVERDARK wordmark below.
     return Positioned.fill(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: c.bg,
-          gradient: RadialGradient(
-            center: const Alignment(0.0, -0.15),
-            radius: 0.9,
-            colors: [
-              c.accent.withValues(alpha: 0.12),
-              c.bg,
-            ],
-          ),
-        ),
+      child: ColoredBox(
+        color: NdColors.splashBg,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Image.asset(
-                'assets/images/neverdark_logo.png',
-                width: 96,
-                height: 96,
-                fit: BoxFit.cover,
+            Container(
+              width: 180,
+              height: 180,
+              decoration: BoxDecoration(
+                color: NdColors.splashBg,
+                borderRadius: BorderRadius.circular(42),
+                border: Border.all(color: NdColors.iconBorder, width: 1.5),
+              ),
+              alignment: Alignment.center,
+              child: SvgPicture.asset(
+                'assets/images/neverdark_mark.svg',
+                key: const Key('splashMark'),
+                width: 108,
+                height: 108,
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 24),
             RichText(
-              text: TextSpan(
+              text: const TextSpan(
                 style: TextStyle(
-                  color: c.textPrimary,
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 3.2,
+                  letterSpacing: 3.6,
                 ),
                 children: [
-                  const TextSpan(text: 'NEVERDARK'),
-                  TextSpan(text: '.', style: TextStyle(color: c.accent)),
+                  TextSpan(
+                    text: 'NEVER',
+                    style: TextStyle(color: Color(0xFFE8F3F6)),
+                  ),
+                  TextSpan(
+                    text: 'DARK',
+                    style: TextStyle(color: Color(0xFF4FD8EB)),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 28),
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.0,
-                valueColor: AlwaysStoppedAnimation<Color>(c.accent),
+            if (_localStateReadFailed) ...[
+              const SizedBox(height: 24),
+              const Text(
+                'Could not read your saved account.',
+                style: TextStyle(color: Colors.white),
               ),
-            ),
+              TextButton(
+                onPressed: _loadPersistedState,
+                child: const Text('Retry'),
+              ),
+            ],
           ],
         ),
       ),
@@ -787,104 +1366,121 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
   }
 
   Widget _buildHeader(BuildContext context, NdColors c) {
+    final isDark = c.bg.computeLuminance() < 0.2;
     return Container(
-      height: 54,
+      height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: c.border.withValues(alpha: 0.5))),
-      ),
       child: Row(
         children: [
-          _BrandMark(color: c.accent),
+          SvgPicture.asset(
+            isDark
+                ? 'assets/images/neverdark_mark.svg'
+                : 'assets/images/neverdark_mark_light.svg',
+            width: 24,
+            height: 24,
+          ),
           const SizedBox(width: 9),
           RichText(
             text: TextSpan(
-              style: TextStyle(
-                color: c.textPrimary,
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 2.0,
               ),
               children: [
-                const TextSpan(text: 'NEVERDARK'),
-                TextSpan(text: '.', style: TextStyle(color: c.accent)),
-              ],
-            ),
-          ),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              color: c.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(color: _protected ? c.okGreen : c.accent, shape: BoxShape.circle),
+                TextSpan(
+                  text: 'NEVER',
+                  style: TextStyle(color: c.textPrimary),
                 ),
-                const SizedBox(width: 5),
-                Text(
-                  _protected ? 'PROTECTED' : (_endpointLabel.isNotEmpty ? 'READY' : 'SETUP'),
-                  style: TextStyle(
-                    color: _protected ? c.okGreen : c.accentSoft,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                  ),
+                TextSpan(
+                  text: 'DARK',
+                  style: TextStyle(color: c.accent),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 6),
-          IconButton(
-            icon: Icon(Icons.help_outline, size: 19, color: c.textSecondary),
-            tooltip: 'Protection Status',
-            onPressed: () => _showInfoSheet(
-              context,
-              c,
-              'Protection Status',
-              Text(
-                'Tunnel: $_nativeState\nProtected: $_protected\nInternet: $_internetState\nNetwork: $_networkLabel\nEndpoint: ${_endpointLabel.isNotEmpty ? _endpointLabel : "None imported"}',
-                style: TextStyle(color: c.textPrimary, fontSize: 12.5, height: 1.5),
+          if (_installedAppVersion.isNotEmpty) ...[
+            const Spacer(),
+            Text(
+              'v$_installedAppVersion+$_installedAppBuild',
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildBanner(NdColors c) {
-    if (_protected) return const SizedBox.shrink();
+  /// True when the "Update Available" card belongs on screen: the policy
+  /// named a newer build than the installed one, and the user has not
+  /// dismissed the card for that exact build.
+  bool get _hasAvailableUpdate {
+    final update = _latestAppUpdate;
+    if (update == null || !update.isUsable) return false;
+    if (_installedAppVersion.isEmpty) return false;
+    return isUpdateAvailable(
+      installedVersion: _installedAppVersion,
+      installedBuild: _installedAppBuild,
+      latest: update,
+    );
+  }
+
+  Future<void> _checkBatteryOptimization() async {
+    final ok = await AndroidVpnBridge.isIgnoringBatteryOptimizations();
+    if (mounted && ok != _batteryOptIgnored) {
+      setState(() => _batteryOptIgnored = ok);
+    }
+  }
+
+  Widget _buildBatteryBanner(NdColors c) {
     return Container(
       margin: const EdgeInsets.fromLTRB(18, 10, 18, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: c.accent.withValues(alpha: 0.12),
+        color: c.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: c.accent.withValues(alpha: 0.35)),
+        border: Border.all(color: c.border),
       ),
       child: Row(
         children: [
-          Container(
-            width: 5,
-            height: 5,
-            decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 7),
+          Icon(Icons.battery_charging_full_outlined, size: 18, color: c.accent),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              _endpointLabel.isNotEmpty
-                  ? 'Tunnel idle · Tap power to protect traffic'
-                  : 'Traffic is direct · Tap power to connect',
-              style: TextStyle(color: c.accentSoft, fontSize: 10.5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Stay always connected',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Allow NEVERDARK to run in the background without battery limits.',
+                  style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                ),
+              ],
             ),
           ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () async {
+              await AndroidVpnBridge.requestIgnoreBatteryOptimizations();
+              await Future<void>.delayed(const Duration(seconds: 1));
+              await _checkBatteryOptimization();
+            },
+            child: const Text('Allow'),
+          ),
+          const SizedBox(width: 4),
           GestureDetector(
-            onTap: () => setState(() => _bannerVisible = false),
+            onTap: () => setState(() => _batteryBannerDismissed = true),
             child: Icon(Icons.close, size: 14, color: c.textSecondary),
           ),
         ],
@@ -892,39 +1488,373 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     );
   }
 
-  Widget _buildActiveTab(BuildContext context, NdColors c) {
-    switch (_tabIndex) {
-      case 1:
-        return _buildAccountTab(context, c);
-      case 2:
-        if (_checkoutPreview) {
-          return CheckoutPlanScreen(
-            baseUrl: _controlPlaneUrl,
-            registeredDevices: _devices.length,
-            paidDeviceLimit: _paidDeviceLimit,
-            expiresAt: _accessExpiry,
-            accountKey: _accountKey,
-            onActivated: _syncAccountFromBackend,
-            onConnect: () => setState(() => _tabIndex = 0),
+  bool get _updateBusy =>
+      _updateDownloadState == 'starting' ||
+      _updateDownloadState == 'downloading' ||
+      _updateDownloadState == 'installing';
+
+  Future<void> _startInAppUpdate(
+    AppUpdateInfo update, {
+    bool requestPermission = false,
+  }) async {
+    if (_updateBusy) return;
+    _updatePollTimer?.cancel();
+    setState(() {
+      _updateDownloadState = 'starting';
+      _updateDownloadPercent = 0;
+      _updateDownloadedBytes = 0;
+      _updateTotalBytes = 0;
+      _updateDownloadError = '';
+    });
+    _updateUiTick.value++;
+    if (requestPermission) {
+      final granted = await AndroidVpnBridge.requestUpdateInstallPermission();
+      if (!mounted) return;
+      if (granted != true) {
+        setState(() {
+          _updateDownloadState = 'permission_required';
+          if (granted == null) {
+            _updateDownloadError = 'Could not open Android install settings.';
+          }
+        });
+        _updateUiTick.value++;
+        return;
+      }
+    }
+    final state = await AndroidVpnBridge.downloadAndInstallUpdate(
+      url: update.apkUrl,
+      version: update.latestVersion,
+      build: update.latestBuild,
+    );
+    if (!mounted) return;
+    setState(() {
+      _updateDownloadState = state;
+      if (state == 'error') {
+        _updateDownloadError = 'Could not start download';
+      }
+    });
+    _updateUiTick.value++;
+    if (state != 'downloading' && state != 'installing') return;
+    _updatePollTimer =
+        Timer.periodic(const Duration(milliseconds: 300), (t) async {
+      final st = await AndroidVpnBridge.getUpdateDownloadState();
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (!t.isActive) return;
+      final s = (st['state'] as String?) ?? 'idle';
+      final pct = (st['percent'] as num?)?.toInt() ?? 0;
+      final dl = (st['downloadedBytes'] as num?)?.toInt() ?? 0;
+      final tot = (st['totalBytes'] as num?)?.toInt() ?? 0;
+      final err = (st['error'] as String?) ?? '';
+      setState(() {
+        _updateDownloadState = s;
+        _updateDownloadPercent = pct;
+        _updateDownloadedBytes = dl;
+        _updateTotalBytes = tot;
+        _updateDownloadError = err;
+      });
+      _updateUiTick.value++;
+      if (s != 'downloading' && s != 'installing') {
+        t.cancel();
+      }
+    });
+  }
+
+  Future<void> _showUpdatePromptSheet(AppUpdateInfo update) async {
+    final navContext = _navKey.currentContext;
+    if (!mounted || navContext == null || _updateSheetOpen) return;
+    _updateSheetOpen = true;
+    final c = _colors(navContext);
+    final label = 'v${update.latestVersion} (build ${update.latestBuild})';
+    try {
+      await showModalBottomSheet<void>(
+        context: navContext,
+        isScrollControlled: true,
+        useSafeArea: true,
+        isDismissible: true,
+        enableDrag: true,
+        showDragHandle: true,
+        backgroundColor: c.sheetBg,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        builder: (sheetCtx) {
+          return ValueListenableBuilder<int>(
+            valueListenable: _updateUiTick,
+            builder: (_, __, ___) {
+              final downloading = _updateDownloadState == 'downloading';
+              final installing = _updateDownloadState == 'installing';
+              final starting = _updateDownloadState == 'starting';
+              final needPerm = _updateDownloadState == 'permission_required';
+              final hasErr = _updateDownloadState == 'error';
+              String body = 'NEVERDARK $label is ready to download.';
+              String primaryLabel = 'Update';
+              if (downloading) {
+                final dlMb =
+                    (_updateDownloadedBytes / (1024 * 1024)).toStringAsFixed(1);
+                final totMb = _updateTotalBytes > 0
+                    ? (_updateTotalBytes / (1024 * 1024)).toStringAsFixed(1)
+                    : '?';
+                body =
+                    'Downloading $label · $_updateDownloadPercent% ($dlMb / $totMb MB)';
+                primaryLabel = 'Downloading $_updateDownloadPercent%…';
+              } else if (installing) {
+                body = 'Downloaded $label — opening Android installer...';
+                primaryLabel = 'Opening installer…';
+              } else if (starting) {
+                primaryLabel = 'Checking permission…';
+              } else if (needPerm) {
+                body = 'Android needs permission for NEVERDARK to install '
+                    'updates. In Settings, turn on “Allow from this source” '
+                    'and return here. The update will continue automatically.';
+                if (_updateDownloadError.isNotEmpty) {
+                  body = '$_updateDownloadError\n\n$body';
+                }
+                primaryLabel = 'Open Settings';
+              } else if (hasErr) {
+                body = _updateDownloadError;
+                primaryLabel = 'Retry';
+              }
+              return SafeArea(
+                top: false,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 112,
+                        height: 112,
+                        decoration: BoxDecoration(
+                          color: c.accent.withValues(alpha: 0.10),
+                          border: Border.all(
+                              color: c.accent.withValues(alpha: 0.25)),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.system_update_rounded,
+                          size: 54,
+                          color: c.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        'Update Available',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        body,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 14.5,
+                          height: 1.4,
+                        ),
+                      ),
+                      if (downloading) ...[
+                        const SizedBox(height: 16),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: _updateTotalBytes > 0
+                                ? _updateDownloadPercent / 100.0
+                                : null,
+                            minHeight: 7,
+                            backgroundColor: c.border,
+                            color: c.accent,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: FilledButton(
+                          onPressed: _updateBusy
+                              ? null
+                              : () => _startInAppUpdate(
+                                    update,
+                                    requestPermission: needPerm,
+                                  ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accent,
+                            foregroundColor: c.textOnAccent,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          child: Text(primaryLabel),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: OutlinedButton(
+                          onPressed: () {
+                            Navigator.of(sheetCtx).pop();
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.textPrimary,
+                            side: BorderSide(color: c.border, width: 1.2),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          child: const Text('Later'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           );
-        }
-        return _buildPlanTab(context, c);
-      case 3:
-        return _buildWeatherTab(c);
-      case 4:
-        return _buildSettingsTab(context, c);
-      default:
-        return _buildConnectTab(context, c);
+        },
+      );
+    } finally {
+      _updateSheetOpen = false;
     }
   }
 
-  Widget _buildConnectTab(BuildContext context, NdColors c) {
+  /// Shows the release notes for the version just installed, once. Only
+  /// called when shouldShowWhatsNew already said yes, so [notes] is
+  /// non-empty and describes the installed version.
+  void _showWhatsNewSheet(List<String> notes, String version) {
+    final c = _colors(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              "What's new in v$version",
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (final note in notes) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('•  ', style: TextStyle(color: c.accent, fontSize: 13)),
+                  Expanded(
+                    child: Text(
+                      note,
+                      style: TextStyle(color: c.textPrimary, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+            ],
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Got it'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveTab(BuildContext context, NdColors c) {
+    switch (_tabIndex) {
+      case 1:
+        return _buildGhostSplitTab(context, c);
+      case 2:
+        switch (_settingsPage) {
+          case 'account':
+            return _buildAccountScreen(context, c);
+          case 'plan':
+            return CheckoutPlanScreen(
+              baseUrl: _controlPlaneUrl,
+              registeredDevices: _devices.length,
+              paidDeviceLimit: _paidDeviceLimit,
+              expiresAt: _accessExpiry,
+              accountKey: _accountKey,
+              controller: _payCtrl,
+              colors: c,
+              langCode: _language == 'Русский'
+                  ? 'ru'
+                  : (_language == 'فارسی'
+                      ? 'fa'
+                      : (_language == 'العربية' ? 'ar' : 'en')),
+              onActivated: _syncAccountFromBackend,
+              onConnect: () => setState(() => _tabIndex = 0),
+              onBack: () => setState(() => _settingsPage = 'account'),
+            );
+          case 'preferences':
+            return _buildPreferencesScreen(context, c);
+          case 'connection':
+            return _buildConnectionScreen(context, c);
+          case 'privacy':
+            return _buildPrivacyScreen(context, c);
+          case 'network':
+            return _buildNetworkScreen(context, c);
+          case 'support':
+            return _buildSupportScreen(context, c);
+          case 'about':
+            return _buildAboutScreen(context, c);
+          default:
+            return _buildSettingsTab(context, c);
+        }
+      default:
+        return _buildHomeTab(context, c);
+    }
+  }
+
+  Widget _buildHomeTab(BuildContext context, NdColors c) {
     final String statusHeadline;
     final String statusSub;
+    final bool isLiveConnected = _protected &&
+        !_connecting &&
+        _nativeState != 'HUNTING' &&
+        _nativeState != 'CONNECTING' &&
+        _nativeState != 'VERIFYING' &&
+        _nativeState != 'RECONNECTING' &&
+        _nativeState != 'DEGRADED';
+
+    String sessionDurationText() {
+      final started = _connectedAt;
+      if (started == null) return '00:00:00';
+      final d = DateTime.now().difference(started);
+      final h = d.inHours.toString().padLeft(2, '0');
+      final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+      final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+      return '$h:$m:$s';
+    }
+
     if (_nativeState == 'HUNTING') {
       statusHeadline = 'Hunting best route...';
       statusSub = 'Probing available bridges & ports';
-    } else if (_connecting || _nativeState == 'CONNECTING' || _nativeState == 'VERIFYING') {
+    } else if (_connecting ||
+        _nativeState == 'CONNECTING' ||
+        _nativeState == 'VERIFYING') {
       statusHeadline = 'Verifying route...';
       statusSub = 'Checking protected exit reachability';
     } else if (_nativeState == 'PORTAL_PAUSED') {
@@ -940,54 +1870,36 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       final where = _country.code != 'AUTO'
           ? _country.name
           : (_egressCountry.isNotEmpty ? _connectedCountryName : '');
-      statusHeadline = where.isNotEmpty ? 'Recovering in $where...' : 'Reconnecting...';
+      statusHeadline =
+          where.isNotEmpty ? 'Recovering in $where...' : 'Reconnecting...';
       statusSub = 'Keeping tunnel safe while reconnecting';
     } else if (_nativeState == 'DEGRADED') {
       statusHeadline = 'Degraded · Unverified';
       final codeTag = _errorCode.isNotEmpty ? '[$_errorCode] ' : '';
-      statusSub = '$codeTag${_lastError.isNotEmpty ? _lastError : 'Route verification failed'}';
+      statusSub =
+          '$codeTag${_lastError.isNotEmpty ? _lastError : 'Route verification failed'}';
     } else if (_nativeState == 'CONFIG_REQUIRED') {
       statusHeadline = 'Endpoint needed';
       statusSub = 'Import a server URI or Xray JSON in Settings';
     } else if (_protected) {
       statusHeadline = t('connected');
-      final egressTag = _egressIp.isNotEmpty
-          ? '${_egressCountry.isNotEmpty ? "$_connectedCountryName · " : ""}$_egressIp'
-          : (_endpointLabel.isNotEmpty ? _endpointLabel : _country.name);
-      statusSub = _latencyMs > 0 ? '$egressTag · $_activeRung · ${_latencyMs}ms' : 'Protected · $egressTag · $_activeRung';
+      statusSub = '${sessionDurationText()} · $_activeEngine';
     } else {
       statusHeadline = t('notConnected');
-      statusSub = _endpointLabel.isNotEmpty ? 'Ready · $_endpointLabel' : t('oneTap');
+      statusSub = 'Tap to connect';
     }
 
+    final displayLocation =
+        _showConnectedCountry ? _connectedCountryName : _country.name;
+    final locPingMs = _country.code == 'AUTO' ? null : _pingMsFor(_country);
+    final locSub = locPingMs == null ? _country.city : '$locPingMs ms';
+
     return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '01 / NEVERDARK',
-              style: TextStyle(
-                color: c.textMuted,
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-              ),
-            ),
-            Text(
-              _protected ? 'PROTECTED' : (_endpointLabel.isNotEmpty ? 'NATIVE READY' : 'NATIVE'),
-              style: TextStyle(
-                color: _protected ? c.okGreen : c.accent,
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-              ),
-            ),
-          ],
-        ),
-        if (_internetState == 'CAPTIVE_PORTAL' || _nativeState == 'PORTAL_PAUSED') ...[
-          const SizedBox(height: 8),
+        if (_internetState == 'CAPTIVE_PORTAL' ||
+            _nativeState == 'PORTAL_PAUSED') ...[
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
@@ -1017,593 +1929,532 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                     await _refreshNativeStatus();
                   },
                   child: Text(
-                    _nativeState == 'PORTAL_PAUSED' ? 'Resume' : 'Sign in to Wi-Fi',
-                    style: TextStyle(color: c.accentSoft, fontSize: 11, fontWeight: FontWeight.w700),
+                    _nativeState == 'PORTAL_PAUSED'
+                        ? 'Resume'
+                        : 'Sign in to Wi-Fi',
+                    style: TextStyle(
+                      color: c.accentSoft,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        ],
-        const SizedBox(height: 14),
-        Center(
-          child: GestureDetector(
-            onTap: _toggleConnect,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              width: 130,
-              height: 130,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  width: 0.9,
-                  color: (_connected ? c.okGreen : c.accent).withValues(alpha: 0.14),
-                ),
-              ),
-              child: Center(
-                child: Container(
-                  width: 98,
-                  height: 98,
+        ] else
+          const SizedBox(height: 8),
+        Column(
+          children: [
+            Center(
+              child: GestureDetector(
+                onTap: _toggleConnect,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: 172,
+                  height: 172,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
+                    color: isLiveConnected ? c.accent : Colors.transparent,
                     border: Border.all(
-                      width: 0.9,
-                      color: (_connected ? c.okGreen : c.accent).withValues(alpha: 0.28),
+                      width: 3.0,
+                      color: c.accent,
                     ),
                   ),
-                  child: Center(
-                    child: Container(
-                      width: 74,
-                      height: 74,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            (_connected ? c.okGreen : c.accent).withValues(alpha: 0.12),
-                            c.surface,
-                          ],
-                        ),
-                        border: Border.all(
-                          width: 1.0,
-                          color: (_connected ? c.okGreen : c.accent).withValues(alpha: 0.62),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: (_connected ? c.okGreen : c.accent).withValues(alpha: 0.14),
-                            blurRadius: 24,
-                            spreadRadius: 2,
-                          ),
-                        ],
-                      ),
-                      child: Icon(
-                        _connected ? Icons.verified_user_outlined : Icons.power_settings_new,
-                        size: 29,
-                        color: _connected ? c.okGreen : c.accentSoft,
-                      ),
-                    ),
+                  child: Icon(
+                    Icons.power_settings_new,
+                    size: 74,
+                    color: isLiveConnected ? c.textOnAccent : c.accent,
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          (_connected
-                  ? (_nativeState == 'RECONNECTING'
-                      ? 'RECONNECTING'
-                      : (_countryConfirmed ? 'COUNTRY CONFIRMED' : 'PROTECTED'))
-                  : t('ready'))
-              .toUpperCase(),
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: c.accent,
-            fontSize: 9,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 2.0,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          statusHeadline,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: c.textPrimary,
-            fontSize: 22,
-            fontWeight: FontWeight.w500,
-            letterSpacing: -0.4,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          statusSub,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: c.textSecondary, fontSize: 11),
-        ),
-        if (_showConnectedCountry) ...[
-          const SizedBox(height: 10),
-          Center(
-            child: Container(
-              key: const Key('connectedCountryPill'),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: c.okBg,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: c.okBorder),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(_flagFor(_egressCountry), style: const TextStyle(fontSize: 16)),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      '${t('connectedTo')} $_connectedCountryName'
-                      '${_egressCity.isNotEmpty && _egressCity != _connectedCountryName ? ' · $_egressCity' : ''}',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: c.okGreen, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 24),
+            Text(
+              statusHeadline,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
               ),
             ),
-          ),
-        ],
-        if (_nativeState == 'DEGRADED' || _nativeState == 'RECONNECTING' || _nativeState == 'ERROR' || _lastError.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Center(
-            child: OutlinedButton.icon(
-              onPressed: () async {
-                if (_serverConfig.trim().isEmpty) return;
-                await AndroidVpnBridge.connect(
-                  countryCode: _country.code,
-                  ghostSplit: _ghostSplit,
-                  serverConfig: _serverConfig,
-                  killSwitch: _killSwitch,
-                  survivalMode: _survivalMode,
-                );
-                await _refreshNativeStatus();
-              },
-              icon: Icon(Icons.build_circle_outlined, size: 14, color: c.accentSoft),
-              label: Text('Fix connection', style: TextStyle(color: c.accentSoft, fontSize: 11)),
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: c.border),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            const SizedBox(height: 6),
+            Text(
+              statusSub,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isLiveConnected ? c.accent : c.textSecondary,
+                fontSize: isLiveConnected ? 15 : 13.5,
+                fontWeight: isLiveConnected ? FontWeight.w600 : FontWeight.w400,
+                fontFeatures: isLiveConnected
+                    ? const [FontFeature.tabularFigures()]
+                    : null,
               ),
             ),
-          ),
-        ],
-        const SizedBox(height: 8),
-        if (!_connected)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.shield_outlined, size: 13, color: c.textMuted),
-              const SizedBox(width: 5),
-              Text(t('routeNote'), style: TextStyle(color: c.textMuted, fontSize: 10)),
-            ],
-          ),
-        const SizedBox(height: 14),
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _openCountryPicker(context, c),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: c.surface2,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: c.border),
+            if (_showConnectedCountry) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  key: const Key('connectedCountryPill'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    _showConnectedCountry ? _flagFor(_egressCountry) : _country.flag,
-                    style: const TextStyle(fontSize: 17),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        t('appearIn'),
-                        style: TextStyle(
-                          color: c.textMuted,
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        !_showConnectedCountry
-                            ? _country.name
-                            : (_country.code == 'AUTO'
-                                ? '${_country.name} · $_connectedCountryName'
-                                : _connectedCountryName),
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: c.okBg,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: c.okBorder),
                   ),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 5,
-                        height: 5,
-                        decoration: BoxDecoration(color: c.okGreen, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 4),
                       Text(
-                        t(_country.speed.toLowerCase()),
-                        style: TextStyle(color: c.okGreen, fontSize: 10),
+                        _flagFor(_egressCountry),
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '${t('connectedTo')} $_connectedCountryName'
+                          '${_egressCity.isNotEmpty && _egressCity != _connectedCountryName ? ' · $_egressCity' : ''}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.okGreen,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                Icon(Icons.chevron_right, size: 18, color: c.textMuted),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 9),
-        Row(
-          children: [
-            Expanded(
-              child: _DetailCard(
-                c: c,
-                label: t('routes'),
-                value: t('standard'),
-                foot: t('autoSelected'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _DetailCard(
-                c: c,
-                label: t('network'),
-                value: _networkLabel,
-                foot: _internetState == 'ONLINE' ? t('available') : _internetState,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: _DetailCard(
-                c: c,
-                label: t('dataUsed'),
-                value: _formatBytes(_rxBytes + _txBytes),
-                foot: t('thisSession'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _DetailCard(
-                c: c,
-                label: t('remaining'),
-                value: '$_entitlementDays ${t('days')}',
-                foot: _entitlementActive ? t('active') : 'Trial',
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 9),
-        InkWell(
-          borderRadius: BorderRadius.circular(11),
-          onTap: () {
-            final next = !_ghostSplit;
-            setState(() => _ghostSplit = next);
-            AndroidVpnBridge.setGhostSplit(next);
-          },
-          child: Container(
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: _ghostSplit ? c.accent.withValues(alpha: 0.45) : c.border,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 29,
-                      height: 29,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: c.accent.withValues(alpha: 0.5)),
-                      ),
-                      child: Icon(Icons.shield_outlined, size: 16, color: c.accent),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t('ghostSplit'),
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          Text(
-                            t('banksDirect'),
-                            style: TextStyle(color: c.textSecondary, fontSize: 10),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      value: _ghostSplit,
-                      activeThumbColor: c.accentSoft,
-                      activeTrackColor: c.accent.withValues(alpha: 0.34),
-                      inactiveThumbColor: c.textSecondary,
-                      inactiveTrackColor: c.surface2,
-                      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-                      onChanged: (v) {
-                        setState(() => _ghostSplit = v);
-                        AndroidVpnBridge.setGhostSplit(v);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: ['Banks', 'Gov', 'Maps', 'Taxi']
-                      .map((chip) => Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: c.surface2,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: c.border),
-                            ),
-                            child: Text(
-                              chip,
-                              style: TextStyle(color: c.textSecondary, fontSize: 9.5),
-                            ),
-                          ))
-                      .toList(),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _Card(
-          c: c,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'NETWORK RESILIENCE',
-                    style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4),
-                  ),
-                  Text(
-                    _protected ? 'LIVE NATIVE' : 'READY',
-                    style: TextStyle(color: _protected ? c.okGreen : c.accent, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                _protected ? _networkLabel : _resilienceSim,
-                style: TextStyle(color: c.textPrimary, fontSize: 14, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: ['Wi-Fi', 'Mobile', 'Captive portal', 'Weak signal', 'Offline'].map((s) {
-                  final active = _resilienceSim == s;
-                  return GestureDetector(
-                    onTap: () => setState(() => _resilienceSim = s),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: active ? c.accent.withValues(alpha: 0.16) : c.bg,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: active ? c.accent : c.border),
-                      ),
-                      child: Text(
-                        s,
-                        style: TextStyle(
-                          color: active ? c.accentSoft : c.textSecondary,
-                          fontSize: 11,
-                          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: _protected ? c.okBg : c.surface2,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _protected ? c.okBorder : c.border),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: _protected ? c.okGreen : c.textSecondary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Protection state', style: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
-                          Text(
-                            _protected ? 'Protected · $_networkLabel' : statusHeadline,
-                            style: TextStyle(color: c.textSecondary, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Last transition', style: TextStyle(color: c.textSecondary, fontSize: 11)),
-                  Text(
-                    _nativeLogs.isNotEmpty ? _nativeLogs.last : '—',
-                    style: TextStyle(color: c.textMuted, fontSize: 10.5),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Try Wi-Fi, mobile, captive portal, weak signal, and offline states.',
-                style: TextStyle(color: c.textMuted, fontSize: 10.5),
-              ),
-              const SizedBox(height: 10),
-              const Divider(height: 1),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Survival mode', style: TextStyle(color: c.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                        Text('Reduce retry intensity when coverage is poor.', style: TextStyle(color: c.textSecondary, fontSize: 10.5)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: c.bg,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: DropdownButton<String>(
-                      value: _survivalMode,
-                      isDense: true,
-                      dropdownColor: c.surface2,
-                      underline: const SizedBox.shrink(),
-                      style: TextStyle(color: c.textPrimary, fontSize: 11.5),
-                      items: const [
-                        DropdownMenuItem(value: 'balanced', child: Text('Balanced')),
-                        DropdownMenuItem(value: 'reliability', child: Text('Reliability')),
-                        DropdownMenuItem(value: 'battery', child: Text('Battery')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _survivalMode = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Automatic recovery', style: TextStyle(color: c.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                        Text('Reconnect tunnel automatically after network loss.', style: TextStyle(color: c.textSecondary, fontSize: 10.5)),
-                      ],
-                    ),
-                  ),
-                  Checkbox(
-                    value: _autoRecovery,
-                    activeColor: c.accent,
-                    checkColor: c.bg,
-                    onChanged: (v) => setState(() => _autoRecovery = v ?? true),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Metered network', style: TextStyle(color: c.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w600)),
-                        Text('Preference for cellular data use.', style: TextStyle(color: c.textSecondary, fontSize: 10.5)),
-                      ],
-                    ),
-                  ),
-                  Checkbox(
-                    value: _meteredNetwork,
-                    activeColor: c.accent,
-                    checkColor: c.bg,
-                    onChanged: (v) => setState(() => _meteredNetwork = v ?? false),
-                  ),
-                ],
               ),
             ],
-          ),
+            if (_nativeState == 'CONFIG_REQUIRED') ...[
+              const SizedBox(height: 10),
+              Center(
+                child: OutlinedButton(
+                  onPressed: () => _openServerConfigSheet(context, c),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: c.border),
+                  ),
+                  child: Text(
+                    'Open Server endpoint',
+                    style: TextStyle(color: c.accentSoft, fontSize: 12),
+                  ),
+                ),
+              ),
+            ],
+            if (_nativeState == 'DEGRADED' ||
+                _nativeState == 'RECONNECTING' ||
+                _nativeState == 'ERROR' ||
+                _lastError.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Center(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    if (_serverConfig.trim().isEmpty) return;
+                    await AndroidVpnBridge.connect(
+                      countryCode: _country.code,
+                      ghostSplit: _ghostSplit,
+                      serverConfig: _serverConfig,
+                      killSwitch: _killSwitch,
+                      survivalMode: _survivalMode,
+                    );
+                    await _refreshNativeStatus();
+                  },
+                  icon: Icon(
+                    Icons.build_circle_outlined,
+                    size: 14,
+                    color: c.accentSoft,
+                  ),
+                  label: Text(
+                    'Fix connection',
+                    style: TextStyle(color: c.accentSoft, fontSize: 11),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: c.border),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.shield_outlined, size: 12, color: c.textMuted),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                _protected ? 'Traffic routed through encrypted Xray TUN' : 'Android VpnService + Xray-core + Route Hunter',
-                style: TextStyle(color: c.textMuted, fontSize: 10),
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 4),
+          child: InkWell(
+            key: const Key('locationStrip'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _openLocationsSheet(context, c),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: c.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.language, size: 22, color: c.accent),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          displayLocation,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          locSub,
+                          style: TextStyle(
+                            color:
+                                locPingMs != null ? c.okGreen : c.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.keyboard_arrow_up,
+                    size: 20,
+                    color: c.textMuted,
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildAccountTab(BuildContext context, NdColors c) {
-    final activeKey = _accountKey.isNotEmpty ? _accountKey : 'Pending key generation';
-    final isLiveKey = _accountKey.isNotEmpty && _controlPlaneUrl.isNotEmpty;
+  Widget _buildGhostSplitTab(BuildContext context, NdColors c) {
+    Widget modeSection({
+      required String sectionLabelText,
+      required String title,
+      required String mode,
+      required ValueChanged<String> onSelect,
+      required String meaning,
+      required List<String> items,
+      required ValueChanged<String> onToggleItem,
+      required String listLabel,
+    }) {
+      Widget segButton(String value, String label) {
+        final active = mode == value;
+        return Expanded(
+          child: GestureDetector(
+            onTap: () => onSelect(value),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                color: active ? c.surface2 : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: active ? c.textPrimary : c.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 7),
+            child: Text(
+              sectionLabelText.toUpperCase(),
+              style: TextStyle(
+                color: c.textMuted,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
+          ),
+          _Card(
+            c: c,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: c.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      segButton('general', 'General'),
+                      segButton('selective', 'Selective'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  meaning,
+                  style: TextStyle(color: c.textSecondary, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _ghostPresetsFor(title).map((chip) {
+                    final selected = items.contains(chip);
+                    return GestureDetector(
+                      onTap: () => onToggleItem(chip),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? c.accent.withValues(alpha: 0.14)
+                              : c.surface2,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: selected
+                                ? c.accent.withValues(alpha: 0.45)
+                                : c.border,
+                          ),
+                        ),
+                        child: Text(
+                          selected ? '✓ $chip' : '+ $chip',
+                          style: TextStyle(
+                            color: selected ? c.accent : c.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: c.border),
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: () => _showInfoSheet(
+                    context,
+                    c,
+                    listLabel,
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          items.isEmpty
+                              ? 'No items in $title list yet.'
+                              : items.join(' · '),
+                          style:
+                              TextStyle(color: c.textSecondary, fontSize: 13),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accent,
+                            foregroundColor: c.textOnAccent,
+                          ),
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('Got it'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        listLabel,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Text(
+                            '${items.length}',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 16,
+                            color: c.textMuted,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Text(
+            t('ghostSplit'),
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+            ),
+          ),
+        ),
+        Text(
+          'What goes around the VPN — one mode switch per type.',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        const SizedBox(height: 14),
+        _Card(
+          c: c,
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: c.surface2,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border),
+                ),
+                child: Icon(Icons.shield_outlined, size: 18, color: c.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t('ghostSplit'),
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _ghostSplit
+                          ? 'On — rules below apply'
+                          : 'Off — all traffic through VPN',
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: _ghostSplit,
+                activeThumbColor: c.textOnAccent,
+                activeTrackColor: c.accent,
+                inactiveThumbColor: c.textSecondary,
+                inactiveTrackColor: c.surface2,
+                trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+                onChanged: (v) {
+                  setState(() => _ghostSplit = v);
+                  AndroidVpnBridge.setGhostSplit(v);
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        modeSection(
+          sectionLabelText: 'WEBSITES',
+          title: 'Websites',
+          mode: _ghostWebsitesMode,
+          onSelect: (v) => setState(() => _ghostWebsitesMode = v),
+          meaning: _ghostWebsitesMode == 'general'
+              ? 'General: VPN everywhere except the list.'
+              : 'Selective: VPN only for the list.',
+          items: _ghostWebsites,
+          listLabel: 'Websites on the list',
+          onToggleItem: (chip) => setState(() {
+            if (_ghostWebsites.contains(chip)) {
+              _ghostWebsites.remove(chip);
+            } else {
+              _ghostWebsites.add(chip);
+            }
+          }),
+        ),
+        const SizedBox(height: 14),
+        modeSection(
+          sectionLabelText: 'APPS',
+          title: 'Apps',
+          mode: _ghostAppsMode,
+          onSelect: (v) => setState(() => _ghostAppsMode = v),
+          meaning: _ghostAppsMode == 'general'
+              ? 'General: VPN everywhere except the list.'
+              : 'Selective: VPN only for the list.',
+          items: _ghostApps,
+          listLabel: 'Apps on the list',
+          onToggleItem: (chip) => setState(() {
+            if (_ghostApps.contains(chip)) {
+              _ghostApps.remove(chip);
+            } else {
+              _ghostApps.add(chip);
+            }
+          }),
+        ),
+      ],
+    );
+  }
+
+  /// Preset one-tap bundles for a Ghost Split list section.
+  List<String> _ghostPresetsFor(String title) {
+    if (title == 'Apps') return const ['Maps', 'Taxi'];
+    return const ['Banks', 'Gov'];
+  }
+
+  String get _accountPlanName {
+    if (_accountPlanCode == 'TRIAL' || !_entitlementActive) return 'Trial';
+    final deviceLimit = _paidDeviceLimit;
+    return deviceLimit == null ? 'Plan' : planTierName(deviceLimit);
+  }
+
+  Widget _buildAccountScreen(BuildContext context, NdColors c) {
+    final activeKey =
+        _accountKey.isNotEmpty ? _accountKey : 'Pending key generation';
+    final planName = _accountPlanName;
+    final expiryStr = _accessExpiry != null
+        ? ' · ends ${_accessExpiry!.month}/${_accessExpiry!.day}'
+        : '';
+
     Widget iconBox(IconData icon, {Color? color}) => Container(
           width: 34,
           height: 34,
@@ -1615,28 +2466,174 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
           child: Icon(icon, size: 17, color: color ?? c.textSecondary),
         );
 
+    Widget groupedActionRow({
+      required IconData icon,
+      required String title,
+      bool showQr = false,
+      required VoidCallback onTap,
+    }) =>
+        InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: c.textSecondary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (showQr)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.surface2,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Text(
+                      'QR',
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+              ],
+            ),
+          ),
+        );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(c: c, kicker: t('yourIdentity'), title: t('account'), sub: t('privateDesign')),
-        const SizedBox(height: 12),
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 12),
+          child: Text(
+            t('account'),
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
         _Card(
           c: c,
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              iconBox(Icons.bolt, color: c.accent),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PLAN STATUS',
+                        style: TextStyle(
+                          color: c.textMuted,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        planName,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '$_entitlementDays days left$expiryStr',
+                    style: TextStyle(
+                      color: c.accentSoft,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 44,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.accent,
+                    foregroundColor: c.textOnAccent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  onPressed: () => setState(() => _settingsPage = 'plan'),
+                  child: const Text(
+                    'Choose plan',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Divider(height: 1, color: c.border),
+              InkWell(
+                onTap: () => setState(() => _settingsPage = 'plan'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Renew',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(t('remaining'), style: TextStyle(color: c.textMuted, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-                    const SizedBox(height: 2),
-                    Text(_entitlementActive ? _selectedPlan : t('trialAccess'), style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    Text(
+                      'Devices',
+                      style: TextStyle(color: c.textSecondary, fontSize: 13),
+                    ),
+                    Text(
+                      '${_devices.length} of ${_paidDeviceLimit ?? 3}',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               ),
-              Text('$_entitlementDays ${t('days')}', style: TextStyle(color: c.accentSoft, fontSize: 13.5, fontWeight: FontWeight.w700)),
             ],
           ),
         ),
@@ -1645,146 +2642,233 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
           c: c,
           child: Row(
             children: [
-              iconBox(Icons.shield_outlined, color: c.accent),
-              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(t('accountKey'), style: TextStyle(color: c.textMuted, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-                    const SizedBox(height: 2),
+                    Text(
+                      t('accountKey'),
+                      style: TextStyle(
+                        color: c.textMuted,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
                     Text(
                       _keyRevealed ? activeKey : 'ND-••••-••••-••••-••••',
-                      style: TextStyle(color: c.textPrimary, fontSize: 13, fontFamily: 'monospace', fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 13,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: Icon(_keyRevealed ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18, color: c.textSecondary),
+                icon: Icon(
+                  _keyRevealed
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 18,
+                  color: c.textSecondary,
+                ),
                 onPressed: () => setState(() => _keyRevealed = !_keyRevealed),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(11),
-          decoration: BoxDecoration(
-            color: c.accent.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: c.accent.withValues(alpha: 0.25)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.lock_outline, size: 15, color: c.accent),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(isLiveKey ? 'Live Account Key' : t('previewCredential'), style: TextStyle(color: c.textPrimary, fontSize: 11.5, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(
-                      isLiveKey ? 'Synced with $_controlPlaneUrl' : t('sampleKeyNotice'),
-                      style: TextStyle(color: c.textSecondary, fontSize: 10.5),
-                    ),
-                  ],
-                ),
+              IconButton(
+                icon: Icon(Icons.copy, size: 17, color: c.accent),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: activeKey));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(t('copied'))));
+                },
               ),
             ],
           ),
         ),
         const SizedBox(height: 10),
-        _ActionRow(
+        _Card(
           c: c,
-          icon: Icons.copy,
-          title: t('copyKey'),
-          subtitle: t('keepRecoveryKey'),
-          onTap: () {
-            Clipboard.setData(ClipboardData(text: activeKey));
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t('copied'))));
-          },
-        ),
-        const SizedBox(height: 8),
-        _ActionRow(
-          c: c,
-          icon: Icons.key_outlined,
-          title: 'Enter / Restore Account Key',
-          subtitle: 'Restore an existing ND-XXXX-XXXX-XXXX-XXXX key',
-          onTap: () => _openRestoreKeySheet(context, c),
-        ),
-        const SizedBox(height: 8),
-        _ActionRow(
-          c: c,
-          icon: Icons.qr_code_2,
-          title: t('recoveryCard'),
-          subtitle: t('reviewRecovery'),
-          onTap: () => _showInfoSheet(
-            context,
-            c,
-            t('recoveryCard'),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(t('securityWarning'), style: TextStyle(color: c.accentSoft, fontSize: 12)),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  color: Colors.white,
-                  child: QrImageView(data: 'neverdark:key:$activeKey', size: 150),
-                ),
-                const SizedBox(height: 10),
-                Text(activeKey, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700)),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _ActionRow(
-          c: c,
-          icon: Icons.card_giftcard,
-          title: t('redeemGift'),
-          subtitle: t('previewGift'),
-          onTap: () => _openGiftSheet(context, c),
-        ),
-        const SizedBox(height: 8),
-        _ActionRow(
-          c: c,
-          icon: Icons.share_outlined,
-          title: 'Share app & offline QR (F7)',
-          subtitle: 'Share app invite or active node link',
-          onTap: () => _showInfoSheet(
-            context,
-            c,
-            'Offline Share (F7)',
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  color: Colors.white,
-                  child: QrImageView(
-                    data: _serverConfig.isNotEmpty ? _serverConfig.split('\n').first : 'neverdark://share?v=1',
-                    size: 140,
+          child: Column(
+            children: [
+              groupedActionRow(
+                icon: Icons.key_outlined,
+                title: 'Restore key',
+                onTap: () => _openRestoreKeySheet(context, c),
+              ),
+              Divider(height: 1, color: c.border),
+              groupedActionRow(
+                icon: Icons.qr_code_2,
+                title: 'Recovery card',
+                showQr: true,
+                onTap: () => _showInfoSheet(
+                  context,
+                  c,
+                  t('recoveryCard'),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        t('securityWarning'),
+                        style: TextStyle(color: c.accentSoft, fontSize: 12),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        color: Colors.white,
+                        child: QrImageView(
+                          data: 'neverdark:key:$activeKey',
+                          size: 150,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        activeKey,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              icon: Icon(Icons.copy, size: 15, color: c.accent),
+                              label: Text(
+                                t('copyKey'),
+                                style: TextStyle(color: c.textPrimary),
+                              ),
+                              onPressed: () {
+                                Clipboard.setData(
+                                  ClipboardData(text: activeKey),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(t('copied'))),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.accent,
+                                foregroundColor: c.textOnAccent,
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Got it'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  _serverConfig.isNotEmpty ? 'Active endpoint QR' : 'neverdark://share?v=1',
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
+              Divider(height: 1, color: c.border),
+              groupedActionRow(
+                icon: Icons.card_giftcard,
+                title: 'Redeem gift',
+                onTap: () => _openGiftSheet(context, c),
+              ),
+              Divider(height: 1, color: c.border),
+              groupedActionRow(
+                icon: Icons.share_outlined,
+                title: 'Share app',
+                showQr: true,
+                onTap: () => _showInfoSheet(
+                  context,
+                  c,
+                  'Share app',
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        color: Colors.white,
+                        child: QrImageView(
+                          data: _serverConfig.isNotEmpty
+                              ? _serverConfig.split('\n').first
+                              : 'neverdark://share?v=1',
+                          size: 140,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _serverConfig.isNotEmpty
+                            ? 'Active endpoint QR'
+                            : 'neverdark://share?v=1',
+                        style: TextStyle(color: c.textSecondary, fontSize: 12),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              icon: Icon(Icons.copy, size: 15, color: c.accent),
+                              label: Text(
+                                t('copy'),
+                                style: TextStyle(color: c.textPrimary),
+                              ),
+                              onPressed: () {
+                                final shareVal = _serverConfig.isNotEmpty
+                                    ? _serverConfig.split('\n').first
+                                    : 'neverdark://share?v=1';
+                                Clipboard.setData(
+                                  ClipboardData(text: shareVal),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(t('copied'))),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.accent,
+                                foregroundColor: c.textOnAccent,
+                              ),
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('Got it'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(t('devices'), style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-            Text('${_devices.length} OF 3', style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
+            Text(
+              'YOUR DEVICES',
+              style: TextStyle(
+                color: c.textMuted,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.3,
+              ),
+            ),
+            Text(
+              '${_devices.length} OF ${_paidDeviceLimit ?? 3}',
+              style: TextStyle(
+                color: c.textMuted,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -1803,30 +2887,78 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(idx == 0 ? t('thisDeviceName') : parts[0], style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600)),
-                        Text(parts[1], style: TextStyle(color: c.textSecondary, fontSize: 11)),
+                        Text(
+                          idx == 0 ? t('thisDeviceName') : parts[0],
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          parts[1],
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 11,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   if (idx == 0)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: c.accent.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Text(t('thisDevice'), style: TextStyle(color: c.accentSoft, fontSize: 9.5, fontWeight: FontWeight.w700)),
+                      child: Text(
+                        'THIS DEVICE',
+                        style: TextStyle(
+                          color: c.accentSoft,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     )
                   else
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(color: c.border),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        minimumSize: Size.zero,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    TextButton(
+                      onPressed: () async {
+                        final deviceId = parts.length > 2 ? parts[2] : '';
+                        if (deviceId.isNotEmpty &&
+                            _controlPlaneUrl.isNotEmpty &&
+                            _accountKey.isNotEmpty) {
+                          final res = await ControlPlaneClient.removeDevice(
+                            _controlPlaneUrl,
+                            _accountKey,
+                            deviceId,
+                          );
+                          if (res['_ok'] != true) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    (res['error'] as String?) ??
+                                        'Could not remove device',
+                                  ),
+                                ),
+                              );
+                            }
+                            return;
+                          }
+                        }
+                        setState(() => _devices.removeAt(idx));
+                      },
+                      child: Text(
+                        t('remove'),
+                        style: TextStyle(
+                          color: c.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      onPressed: () => setState(() => _devices.removeAt(idx)),
-                      child: Text(t('remove'), style: TextStyle(color: c.textSecondary, fontSize: 11)),
                     ),
                 ],
               ),
@@ -1851,262 +2983,32 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     );
   }
 
-  Widget _buildPlanTab(BuildContext context, NdColors c) {
-    final amounts = {'M1': 3, 'M3': 8, 'M12': 24};
-    final daysMap = {'M1': 30, 'M3': 90, 'M12': 365};
-    String priceFor(String code) {
-      final v2Plan = code == 'M1' ? '1m' : (code == 'M3' ? '3m' : '12m');
-      final v2Way = _currency == 'NGN' ? 'ngn' : (_currency == 'RUB' ? 'sbp' : 'usdt');
-      final live = _payCtrl.card?.prices[v2Plan]?[v2Way];
-      if (live != null && live.isNotEmpty) {
-        if (_currency == 'NGN') return '₦$live';
-        if (_currency == 'RUB') return '$live ₽';
-        if (_currency == 'Crypto') return '$live USDT';
-      }
-      final usd = amounts[code] ?? 3;
-      if (_currency == 'NGN') return '₦${usd * 1550}';
-      if (_currency == 'RUB') return '₽${usd * 93}';
-      if (_currency == 'Crypto') return '$usd.00 USDT';
-      return '\$$usd';
-    }
-
-    final openOrd = _payCtrl.currentOrder;
-    final hasOpenOrd = openOrd != null &&
-        (openOrd.status == PayStatus.created ||
-            openOrd.status == PayStatus.claimed ||
-            openOrd.status == PayStatus.partial ||
-            openOrd.status == PayStatus.rejected);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
+  /// Back row shown at the top of a Settings sub-screen.
+  Widget _backRow(NdColors c, String label, VoidCallback onBack) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: onBack,
+        borderRadius: BorderRadius.circular(8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: _SectionHeader(c: c, kicker: t('stayConnected'), title: t('yourPlan'), sub: t('planSubtitle')),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => HowToPayScreen(
-                      colors: c,
-                      langCode: _language == 'Русский' ? 'ru' : (_language == 'فارسی' ? 'fa' : (_language == 'العربية' ? 'ar' : 'en')),
-                      waysOn: _payCtrl.card?.waysOn ?? const ['usdt'],
-                    ),
-                  ),
-                );
-              },
-              child: const Text('How to pay'),
+            Icon(Icons.chevron_left, size: 18, color: c.accent),
+            Text(
+              label,
+              style: TextStyle(
+                color: c.accentSoft,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
-        if (hasOpenOrd) ...[
-          const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _openPayFlow(context, c, startOnOrder: true),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.accent.withValues(alpha: 0.5)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.receipt_long, size: 16, color: c.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Order ${openOrd.code} · ${openOrd.amount} ${openOrd.currency} · Continue',
-                      style: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Icon(Icons.chevron_right, size: 18, color: c.accent),
-                ],
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 12),
-        _Card(
-          c: c,
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: c.surface2,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: c.border),
-                ),
-                child: Icon(Icons.bolt, size: 17, color: c.accent),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(t('currentPlan'), style: TextStyle(color: c.textMuted, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-                    const SizedBox(height: 2),
-                    Text(_entitlementActive ? _selectedPlan : t('trialAccess'), style: TextStyle(color: c.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  ],
-                ),
-              ),
-              Text('$_entitlementDays ${t('days')}', style: TextStyle(color: c.accentSoft, fontSize: 13.5, fontWeight: FontWeight.w700)),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(t('choosePlan'), style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-            Text(_currency, style: TextStyle(color: c.accentSoft, fontSize: 10, fontWeight: FontWeight.w700)),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            children: ['USD', 'NGN', 'RUB', 'Crypto'].map((cur) {
-              final active = _currency == cur;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _currency = cur),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: active ? c.accent.withValues(alpha: 0.2) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      cur,
-                      style: TextStyle(
-                        color: active ? c.accentSoft : c.textSecondary,
-                        fontSize: 11.5,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        ...['M1', 'M3', 'M12'].map((code) {
-          final sel = _selectedPlan == code;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
-              onTap: () => setState(() => _selectedPlan = code),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                padding: const EdgeInsets.all(13),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: sel ? c.accent : c.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(sel ? Icons.radio_button_checked : Icons.radio_button_off, color: sel ? c.accent : c.textMuted, size: 18),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(code, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700)),
-                          Text('${daysMap[code]} ${t('days')}', style: TextStyle(color: c.textSecondary, fontSize: 11)),
-                        ],
-                      ),
-                    ),
-                    Text(priceFor(code), style: TextStyle(color: c.accentSoft, fontSize: 15, fontWeight: FontWeight.w700)),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }),
-        const SizedBox(height: 4),
-        Text(
-          '3-day trial · Cancel anytime. Prices are illustrative; conversions are approximate.',
-          style: TextStyle(color: c.textMuted, fontSize: 10.5),
-        ),
-        const SizedBox(height: 8),
-        _Card(
-          c: c,
-          child: Row(
-            children: [
-              Icon(Icons.card_giftcard, size: 17, color: c.accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(t('giftConnection'), style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w600)),
-              ),
-              Switch(
-                value: _giftPlan,
-                activeThumbColor: c.bg,
-                activeTrackColor: c.accent,
-                onChanged: (v) => setState(() => _giftPlan = v),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 48,
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: c.accent,
-              foregroundColor: c.bg,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            onPressed: () => _openCheckoutSheet(context, c, priceFor(_selectedPlan), daysMap[_selectedPlan] ?? 30),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.lock_outline, size: 16),
-                const SizedBox(width: 8),
-                Text(t('continueSecurely'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                const SizedBox(width: 6),
-                const Icon(Icons.arrow_forward, size: 16),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.verified_user_outlined, size: 13, color: c.textMuted),
-            const SizedBox(width: 5),
-            Text(t('paymentPreview'), style: TextStyle(color: c.textMuted, fontSize: 10.5)),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Text('GIFT CODE', style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-        const SizedBox(height: 8),
-        _ActionRow(
-          c: c,
-          icon: Icons.auto_awesome,
-          title: t('redeemGift'),
-          subtitle: t('unlockGift'),
-          onTap: () => _openGiftSheet(context, c),
-        ),
-      ],
+      ),
     );
   }
 
-  Widget _buildWeatherTab(NdColors c) {
+  Widget _buildNetworkScreen(BuildContext context, NdColors c) {
     Color colorFor(String status) {
       switch (status) {
         case 'Reachable':
@@ -2143,10 +3045,13 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
 
     Widget serverRow(_ServerProbe p) {
       final color = colorFor(p.status);
-      final connectedHere = _protected && p.routes.any((r) => r.$2 == _egressIp);
+      final connectedHere =
+          _protected && p.routes.any((r) => r.$2 == _egressIp);
       final routeText = p.routes.isEmpty
           ? t('wxNoRoutes')
-          : p.routes.map((r) => '${r.$1} ${r.$4 != null ? '${r.$4} ms' : '✕'}').join('  ·  ');
+          : p.routes
+              .map((r) => '${r.$1} ${r.$4 != null ? '${r.$4} ms' : '✕'}')
+              .join('  ·  ');
       return Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: _Card(
@@ -2162,7 +3067,10 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                   border: Border.all(color: c.border),
                 ),
                 alignment: Alignment.center,
-                child: Text(_flagFor(p.code), style: const TextStyle(fontSize: 17)),
+                child: Text(
+                  _flagFor(p.code),
+                  style: const TextStyle(fontSize: 17),
+                ),
               ),
               const SizedBox(width: 11),
               Expanded(
@@ -2173,22 +3081,36 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                       children: [
                         Flexible(
                           child: Text(
-                            p.city.isNotEmpty && p.city != p.name ? '${p.name} · ${p.city}' : p.name,
+                            p.city.isNotEmpty && p.city != p.name
+                                ? '${p.name} · ${p.city}'
+                                : p.name,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         if (connectedHere) ...[
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
                             decoration: BoxDecoration(
                               color: c.okBg,
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: c.okBorder),
                             ),
-                            child: Text(t('wxConnectedNow'),
-                                style: TextStyle(color: c.okGreen, fontSize: 9, fontWeight: FontWeight.w700)),
+                            child: Text(
+                              t('wxConnectedNow'),
+                              style: TextStyle(
+                                color: c.okGreen,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ],
                       ],
@@ -2196,7 +3118,14 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
@@ -2221,12 +3150,20 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
         : (_internetProbe.$1! ? c.okGreen : c.danger);
     final internetText = _internetProbe.$1 == null
         ? t('wxNotTested')
-        : (_internetProbe.$1! ? '${t('wxOnline')} · ${_internetProbe.$2} ms' : t('wxOffline'));
+        : (_internetProbe.$1!
+            ? '${t('wxOnline')} · ${_internetProbe.$2} ms'
+            : t('wxOffline'));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(c: c, kicker: t('networkConditions'), title: t('weather'), sub: t('wxSub')),
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        _SectionHeader(
+          c: c,
+          kicker: t('networkConditions'),
+          title: t('weather'),
+          sub: t('wxSub'),
+        ),
         const SizedBox(height: 12),
         _WeatherMapCard(
           c: c,
@@ -2246,11 +3183,23 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
           children: [
             Text(
               t('wxServers').toUpperCase(),
-              style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4),
+              style: TextStyle(
+                color: c.textMuted,
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.4,
+              ),
             ),
             Text(
-              _weatherProbing ? 'PROBING...' : '${t('wxMeasured').toUpperCase()} · $probeTime',
-              style: TextStyle(color: c.accent, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.0),
+              _weatherProbing
+                  ? 'PROBING...'
+                  : '${t('wxMeasured').toUpperCase()} · $probeTime',
+              style: TextStyle(
+                color: c.accent,
+                fontSize: 9,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+              ),
             ),
           ],
         ),
@@ -2270,7 +3219,12 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
         const SizedBox(height: 6),
         Text(
           t('wxYourNetwork').toUpperCase(),
-          style: TextStyle(color: c.textMuted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 1.4),
+          style: TextStyle(
+            color: c.textMuted,
+            fontSize: 9.5,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.4,
+          ),
         ),
         const SizedBox(height: 8),
         _Card(
@@ -2293,10 +3247,18 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${t('wxYourInternet')} · $_networkLabel',
-                        style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600)),
+                    Text(
+                      '${t('wxYourInternet')} · $_networkLabel',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     const SizedBox(height: 2),
-                    Text(internetText, style: TextStyle(color: internetColor, fontSize: 11)),
+                    Text(
+                      internetText,
+                      style: TextStyle(color: internetColor, fontSize: 11),
+                    ),
                   ],
                 ),
               ),
@@ -2304,32 +3266,41 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(t('wxFootnote'), style: TextStyle(color: c.textMuted, fontSize: 10.5)),
+        Text(
+          t('wxFootnote'),
+          style: TextStyle(color: c.textMuted, fontSize: 10.5),
+        ),
       ],
     );
   }
 
   Widget _buildSettingsTab(BuildContext context, NdColors c) {
-    Widget iconBox(IconData icon) => Container(
-          width: 32,
-          height: 32,
+    Widget iconBox(IconData icon, {bool accent = false}) => Container(
+          width: 34,
+          height: 34,
           decoration: BoxDecoration(
-            color: c.surface2,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: c.border),
+            color: accent ? c.accent.withValues(alpha: 0.14) : c.surface2,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: accent ? c.accent.withValues(alpha: 0.35) : c.border,
+            ),
           ),
-          child: Icon(icon, size: 16, color: c.textSecondary),
+          child: Icon(
+            icon,
+            size: 17,
+            color: accent ? c.accent : c.textSecondary,
+          ),
         );
 
     Widget sectionLabel(String text) => Padding(
-          padding: const EdgeInsets.only(bottom: 8, top: 6),
+          padding: const EdgeInsets.only(bottom: 7, top: 8),
           child: Text(
             text.toUpperCase(),
             style: TextStyle(
               color: c.textMuted,
-              fontSize: 9.5,
+              fontSize: 10.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
+              letterSpacing: 1.2,
             ),
           ),
         );
@@ -2338,258 +3309,1176 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       required IconData icon,
       required String title,
       required String subtitle,
-      required Widget trailing,
       VoidCallback? onTap,
     }) {
       return InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
               iconBox(icon),
-              const SizedBox(width: 11),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                    const SizedBox(height: 1),
+                    const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: TextStyle(color: c.textSecondary, fontSize: 10.5),
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              trailing,
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, size: 18, color: c.textMuted),
             ],
           ),
         ),
       );
     }
 
-    Widget themePill() => Container(
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: c.bg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: c.border),
+    final accountSubtitle = '$_accountPlanName · $_entitlementDays days left';
+    final appVer =
+        _installedAppVersion.isNotEmpty ? _installedAppVersion : '2.0.0';
+    final appBuild = _installedAppBuild > 0 ? '$_installedAppBuild' : '39';
+    final preferencesSub = '$_language · $_themePref';
+    final connectionSub =
+        'Kill switch ${_killSwitch ? 'On' : 'Off'} · Always-on VPN ${_alwaysOnVpn ? 'On' : 'Off'}';
+    final privacySub =
+        'App PIN ${_appPinEnabled ? 'On' : 'Off'} · Disguise ${_disguise == 'Default' ? 'Off' : _disguise}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          child: Text(
+            t('settings'),
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.3,
+            ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ('Light', t('light')),
-              ('Dark', t('darkTheme')),
-              ('System', t('system')),
-            ].map((item) {
-              final active = _themePref == item.$1;
-              return GestureDetector(
-                onTap: () => setState(() => _themePref = item.$1),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: active ? c.accent.withValues(alpha: 0.22) : Colors.transparent,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    item.$2,
-                    style: TextStyle(
-                      color: active ? c.accentSoft : c.textSecondary,
-                      fontSize: 10.5,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                    ),
+        ),
+        Text(
+          'Everything that is not connecting lives here, one layer down.',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        const SizedBox(height: 14),
+        InkWell(
+          onTap: () => setState(() => _settingsPage = 'account'),
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: c.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: c.accent.withValues(alpha: 0.28)),
+            ),
+            child: Row(
+              children: [
+                iconBox(Icons.person_outline, accent: true),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Account',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        accountSubtitle,
+                        style: TextStyle(color: c.accentSoft, fontSize: 12),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            }).toList(),
+                Icon(Icons.chevron_right, size: 18, color: c.accent),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        sectionLabel('APP'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              settingRow(
+                icon: Icons.tune,
+                title: 'Preferences',
+                subtitle: preferencesSub,
+                onTap: () => setState(() => _settingsPage = 'preferences'),
+              ),
+              Divider(height: 1, color: c.border),
+              settingRow(
+                icon: Icons.shield_outlined,
+                title: 'Connection',
+                subtitle: connectionSub,
+                onTap: () => setState(() => _settingsPage = 'connection'),
+              ),
+              Divider(height: 1, color: c.border),
+              settingRow(
+                icon: Icons.lock_outline,
+                title: 'Privacy and security',
+                subtitle: privacySub,
+                onTap: () => setState(() => _settingsPage = 'privacy'),
+              ),
+              Divider(height: 1, color: c.border),
+              settingRow(
+                icon: Icons.public,
+                title: 'Network status',
+                subtitle: 'Live route checks',
+                onTap: () {
+                  setState(() => _settingsPage = 'network');
+                  if (_lastWeatherProbe == null) _runWeatherProbes();
+                },
+              ),
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    iconBox(Icons.notifications_active_outlined),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Update notifications',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _updateNotificationsEnabled
+                                ? 'Notify when a new version is ready'
+                                : 'Muted — check manually on Home',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: _updateNotificationsEnabled,
+                      activeColor: c.accent,
+                      onChanged: (v) {
+                        setState(() => _updateNotificationsEnabled = v);
+                        unawaited(
+                            _configureUpdateChecks(requestPermission: true));
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        sectionLabel('HELP'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              settingRow(
+                icon: Icons.support_agent_outlined,
+                title: 'Support',
+                subtitle: _shareDiagnostics
+                    ? 'Diagnostics enabled'
+                    : 'No diagnostics sent yet',
+                onTap: () => setState(() => _settingsPage = 'support'),
+              ),
+              Divider(height: 1, color: c.border),
+              settingRow(
+                icon: Icons.info_outline,
+                title: 'About',
+                subtitle: 'Version $appVer · Build $appBuild',
+                onTap: () => setState(() => _settingsPage = 'about'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreferencesScreen(BuildContext context, NdColors c) {
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 7, top: 12),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
           ),
         );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionHeader(c: c, kicker: t('settingsKicker'), title: t('settings'), sub: t('settingsSubtitle')),
-        const SizedBox(height: 12),
-        sectionLabel('Preferences'),
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Preferences',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Text(
+          '$_language · $_themePref',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        sectionLabel('LANGUAGE'),
         _Card(
           c: c,
-          child: Column(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              settingRow(
-                icon: Icons.language,
-                title: t('language'),
-                subtitle: 'App display language',
-                trailing: DropdownButton<String>(
-                  value: _language,
-                  isDense: true,
-                  icon: const SizedBox.shrink(),
-                  dropdownColor: c.surface2,
-                  underline: const SizedBox.shrink(),
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
-                  items: kLanguages.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _language = v);
-                  },
+              Text(
+                'App language',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.dark_mode_outlined,
-                title: t('appearance'),
-                subtitle: 'Light, dark, or follow system',
-                trailing: themePill(),
+              DropdownButton<String>(
+                value: _language,
+                isDense: true,
+                dropdownColor: c.surface2,
+                underline: const SizedBox.shrink(),
+                style: TextStyle(color: c.accent, fontSize: 13),
+                items: kLanguages
+                    .map((l) => DropdownMenuItem(value: l, child: Text(l)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _language = v);
+                },
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
-        sectionLabel('Privacy & Security'),
+        sectionLabel('APPEARANCE'),
+        _Card(
+          c: c,
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: c.bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              children: ['System', 'Light', 'Dark'].map((mode) {
+                final active = _themePref == mode;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _themePref = mode),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: active ? c.surface2 : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        mode,
+                        style: TextStyle(
+                          color: active ? c.textPrimary : c.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        sectionLabel('INTRO'),
+        _ActionRow(
+          c: c,
+          icon: Icons.replay,
+          title: t('replayOnboarding'),
+          subtitle: t('onboardingHelp'),
+          onTap: () => setState(() {
+            _onboardingStep = 0;
+            _onboardingSavedKey = false;
+            _showOnboarding = true;
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildConnectionScreen(BuildContext context, NdColors c) {
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 7, top: 12),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+        );
+
+    Widget toggleRow(
+      String title,
+      String sub,
+      bool value,
+      ValueChanged<bool> onChanged,
+    ) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      sub,
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: value,
+                activeThumbColor: c.textOnAccent,
+                activeTrackColor: c.accent,
+                inactiveThumbColor: c.textSecondary,
+                inactiveTrackColor: c.surface2,
+                trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Connection',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Text(
+          'Kill switch ${_killSwitch ? 'On' : 'Off'} · Always-on VPN ${_alwaysOnVpn ? 'On' : 'Off'}',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        sectionLabel('PROTECTION'),
         _Card(
           c: c,
           child: Column(
             children: [
-              settingRow(
-                icon: Icons.power_settings_new,
-                title: t('killSwitch'),
-                subtitle: t('alwaysOnNote'),
-                trailing: Switch(
-                  value: _killSwitch,
-                  activeThumbColor: c.bg,
-                  activeTrackColor: c.accent,
-                  inactiveThumbColor: c.textSecondary,
-                  inactiveTrackColor: c.surface2,
-                  trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-                  onChanged: (v) => setState(() => _killSwitch = v),
-                ),
+              toggleRow(
+                t('killSwitch'),
+                'Block unencrypted traffic if the tunnel drops',
+                _killSwitch,
+                (v) => setState(() => _killSwitch = v),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.battery_saver,
-                title: 'Outdoor survival mode',
-                subtitle: 'Low-signal & battery policy',
-                trailing: DropdownButton<String>(
-                  value: _survivalMode,
-                  isDense: true,
-                  icon: const SizedBox.shrink(),
-                  dropdownColor: c.surface2,
-                  underline: const SizedBox.shrink(),
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
-                  items: const [
-                    DropdownMenuItem(value: 'balanced', child: Text('Balanced')),
-                    DropdownMenuItem(value: 'reliability', child: Text('Reliability')),
-                    DropdownMenuItem(value: 'battery', child: Text('Battery')),
+              Divider(height: 1, color: c.border),
+              toggleRow(
+                'Always-on VPN',
+                'Keep the tunnel active across reboots and app restarts',
+                _alwaysOnVpn,
+                (v) {
+                  setState(() => _alwaysOnVpn = v);
+                  if (v) AndroidVpnBridge.openAlwaysOnSettings();
+                },
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('NETWORK RESILIENCE'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              toggleRow(
+                'Auto-reconnect',
+                'Automatically recover if the route drops',
+                _autoRecovery,
+                (v) => setState(() => _autoRecovery = v),
+              ),
+              Divider(height: 1, color: c.border),
+              toggleRow(
+                'Switch network smoothly',
+                'Handoff between Wi-Fi and mobile data without dropping',
+                _smoothNetworkSwitch,
+                (v) => setState(() => _smoothNetworkSwitch = v),
+              ),
+              Divider(height: 1, color: c.border),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Obfuscation',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    DropdownButton<String>(
+                      value: _obfuscationMode,
+                      isDense: true,
+                      dropdownColor: c.surface2,
+                      underline: const SizedBox.shrink(),
+                      style: TextStyle(color: c.accent, fontSize: 13),
+                      items: const ['Auto', 'Maximum', 'Off']
+                          .map(
+                              (m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _obfuscationMode = v);
+                      },
+                    ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _survivalMode = v);
-                  },
                 ),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.visibility_off_outlined,
-                title: t('disguise'),
-                subtitle: 'App icon & label preset',
-                trailing: DropdownButton<String>(
-                  value: _disguise,
-                  isDense: true,
-                  icon: const SizedBox.shrink(),
-                  dropdownColor: c.surface2,
-                  underline: const SizedBox.shrink(),
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
-                  items: ['Default', 'Calculator', 'Notes', 'Weather']
-                      .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _disguise = v);
-                  },
+            ],
+          ),
+        ),
+        sectionLabel('SURVIVAL MODE'),
+        _Card(
+          c: c,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: c.bg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.border),
+                ),
+                child: Row(
+                  children: [
+                    ('balanced', 'Balanced'),
+                    ('reliability', 'Reliability'),
+                    ('battery', 'Battery'),
+                  ].map((mode) {
+                    final active = _survivalMode == mode.$1;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _survivalMode = mode.$1),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: active ? c.surface2 : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            mode.$2,
+                            style: TextStyle(
+                              color: active ? c.textPrimary : c.textSecondary,
+                              fontSize: 12.5,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.lock_outline,
-                title: t('appPin'),
-                subtitle: t('pinHelp'),
-                trailing: Icon(Icons.chevron_right, size: 18, color: c.textMuted),
-                onTap: () => _openPinSheet(context, c),
+              const SizedBox(height: 8),
+              Text(
+                _survivalMode == 'reliability'
+                    ? 'Reliability fights harder to stay connected.'
+                    : (_survivalMode == 'battery'
+                        ? 'Battery checks the network less often.'
+                        : 'Balanced — the default. Sent to the tunnel on connect.'),
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.public_off_outlined,
-                title: t('unreachableRule'),
-                subtitle: 'Country fallback preference',
-                trailing: DropdownButton<String>(
-                  value: _unreachableRule,
-                  isDense: true,
-                  icon: const SizedBox.shrink(),
-                  dropdownColor: c.surface2,
-                  underline: const SizedBox.shrink(),
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
-                  items: [
-                    DropdownMenuItem(value: 'Ask', child: Text(t('ask'))),
-                    DropdownMenuItem(value: 'Auto', child: Text(t('switchAuto'))),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _unreachableRule = v);
-                  },
-                ),
+            ],
+          ),
+        ),
+        sectionLabel('DATA AND BATTERY'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              toggleRow(
+                'Metered network',
+                _meteredNetwork ? 'On · prefer cellular data' : 'Off',
+                _meteredNetwork,
+                (v) => setState(() => _meteredNetwork = v),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.vpn_lock_outlined,
-                title: 'Always-on VPN',
-                subtitle: 'Require VPN in Android system settings',
-                trailing: Icon(Icons.chevron_right, size: 18, color: c.textMuted),
-                onTap: () => AndroidVpnBridge.openAlwaysOnSettings(),
-              ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.battery_charging_full_outlined,
-                title: 'Battery optimization',
-                subtitle: 'Keep tunnel alive in background',
-                trailing: Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+              Divider(height: 1, color: c.border),
+              InkWell(
                 onTap: () => AndroidVpnBridge.openBatterySettings(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Battery optimization',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Keep tunnel alive in background',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('LIVE STATUS'),
+        _Card(
+          c: c,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'NETWORK RESILIENCE',
+                    style: TextStyle(
+                      color: c.textMuted,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  Text(
+                    _protected ? 'LIVE NATIVE' : 'READY',
+                    style: TextStyle(
+                      color: _protected ? c.okGreen : c.accent,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Network',
+                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+                  ),
+                  Text(
+                    _networkLabel,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Protection state',
+                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+                  ),
+                  Text(
+                    _protected ? 'Protected · $_networkLabel' : 'Not protected',
+                    style: TextStyle(
+                      color: _protected ? c.okGreen : c.textPrimary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Last transition',
+                    style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+                  ),
+                  Flexible(
+                    child: Text(
+                      _nativeLogs.isNotEmpty ? _nativeLogs.last : '—',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: c.textMuted, fontSize: 12),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 10),
-        sectionLabel('Support'),
+        InkWell(
+          onTap: () => AndroidVpnBridge.openAlwaysOnSettings(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              'Always-on VPN is also managed in Android system settings.',
+              style: TextStyle(color: c.accentSoft, fontSize: 12),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPrivacyScreen(BuildContext context, NdColors c) {
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 7, top: 12),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+        );
+
+    Widget toggleRow(
+      String title,
+      String sub,
+      bool value,
+      ValueChanged<bool> onChanged,
+    ) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      sub,
+                      style: TextStyle(color: c.textSecondary, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(
+                value: value,
+                activeThumbColor: c.textOnAccent,
+                activeTrackColor: c.accent,
+                inactiveThumbColor: c.textSecondary,
+                inactiveTrackColor: c.surface2,
+                trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Privacy and security',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Text(
+          'App PIN ${_appPinEnabled ? 'On' : 'Off'} · Disguise ${_disguise == 'Default' ? 'Off' : _disguise}',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        sectionLabel('LOCK'),
         _Card(
           c: c,
           child: Column(
             children: [
-              settingRow(
-                icon: Icons.analytics_outlined,
-                title: 'Share diagnostics',
-                subtitle: 'Include redacted tunnel telemetry',
-                trailing: Switch(
-                  value: _shareDiagnostics,
-                  activeThumbColor: c.bg,
-                  activeTrackColor: c.accent,
-                  inactiveThumbColor: c.textSecondary,
-                  inactiveTrackColor: c.surface2,
-                  trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
-                  onChanged: (v) => setState(() => _shareDiagnostics = v),
+              InkWell(
+                onTap: () => _openPinSheet(context, c),
+                child: toggleRow(
+                  t('appPin'),
+                  'Require 6-digit PIN when opening NEVERDARK',
+                  _appPinEnabled,
+                  (v) {
+                    setState(() => _appPinEnabled = v);
+                    if (v) _openPinSheet(context, c);
+                  },
                 ),
               ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.bug_report_outlined,
-                title: t('exportDiagnostics'),
-                subtitle: t('diagnosticsHelp'),
-                trailing: Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+              Divider(height: 1, color: c.border),
+              toggleRow(
+                'Duress wipe',
+                'Entering duress PIN erases local keys and resets app',
+                _duressWipe,
+                (v) {
+                  setState(() => _duressWipe = v);
+                  if (v) _openPinSheet(context, c, initialSegment: 1);
+                },
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('HIDE'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          t('disguise'),
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _disguise == 'Default'
+                              ? 'Off · standard icon'
+                              : 'Disguised as $_disguise',
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                    DropdownButton<String>(
+                      value: _disguise,
+                      isDense: true,
+                      dropdownColor: c.surface2,
+                      underline: const SizedBox.shrink(),
+                      style: TextStyle(color: c.accent, fontSize: 13),
+                      items: const ['Default', 'Calculator', 'Notes', 'Weather']
+                          .map(
+                              (d) => DropdownMenuItem(value: d, child: Text(d)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _disguise = v);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              toggleRow(
+                'Block screenshots',
+                'Hide app contents in task switcher and screenshots',
+                _blockScreenshots,
+                (v) => setState(() => _blockScreenshots = v),
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('WHEN A SERVER DOES NOT ANSWER'),
+        _Card(
+          c: c,
+          child: Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: c.bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              children: [
+                ('Ask', 'Ask me'),
+                ('Auto', 'Auto-switch'),
+              ].map((item) {
+                final active = _unreachableRule == item.$1;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _unreachableRule = item.$1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: active ? c.surface2 : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        item.$2,
+                        style: TextStyle(
+                          color: active ? c.textPrimary : c.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight:
+                              active ? FontWeight.w600 : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSupportScreen(BuildContext context, NdColors c) {
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 7, top: 12),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+        );
+
+    final installedVersion = _installedAppVersion.isNotEmpty
+        ? 'v$_installedAppVersion+$_installedAppBuild'
+        : 'v2.0.0';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Text(
+            'Support',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Text(
+          _shareDiagnostics ? 'Diagnostics enabled' : 'No diagnostics sent yet',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        const SizedBox(height: 12),
+        _Card(
+          c: c,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Diagnostics',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Redacted tunnel state and connection logs. No browsing history or keys.',
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.accent,
+                  foregroundColor: c.textOnAccent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                onPressed: () {
+                  final logLines = _nativeLogs.isEmpty
+                      ? '  (no native tunnel events yet)'
+                      : _nativeLogs.map((l) => '  $l').join('\n');
+                  final report = '{\n'
+                      '  "appVersion": "$installedVersion",\n'
+                      '  "policyVersion": "$_signedPolicyVersion",\n'
+                      '  "tunnelState": "$_nativeState",\n'
+                      '  "protected": $_protected,\n'
+                      '  "internetState": "$_internetState",\n'
+                      '  "network": "$_networkLabel",\n'
+                      '  "rxBytes": $_rxBytes,\n'
+                      '  "txBytes": $_txBytes,\n'
+                      '  "survivalMode": "$_survivalMode",\n'
+                      '  "events": [\n$logLines\n  ]\n'
+                      '}';
+                  _showInfoSheet(
+                    context,
+                    c,
+                    t('diagnosticsTitle'),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          report,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accent,
+                            foregroundColor: c.textOnAccent,
+                          ),
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: report));
+                            Navigator.pop(context);
+                          },
+                          child: Text(t('copy')),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                child: const Text(
+                  'Send diagnostics',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('CONTACT'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              InkWell(
+                onTap: () =>
+                    AndroidVpnBridge.openUrl('https://t.me/neverdark_support'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Telegram support',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.open_in_new, size: 16, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              InkWell(
+                onTap: () {
+                  Clipboard.setData(
+                    const ClipboardData(text: 'support@neverdark.app'),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Copied support@neverdark.app')),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'support@neverdark.app',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.copy, size: 16, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('HELP'),
+        _ActionRow(
+          c: c,
+          icon: Icons.help_outline,
+          title: 'How NEVERDARK works',
+          subtitle: 'Route hunting, Ghost Split, and account keys',
+          onTap: () => _showInfoSheet(
+            context,
+            c,
+            'How NEVERDARK works',
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'NEVERDARK automatically hunts for the fastest working bridge route and keeps your account key private without email or password.',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.accent,
+                    foregroundColor: c.textOnAccent,
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Got it'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        sectionLabel('DIAGNOSTICS ON THIS PHONE'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Share diagnostics',
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _shareDiagnostics
+                                ? 'On · include redacted tunnel telemetry'
+                                : 'Off · turn on to include redacted tunnel telemetry',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: _shareDiagnostics,
+                      activeThumbColor: c.textOnAccent,
+                      activeTrackColor: c.accent,
+                      inactiveThumbColor: c.textSecondary,
+                      inactiveTrackColor: c.surface2,
+                      trackOutlineColor:
+                          WidgetStateProperty.all(Colors.transparent),
+                      onChanged: (v) => setState(() => _shareDiagnostics = v),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              InkWell(
                 onTap: () {
                   final logLines = _nativeLogs.isEmpty
                       ? '  (no native tunnel events yet)'
                       : _nativeLogs.map((l) => '  $l').join('\n');
                   final report = '{\n'
-                      '  "appVersion": "2.0.0+29",\n'
+                      '  "appVersion": "$installedVersion",\n'
                       '  "policyVersion": "$_signedPolicyVersion",\n'
                       '  "tunnelState": "$_nativeState",\n'
                       '  "protected": $_protected,\n'
@@ -2611,10 +4500,18 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                       children: [
                         Text(
                           report,
-                          style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 11),
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.accent,
+                            foregroundColor: c.textOnAccent,
+                          ),
                           onPressed: () {
                             Clipboard.setData(ClipboardData(text: report));
                             Navigator.pop(context);
@@ -2625,44 +4522,321 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                     ),
                   );
                 },
-              ),
-              const Divider(height: 1),
-              settingRow(
-                icon: Icons.replay,
-                title: t('replayOnboarding'),
-                subtitle: t('onboardingHelp'),
-                trailing: Icon(Icons.chevron_right, size: 18, color: c.textMuted),
-                onTap: () => setState(() {
-                  _onboardingStep = 0;
-                  _onboardingSavedKey = false;
-                  _showOnboarding = true;
-                }),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t('exportDiagnostics'),
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Shows the report on screen so you can copy it',
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Text(
-          'NEVERDARK VPN\n${t('otsi')}',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: c.textMuted, fontSize: 11),
+      ],
+    );
+  }
+
+  Widget _buildAboutScreen(BuildContext context, NdColors c) {
+    final update = _latestAppUpdate;
+    final appVer =
+        _installedAppVersion.isNotEmpty ? _installedAppVersion : '2.0.0';
+    final appBuild = _installedAppBuild > 0 ? '$_installedAppBuild' : '39';
+
+    Widget sectionLabel(String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 7, top: 14),
+          child: Text(
+            text.toUpperCase(),
+            style: TextStyle(
+              color: c.textMuted,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+            ),
+          ),
+        );
+
+    Widget techRow(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: TextStyle(color: c.textSecondary, fontSize: 13),
+              ),
+              Text(
+                value,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _backRow(c, 'Settings', () => setState(() => _settingsPage = 'root')),
+        const SizedBox(height: 12),
+        Center(
+          child: Container(
+            width: 86,
+            height: 86,
+            decoration: BoxDecoration(
+              color: NdColors.splashBg,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: NdColors.iconBorder, width: 1.5),
+            ),
+            alignment: Alignment.center,
+            child: SvgPicture.asset(
+              'assets/images/neverdark_mark.svg',
+              width: 52,
+              height: 52,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Text(
+            'NEVERDARK',
+            style: TextStyle(
+              color: c.textPrimary,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 2.2,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Center(
+          child: Text(
+            'Version $appVer · Build $appBuild',
+            style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+          ),
+        ),
+        sectionLabel('TECHNICAL'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              techRow('Version', appVer),
+              Divider(height: 1, color: c.border),
+              techRow('Build', appBuild),
+              Divider(height: 1, color: c.border),
+              techRow('Engine', 'Flutter · AOT, arm64-v8a'),
+            ],
+          ),
+        ),
+        sectionLabel('UPDATES'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              techRow('Installed version', 'v$appVer+$appBuild'),
+              Divider(height: 1, color: c.border),
+              techRow(
+                'Latest version',
+                update != null && update.isUsable
+                    ? 'v${update.latestVersion} (build ${update.latestBuild})'
+                    : 'Not checked yet',
+              ),
+              if (_hasAvailableUpdate) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.accent,
+                      foregroundColor: c.textOnAccent,
+                    ),
+                    onPressed: () => _showUpdatePromptSheet(update!),
+                    child: const Text('Update'),
+                  ),
+                ),
+              ],
+              if (update != null &&
+                  update.isUsable &&
+                  update.releaseNotes.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => _showWhatsNewSheet(
+                      update.releaseNotes,
+                      update.latestVersion,
+                    ),
+                    child: const Text("What's new"),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        sectionLabel('TUNNEL'),
+        _Card(
+          c: c,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Traffic routed through encrypted Xray TUN',
+                style: TextStyle(color: c.textPrimary, fontSize: 13),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Android VpnService + Xray-core + Route Hunter',
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        sectionLabel('LEGAL'),
+        _Card(
+          c: c,
+          child: Column(
+            children: [
+              InkWell(
+                onTap: () => _showInfoSheet(
+                  context,
+                  c,
+                  'Terms of service',
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'NEVERDARK provides private encrypted routing for lawful personal use. Access is bound to your account key.',
+                        style: TextStyle(color: c.textSecondary, fontSize: 13),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.accent,
+                          foregroundColor: c.textOnAccent,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Got it'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Terms of service',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+              Divider(height: 1, color: c.border),
+              InkWell(
+                onTap: () => _showInfoSheet(
+                  context,
+                  c,
+                  'Privacy policy',
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'No email, no browsing logs, and no DNS query history. Diagnostics are sent only when you tap Send diagnostics.',
+                        style: TextStyle(color: c.textSecondary, fontSize: 13),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.accent,
+                          foregroundColor: c.textOnAccent,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Got it'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Privacy policy',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 18, color: c.textMuted),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
   Widget _buildBottomNav(NdColors c) {
+    final isDark = c.bg.computeLuminance() < 0.2;
     final items = [
-      (Icons.power_settings_new, t('connect')),
-      (Icons.shield_outlined, t('account')),
-      (Icons.credit_card, t('plan')),
-      (Icons.public, t('weather')),
-      (Icons.tune, t('settings')),
+      (Icons.home_outlined, Icons.home, 'Home', const Key('navHome')),
+      (
+        Icons.shield_outlined,
+        Icons.shield,
+        'Ghost Split',
+        const Key('navGhostSplit'),
+      ),
+      (
+        Icons.settings_outlined,
+        Icons.settings,
+        'Settings',
+        const Key('navSettings'),
+      ),
     ];
     return Container(
-      height: 62,
+      height: 60,
       decoration: BoxDecoration(
-        color: c.surface,
+        color: isDark ? const Color(0xFF0A0F11) : c.surface,
         border: Border(top: BorderSide(color: c.border)),
       ),
       child: Row(
@@ -2671,32 +4845,30 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
           final active = _tabIndex == i;
           return Expanded(
             child: InkWell(
+              key: entry.value.$4,
               onTap: () {
-                setState(() => _tabIndex = i);
-                if (i == 3 && _lastWeatherProbe == null) {
-                  _runWeatherProbes();
-                }
+                setState(() {
+                  _tabIndex = i;
+                  if (i == 2) _settingsPage = 'root';
+                });
               },
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: active ? c.accent.withValues(alpha: 0.14) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(entry.value.$1, size: 19, color: active ? c.accent : c.textMuted),
+                  Icon(
+                    active ? entry.value.$2 : entry.value.$1,
+                    size: 21,
+                    color: active ? c.accent : c.textMuted,
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
-                    entry.value.$2,
+                    entry.value.$3,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: active ? c.accent : c.textMuted,
                       fontSize: 10,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -2708,87 +4880,476 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     );
   }
 
-  void _openCountryPicker(BuildContext context, NdColors c) {
+  /// Measured ping for a country in milliseconds, from the live server
+  /// probes when available, else the listed ping, else null.
+  int? _pingMsFor(CountryItem item) {
+    for (final p in _serverProbes) {
+      if (p.code.toUpperCase() == item.code.toUpperCase() && p.bestMs != null) {
+        return p.bestMs;
+      }
+    }
+    final m = RegExp(r'(\d+)').firstMatch(item.ping);
+    return m == null ? null : int.tryParse(m.group(1)!);
+  }
+
+  void _openLocationsSheet(BuildContext context, NdColors c) {
     String query = '';
+    int segment = 0; // 0 = All, 1 = Saved
+    if (_serverProbes.isEmpty) {
+      // Measure real pings so the Fastest section has numbers to sort by.
+      unawaited(_runWeatherProbes());
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: c.surface,
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final filtered = kCountryList
-              .where((item) => item.name.toLowerCase().contains(query.toLowerCase()))
+          final q = query.toLowerCase();
+          bool matches(CountryItem item) =>
+              q.isEmpty ||
+              item.name.toLowerCase().contains(q) ||
+              item.city.toLowerCase().contains(q);
+
+          // Fastest first: live nodes with a measured ping, fastest first.
+          final fastest = kCountryList
+              .where(
+                (item) =>
+                    _hasLiveNode(item.code) &&
+                    _pingMsFor(item) != null &&
+                    matches(item),
+              )
+              .toList()
+            ..sort((a, b) => _pingMsFor(a)!.compareTo(_pingMsFor(b)!));
+
+          // All locations alphabetical.
+          final all = kCountryList.where(matches).toList()
+            ..sort((a, b) => a.name.compareTo(b.name));
+
+          CountryItem? savedItem(String name) {
+            for (final item in kCountryList) {
+              if (item.name == name) return item;
+            }
+            return null;
+          }
+
+          final saved = _favorites
+              .map(savedItem)
+              .whereType<CountryItem>()
+              .where(matches)
               .toList();
+
+          Widget sectionLabel(String text) => Padding(
+                padding: const EdgeInsets.only(top: 14, bottom: 4),
+                child: Text(
+                  text.toUpperCase(),
+                  style: TextStyle(
+                    color: c.textMuted,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+              );
+
+          Widget statusChip(String label, Color color, Color bg) => Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              );
+
+          Widget locationRow(CountryItem item, {required bool inSavedTab}) {
+            final live = _hasLiveNode(item.code);
+            final ping = _pingMsFor(item);
+            final badgeCode = item.code;
+            final status =
+                live ? '${item.city} · Live' : '${item.city} · Coming soon';
+            final tile = ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: c.surface2,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: c.border),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  item.flag.isNotEmpty ? item.flag : badgeCode,
+                  style: TextStyle(
+                    color: live ? c.textPrimary : c.textMuted,
+                    fontSize: item.flag.isNotEmpty ? 16 : 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              title: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      item.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: live ? c.textPrimary : c.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (live)
+                    statusChip('Live', c.textOnAccent, c.accent)
+                  else
+                    statusChip('Coming soon', c.textMuted, c.surface2),
+                ],
+              ),
+              subtitle: Text(
+                status,
+                style: TextStyle(
+                  color: live ? c.okGreen : c.textSecondary,
+                  fontSize: 11,
+                ),
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    ping != null ? '$ping ms' : '—',
+                    style: TextStyle(
+                      color: c.textSecondary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    icon: Icon(
+                      _favorites.contains(item.name)
+                          ? Icons.star
+                          : Icons.star_border,
+                      size: 18,
+                      color: _favorites.contains(item.name)
+                          ? c.accent
+                          : c.textMuted,
+                    ),
+                    onPressed: () {
+                      final wasSaved = _favorites.contains(item.name);
+                      setState(() {
+                        if (wasSaved) {
+                          _favorites.remove(item.name);
+                        } else {
+                          _favorites.add(item.name);
+                        }
+                      });
+                      setModalState(() {});
+                    },
+                  ),
+                ],
+              ),
+              onTap: () {
+                Navigator.pop(ctx);
+                unawaited(_onCountryChanged(item));
+              },
+            );
+            return Dismissible(
+              key: ValueKey('loc_${item.code}_${inSavedTab ? 'saved' : 'all'}'),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                alignment: Alignment.centerRight,
+                padding: const EdgeInsets.only(right: 16),
+                color: inSavedTab
+                    ? c.danger.withValues(alpha: 0.2)
+                    : c.accent.withValues(alpha: 0.16),
+                child: Icon(
+                  inSavedTab ? Icons.delete_outline : Icons.star,
+                  color: inSavedTab ? c.danger : c.accent,
+                ),
+              ),
+              confirmDismiss: (_) async {
+                setState(() {
+                  if (inSavedTab) {
+                    _favorites.remove(item.name);
+                  } else if (!_favorites.contains(item.name)) {
+                    _favorites.add(item.name);
+                  }
+                });
+                setModalState(() {});
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        inSavedTab
+                            ? 'Removed ${item.name} from Saved'
+                            : 'Saved ${item.name}',
+                      ),
+                      duration: const Duration(seconds: 1),
+                    ),
+                  );
+                }
+                return false;
+              },
+              child: tile,
+            );
+          }
+
           return DraggableScrollableSheet(
             expand: false,
             initialChildSize: 0.8,
-            builder: (ctx, scrollCtrl) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(t('chooseCountry'), style: TextStyle(color: c.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 10),
-                  TextField(
-                    decoration: InputDecoration(
-                      hintText: t('searchCountries'),
-                      prefixIcon: const Icon(Icons.search),
-                      border: const OutlineInputBorder(),
+            builder: (ctx, scrollCtrl) => SafeArea(
+              top: true,
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: c.border,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                     ),
-                    onChanged: (v) => setModalState(() => query = v),
-                  ),
-                  const SizedBox(height: 10),
-                  ListTile(
-                    leading: const Text('✳', style: TextStyle(fontSize: 18)),
-                    title: Text(t('automatic'), style: TextStyle(color: c.textPrimary)),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      unawaited(_onCountryChanged(const CountryItem(name: 'Automatic', flag: '✳', speed: 'Smart', city: 'Best available', ping: '—', code: 'AUTO')));
-                    },
-                  ),
-                  Expanded(
-                    child: ListView.builder(
-                      controller: scrollCtrl,
-                      itemCount: filtered.length,
-                      itemBuilder: (ctx, idx) {
-                        final item = filtered[idx];
-                        final hasLive = _hasLiveNode(item.code);
-                        final statusLabel = hasLive ? 'Live' : (item.badge ?? 'No Server');
-                        return ListTile(
-                          leading: Text(item.flag, style: const TextStyle(fontSize: 20)),
-                          title: Text(item.name, style: TextStyle(color: hasLive ? c.textPrimary : c.textMuted)),
-                          subtitle: Text('${item.city} · $statusLabel', style: TextStyle(color: hasLive ? c.okGreen : c.textSecondary, fontSize: 11)),
-                          trailing: IconButton(
-                            icon: Icon(_favorites.contains(item.name) ? Icons.star : Icons.star_border, color: c.accent),
-                            onPressed: () {
-                              setState(() {
-                                if (_favorites.contains(item.name)) {
-                                  _favorites.remove(item.name);
-                                } else {
-                                  _favorites.add(item.name);
-                                }
-                              });
-                              setModalState(() {});
-                            },
-                          ),
-                          onTap: () {
-                            if (item.badge == 'Unstable' || item.badge == 'Busy') {
-                              Navigator.pop(ctx);
-                              _showUnreachableDialog(context, c, item);
-                              return;
-                            }
-                            Navigator.pop(ctx);
-                            unawaited(_onCountryChanged(item));
-                          },
-                        );
-                      },
+                    Text(
+                      'Locations',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      decoration: InputDecoration(
+                        hintText: t('searchCountries'),
+                        prefixIcon: const Icon(Icons.search),
+                        border: const OutlineInputBorder(),
+                      ),
+                      onChanged: (v) => setModalState(() => query = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: c.surface2,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final entry in [(0, 'All'), (1, 'Saved')])
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () =>
+                                    setModalState(() => segment = entry.$1),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: segment == entry.$1
+                                        ? c.accent.withValues(alpha: 0.2)
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(7),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    entry.$2,
+                                    style: TextStyle(
+                                      color: segment == entry.$1
+                                          ? c.accentSoft
+                                          : c.textSecondary,
+                                      fontSize: 11.5,
+                                      fontWeight: segment == entry.$1
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Expanded(
+                      child: ListView(
+                        controller: scrollCtrl,
+                        children: [
+                          if (segment == 0) ...[
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Text(
+                                '✳',
+                                style: TextStyle(fontSize: 18),
+                              ),
+                              title: Text(
+                                t('automatic'),
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                'Best available',
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              trailing: Text(
+                                '—',
+                                style: TextStyle(
+                                  color: c.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              onTap: () {
+                                Navigator.pop(ctx);
+                                unawaited(
+                                  _onCountryChanged(
+                                    _automaticCountry,
+                                  ),
+                                );
+                              },
+                            ),
+                            if (fastest.isNotEmpty) ...[
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  sectionLabel('Fastest'),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.refresh,
+                                      size: 16,
+                                      color: c.accent,
+                                    ),
+                                    onPressed: () {
+                                      unawaited(_runWeatherProbes());
+                                      setModalState(() {});
+                                    },
+                                  ),
+                                ],
+                              ),
+                              for (final item in fastest)
+                                locationRow(item, inSavedTab: false),
+                            ],
+                            sectionLabel('All locations'),
+                            for (final item in all)
+                              locationRow(item, inSavedTab: false),
+                          ] else ...[
+                            if (saved.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 18),
+                                child: Text(
+                                  'Nothing saved yet. Tap ★ or swipe left in All to save a location here.',
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            for (final item in saved)
+                              locationRow(item, inSavedTab: true),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  void _showUnreachableDialog(BuildContext context, NdColors c) {
+    final navCtx = _navKey.currentContext ?? context;
+    showDialog<void>(
+      context: navCtx,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: c.border),
+        ),
+        title: Text(
+          "Can't reach the server",
+          style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Could not load an active route from api.otsi.cc. Check your internet connection or try another location.',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              _openLocationsSheet(context, c);
+            },
+            child: const Text('Locations'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: c.accent,
+              foregroundColor: c.textOnAccent,
+            ),
+            onPressed: () {
+              Navigator.pop(ctx);
+              unawaited(_toggleConnect());
+            },
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showLabDialog(BuildContext context, NdColors c) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        title: Text(
+          '🇬🇧 London — Coming soon',
+          style: TextStyle(color: c.textPrimary),
+        ),
+        content: Text(
+          'London is preparing for production rollout and cannot be selected yet.',
+          style: TextStyle(color: c.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
+          ),
+        ],
       ),
     );
   }
@@ -2799,89 +5360,22 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
       context: navCtx,
       builder: (ctx) => AlertDialog(
         backgroundColor: c.surface,
-        title: Text('${item.flag} ${item.name} — No Server Online', style: TextStyle(color: c.textPrimary)),
+        title: Text(
+          '${item.flag} ${item.name} — No Server Online',
+          style: TextStyle(color: c.textPrimary),
+        ),
         content: Text(
           'There is currently no exit server deployed in ${item.name} on api.otsi.cc (${_backendNodes.length} live nodes).\n\nSwitching to ${item.name} without a server in ${item.name} would NOT change your IP address. Deploy a VPS exit node in ${item.name} and add it in Admin → Servers & Nodes.',
           style: TextStyle(color: c.textSecondary, fontSize: 13),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-        ],
-      ),
-    );
-  }
-
-  void _showUnreachableDialog(BuildContext context, NdColors c, CountryItem item) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: c.surface,
-        title: Text(t('countryUnreachable'), style: TextStyle(color: c.textPrimary)),
-        content: Text('${item.name} (${item.badge}). ${t('reachabilityNote')}', style: TextStyle(color: c.textSecondary)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(t('keepCurrent'))),
-          FilledButton(
-            onPressed: () {
-              setState(() => _country = kCountryList[5]); // Germany
-              Navigator.pop(ctx);
-            },
-            child: Text(t('switchNearest')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('OK'),
           ),
         ],
       ),
     );
-  }
-
-  void _openCheckoutSheet(BuildContext context, NdColors c, String price, int days) {
-    _openPayFlow(context, c, startOnOrder: false);
-  }
-
-  Future<void> _openPayFlow(
-    BuildContext context,
-    NdColors c, {
-    required bool startOnOrder,
-  }) async {
-    if (_controlPlaneUrl.isEmpty) {
-      if (ControlPlaneClient.isDev) {
-        _openControlPlaneSheet(context, c);
-      } else if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Control plane unavailable')),
-        );
-      }
-      return;
-    }
-    if (_accountKey.isEmpty) {
-      final reg = await ControlPlaneClient.registerAccount(_controlPlaneUrl, _deviceId);
-      if (reg['_ok'] == true && reg['key'] is String) {
-        _accountKey = reg['key'] as String;
-        await ControlPlaneClient.saveAccountKey(_accountKey);
-      }
-    }
-    _payCtrl.configure(baseUrl: _controlPlaneUrl, accountKey: _accountKey);
-    if (!context.mounted) return;
-    final v2Plan = _selectedPlan == 'M1' ? '1m' : (_selectedPlan == 'M3' ? '3m' : '12m');
-    final defaultWay = _currency == 'NGN' ? 'ngn' : (_currency == 'RUB' ? 'sbp' : 'usdt');
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: c.surface,
-      builder: (_) => PayFlowSheet(
-        colors: c,
-        controller: _payCtrl,
-        initialPlan: v2Plan,
-        defaultWay: defaultWay,
-        langCode: _language == 'Русский' ? 'ru' : (_language == 'فارسی' ? 'fa' : (_language == 'العربية' ? 'ar' : 'en')),
-        startOnOrder: startOnOrder,
-        onPlanActivated: () {
-          unawaited(_syncAccountFromBackend());
-        },
-        onTapPowerOn: () {
-          setState(() => _tabIndex = 0);
-        },
-      ),
-    );
-    if (mounted) setState(() {});
   }
 
   void _openRestoreKeySheet(BuildContext context, NdColors c) {
@@ -2891,22 +5385,95 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: c.surface,
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Enter / Restore Account Key', style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                'Restore key',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 6),
-              Text('Paste your ND-XXXX-XXXX-XXXX-XXXX key to restore your plan and devices.', style: TextStyle(color: c.textSecondary, fontSize: 12)),
-              const SizedBox(height: 10),
+              Text(
+                'Enter your ND-XXXX-XXXX-XXXX-XXXX key to restore your plan and devices.',
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: ctrl,
-                style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 13),
-                decoration: const InputDecoration(hintText: 'ND-XXXX-XXXX-XXXX-XXXX', border: OutlineInputBorder()),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                ),
+                decoration: const InputDecoration(
+                  hintText: 'ND-XXXX-XXXX-XXXX-XXXX',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: Icon(Icons.paste, size: 15, color: c.textSecondary),
+                      label: Text(
+                        'Paste',
+                        style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+                      ),
+                      onPressed: () async {
+                        final data = await Clipboard.getData('text/plain');
+                        if (data?.text != null) {
+                          ctrl.text = data!.text!.trim();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: Icon(
+                        Icons.qr_code_scanner,
+                        size: 15,
+                        color: c.textSecondary,
+                      ),
+                      label: Text(
+                        'Scan QR',
+                        style: TextStyle(color: c.textPrimary, fontSize: 12.5),
+                      ),
+                      onPressed: () => setModalState(
+                        () => msg = 'Paste your key above or scan from camera',
+                      ),
+                    ),
+                  ),
+                ],
               ),
               if (msg.isNotEmpty) ...[
                 const SizedBox(height: 8),
@@ -2914,29 +5481,59 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
               ],
               const SizedBox(height: 12),
               FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.accent,
+                  foregroundColor: c.textOnAccent,
+                ),
                 onPressed: busy
                     ? null
                     : () async {
                         final key = ctrl.text.trim().toUpperCase();
-                        if (!RegExp(r'^ND-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$').hasMatch(key)) {
-                          setModalState(() => msg = 'Enter a valid ND-XXXX-XXXX-XXXX-XXXX key');
+                        if (!RegExp(
+                          r'^ND-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$',
+                        ).hasMatch(key)) {
+                          setModalState(
+                            () => msg =
+                                'Enter a valid ND-XXXX-XXXX-XXXX-XXXX key',
+                          );
                           return;
                         }
                         setModalState(() => busy = true);
-                        final res = await ControlPlaneClient.fetchAccount(_controlPlaneUrl, key, _deviceId);
+                        final res = await ControlPlaneClient.fetchAccount(
+                          _controlPlaneUrl,
+                          key,
+                          _deviceId,
+                        );
                         if (res['_ok'] == true) {
-                          await ControlPlaneClient.saveAccountKey(key);
-                          setState(() => _accountKey = key);
+                          try {
+                            await ControlPlaneClient.saveAccountKey(key);
+                          } catch (_) {
+                            if (ctx.mounted) {
+                              setModalState(() {
+                                busy = false;
+                                msg =
+                                    'Could not save your account. Please retry.';
+                              });
+                            }
+                            return;
+                          }
+                          if (!mounted) return;
+                          setState(() {
+                            _accountKey = key;
+                            _verifiedEntitlementKey = null;
+                          });
+                          if (!_onboardingCompleted) await _finishOnboarding();
                           await _syncAccountFromBackend();
                           if (ctx.mounted) Navigator.pop(ctx);
                         } else {
                           setModalState(() {
                             busy = false;
-                            msg = (res['error'] as String?) ?? 'Account key not found';
+                            msg = (res['error'] as String?) ??
+                                'Account key not found';
                           });
                         }
                       },
-                child: Text(busy ? 'Restoring...' : 'Restore Account'),
+                child: Text(busy ? 'Restoring...' : 'Restore'),
               ),
             ],
           ),
@@ -2951,22 +5548,56 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     bool busy = false;
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: c.surface,
+      isScrollControlled: true,
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Padding(
-          padding: const EdgeInsets.all(18),
+          padding: EdgeInsets.fromLTRB(
+            18,
+            12,
+            18,
+            MediaQuery.of(ctx).viewInsets.bottom + 18,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(t('giftCode'), style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              Text(
+                'Redeem gift',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 10),
               TextField(
                 controller: ctrl,
-                decoration: const InputDecoration(hintText: 'NVD-XXXX-XXXX', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  hintText: 'NVD-XXXX-XXXX',
+                  border: OutlineInputBorder(),
+                ),
               ),
               const SizedBox(height: 10),
               FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.accent,
+                  foregroundColor: c.textOnAccent,
+                ),
                 onPressed: busy
                     ? null
                     : () async {
@@ -2977,19 +5608,27 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                           return;
                         }
                         if (_controlPlaneUrl.isEmpty) {
-                          setModalState(() => msg = 'Configure Control Plane URL in Settings to redeem vouchers.');
+                          setModalState(
+                            () => msg =
+                                'Configure Control Plane URL in Settings to redeem vouchers.',
+                          );
                           return;
                         }
                         setModalState(() => busy = true);
                         if (_accountKey.isEmpty) {
-                          final reg = await ControlPlaneClient.registerAccount(_controlPlaneUrl, _deviceId);
-                          if (reg['_ok'] == true && reg['key'] is String) {
-                            _accountKey = reg['key'] as String;
-                            await ControlPlaneClient.saveAccountKey(_accountKey);
-                          }
+                          setModalState(() {
+                            busy = false;
+                            msg =
+                                'Restore your account before redeeming a code.';
+                          });
+                          return;
                         }
                         try {
-                          final addedDays = await PayApi.redeemCode(_controlPlaneUrl, _accountKey, code);
+                          final addedDays = await PayApi.redeemCode(
+                            _controlPlaneUrl,
+                            _accountKey,
+                            code,
+                          );
                           await _syncAccountFromBackend();
                           setModalState(() {
                             busy = false;
@@ -2999,16 +5638,24 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                         } on PayError {
                           // Fallback to legacy v1 gift voucher endpoint
                         }
-                        final res = await ControlPlaneClient.redeemGift(_controlPlaneUrl, _accountKey, code);
+                        final res = await ControlPlaneClient.redeemGift(
+                          _controlPlaneUrl,
+                          _accountKey,
+                          code,
+                        );
                         setModalState(() {
                           busy = false;
                           if (res['_ok'] == true) {
-                            final days = (res['daysRemaining'] as num?)?.toInt() ?? _entitlementDays;
+                            final days =
+                                (res['daysRemaining'] as num?)?.toInt() ??
+                                    _entitlementDays;
                             setState(() {
                               _entitlementDays = days;
                               _entitlementActive = true;
+                              _accountPlanCode = res['planCode'] as String?;
                             });
-                            msg = 'Redeemed! +${res['addedDays']} days ($days total).';
+                            msg =
+                                'Redeemed! +${res['addedDays']} days ($days total).';
                           } else {
                             msg = (res['error'] as String?) ?? 'Redeem failed';
                           }
@@ -3027,32 +5674,185 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     );
   }
 
-  void _openPinSheet(BuildContext context, NdColors c) {
+  void _openPinSheet(
+    BuildContext context,
+    NdColors c, {
+    int initialSegment = 0,
+  }) {
+    int segment = initialSegment; // 0 = App PIN, 1 = Duress PIN
+    String pin = '';
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: c.surface,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(t('appPin'), style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text('${t('eraseLocal')}: ${t('wipeLocal')}', style: TextStyle(color: c.textSecondary, fontSize: 12)),
-            const SizedBox(height: 4),
-            Text('${t('notRemote')}: ${t('wipeRemote')}', style: TextStyle(color: c.textSecondary, fontSize: 12)),
-            const SizedBox(height: 14),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: c.danger),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _panicWipe();
-              },
-              child: Text(t('testPanicWipe')),
+      isScrollControlled: true,
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void tapDigit(String d) {
+            if (pin.length >= 6) return;
+            setModalState(() => pin += d);
+            if (pin.length == 6) {
+              if (segment == 1) {
+                setState(() => _duressWipe = true);
+              } else {
+                setState(() => _appPinEnabled = true);
+              }
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    segment == 1 ? 'Duress PIN saved' : 'App PIN saved',
+                  ),
+                ),
+              );
+            }
+          }
+
+          Widget keyButton(String label,
+              {IconData? icon, VoidCallback? onTap}) {
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(5),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: onTap,
+                  child: Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: onTap == null ? Colors.transparent : c.surface2,
+                      borderRadius: BorderRadius.circular(12),
+                      border:
+                          onTap == null ? null : Border.all(color: c.border),
+                    ),
+                    alignment: Alignment.center,
+                    child: icon != null
+                        ? Icon(icon, size: 18, color: c.textSecondary)
+                        : Text(
+                            label,
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: c.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: c.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    children: [
+                      for (final item in [(0, 'App PIN'), (1, 'Duress PIN')])
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setModalState(() {
+                              segment = item.$1;
+                              pin = '';
+                            }),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: segment == item.$1
+                                    ? c.surface2
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                item.$2,
+                                style: TextStyle(
+                                  color: segment == item.$1
+                                      ? c.textPrimary
+                                      : c.textSecondary,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(6, (i) {
+                    final filled = i < pin.length;
+                    return Container(
+                      width: 12,
+                      height: 12,
+                      margin: const EdgeInsets.symmetric(horizontal: 7),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: filled ? c.accent : Colors.transparent,
+                        border: Border.all(
+                          color: filled ? c.accent : c.border,
+                          width: 1.5,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 18),
+                for (final row in [
+                  ['1', '2', '3'],
+                  ['4', '5', '6'],
+                  ['7', '8', '9'],
+                ])
+                  Row(
+                    children: row
+                        .map((d) => keyButton(d, onTap: () => tapDigit(d)))
+                        .toList(),
+                  ),
+                Row(
+                  children: [
+                    keyButton(''),
+                    keyButton('0', onTap: () => tapDigit('0')),
+                    keyButton(
+                      '',
+                      icon: Icons.backspace_outlined,
+                      onTap: () {
+                        if (pin.isNotEmpty) {
+                          setModalState(
+                            () => pin = pin.substring(0, pin.length - 1),
+                          );
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -3063,7 +5863,10 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: c.surface,
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => Padding(
           padding: EdgeInsets.fromLTRB(
@@ -3078,7 +5881,11 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
             children: [
               Text(
                 'Server Endpoint',
-                style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               const SizedBox(height: 6),
               Text(
@@ -3089,7 +5896,11 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
               TextField(
                 controller: controller,
                 maxLines: 4,
-                style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 12),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                ),
                 decoration: InputDecoration(
                   hintText: 'vless://uuid@host:443?security=reality&sni=...',
                   errorText: errorMsg,
@@ -3118,7 +5929,8 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                         final raw = controller.text.trim();
                         final res = await AndroidVpnBridge.validateConfig(raw);
                         if (res['valid'] == true) {
-                          final lbl = (res['label'] as String?) ?? 'Custom Endpoint';
+                          final lbl =
+                              (res['label'] as String?) ?? 'Custom Endpoint';
                           await ControlPlaneClient.saveServerConfig(raw, lbl);
                           setState(() {
                             _serverConfig = raw;
@@ -3131,7 +5943,8 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                           if (ctx.mounted) Navigator.pop(ctx);
                         } else {
                           setModalState(() {
-                            errorMsg = (res['error'] as String?) ?? 'Invalid server config';
+                            errorMsg = (res['error'] as String?) ??
+                                'Invalid server config';
                           });
                         }
                       },
@@ -3147,100 +5960,43 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
     );
   }
 
-  void _openControlPlaneSheet(BuildContext context, NdColors c) {
-    final ctrl = TextEditingController(text: _controlPlaneUrl);
-    String statusMsg = '';
-    bool busy = false;
+  void _showInfoSheet(
+    BuildContext context,
+    NdColors c,
+    String title,
+    Widget body,
+  ) {
     showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: c.surface,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(ctx).viewInsets.bottom + 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Control Plane URL', style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Text('Enter your NEVERDARK backend URL (e.g. http://192.168.1.50:8080 or https://api.example.com).', style: TextStyle(color: c.textSecondary, fontSize: 12)),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ctrl,
-                style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 12),
-                decoration: const InputDecoration(hintText: 'http://192.168.1.x:8080'),
-              ),
-              if (statusMsg.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(statusMsg, style: TextStyle(color: c.accentSoft, fontSize: 11.5)),
-              ],
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: busy
-                    ? null
-                    : () async {
-                        final url = ctrl.text.trim();
-                        setModalState(() {
-                          busy = true;
-                          statusMsg = 'Connecting...';
-                        });
-                        await ControlPlaneClient.saveBaseUrl(url);
-                        setState(() => _controlPlaneUrl = url);
-                        if (url.isEmpty) {
-                          setModalState(() => busy = false);
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          return;
-                        }
-                        if (_accountKey.isEmpty) {
-                          final reg = await ControlPlaneClient.registerAccount(url, _deviceId);
-                          if (reg['_ok'] == true && reg['key'] is String) {
-                            _accountKey = reg['key'] as String;
-                            await ControlPlaneClient.saveAccountKey(_accountKey);
-                          }
-                        }
-                        await _syncAccountFromBackend();
-                        final nodesRes = await ControlPlaneClient.fetchNodes(url, _accountKey);
-                        if (nodesRes['_ok'] == true && nodesRes['nodes'] is List) {
-                          final uris = (nodesRes['nodes'] as List)
-                              .map((n) => (n as Map)['uri']?.toString() ?? '')
-                              .where((u) => u.isNotEmpty)
-                              .join('\n');
-                          if (uris.isNotEmpty) {
-                            await ControlPlaneClient.saveServerConfig(uris, 'Control Plane (${(nodesRes['nodes'] as List).length} nodes)');
-                            setState(() {
-                              _serverConfig = uris;
-                              _endpointLabel = 'Control Plane (${(nodesRes['nodes'] as List).length} nodes)';
-                            });
-                          }
-                        }
-                        setModalState(() {
-                          busy = false;
-                          statusMsg = _accountKey.isNotEmpty
-                              ? 'Synced key $_accountKey'
-                              : 'Could not reach backend';
-                        });
-                      },
-                child: Text(busy ? 'Syncing...' : 'Save & Sync Account'),
-              ),
-            ],
-          ),
-        ),
+      backgroundColor: c.sheetBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-    );
-  }
-
-  void _showInfoSheet(BuildContext context, NdColors c, String title, Widget body) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: c.surface,
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title, style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              style: TextStyle(
+                color: c.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             const SizedBox(height: 12),
             body,
           ],
@@ -3269,11 +6025,26 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
             Row(
               children: [
                 Expanded(
-                  child: Text(t('welcome'), style: TextStyle(color: c.textPrimary, fontSize: 17, fontWeight: FontWeight.w700)),
+                  child: Text(
+                    t('welcome'),
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
                 IconButton(
                   icon: Icon(Icons.close, color: c.textMuted),
-                  onPressed: () => setState(() => _showOnboarding = false),
+                  onPressed: _savingOnboarding || _keyGenerating
+                      ? null
+                      : () async {
+                          if (_accountKey.isEmpty) {
+                            setState(() => _showOnboarding = false);
+                          } else {
+                            await _finishOnboarding();
+                          }
+                        },
                 ),
               ],
             ),
@@ -3291,7 +6062,14 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
             ),
             const SizedBox(height: 18),
             if (step == 0) ...[
-              Text(t('languageLine'), style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w600)),
+              Text(
+                t('languageLine'),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -3306,41 +6084,114 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                 }).toList(),
               ),
             ] else if (step == 1) ...[
-              Text(t('networkIntro'), style: TextStyle(color: c.textPrimary, fontSize: 16)),
+              Text(
+                t('networkIntro'),
+                style: TextStyle(color: c.textPrimary, fontSize: 16),
+              ),
             ] else if (step == 2) ...[
-              Text(t('split'), style: TextStyle(color: c.textPrimary, fontSize: 16)),
+              Text(
+                t('split'),
+                style: TextStyle(color: c.textPrimary, fontSize: 16),
+              ),
             ] else if (step == 3) ...[
-              Text(t('anonymous'), style: TextStyle(color: c.textPrimary, fontSize: 16)),
+              Text(
+                t('anonymous'),
+                style: TextStyle(color: c.textPrimary, fontSize: 16),
+              ),
             ] else if (step == 4) ...[
-              Text(t('permission'), style: TextStyle(color: c.textPrimary, fontSize: 16)),
+              Text(
+                t('permission'),
+                style: TextStyle(color: c.textPrimary, fontSize: 16),
+              ),
               const SizedBox(height: 6),
-              Text(t('browserNote'), style: TextStyle(color: c.textSecondary, fontSize: 12)),
+              Text(
+                t('browserNote'),
+                style: TextStyle(color: c.textSecondary, fontSize: 12),
+              ),
             ] else ...[
-              Text(t('saveKey'), style: TextStyle(color: c.textSecondary, fontSize: 13)),
+              Text(
+                t('saveKey'),
+                style: TextStyle(color: c.textSecondary, fontSize: 13),
+              ),
               const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: c.bg,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: c.accent.withValues(alpha: 0.45)),
                 ),
-                child: Text(
-                  _accountKey.isNotEmpty ? _accountKey : 'Generating key...',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 1.4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _accountKey.isNotEmpty
+                            ? _accountKey
+                            : (_keyGenerating
+                                ? 'Generating key...'
+                                : (_keyGenError.isNotEmpty
+                                    ? _keyGenError
+                                    : 'Create a key for a new account')),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    if (_accountKey.isEmpty && !_keyGenerating)
+                      IconButton(
+                        tooltip:
+                            _keyGenError.isEmpty ? 'Create account' : 'Retry',
+                        icon: Icon(Icons.add, size: 18, color: c.accent),
+                        onPressed: _createOnboardingAccount,
+                      )
+                    else
+                      IconButton(
+                        tooltip: t('copy'),
+                        icon: Icon(
+                          Icons.copy,
+                          size: 18,
+                          color:
+                              _accountKey.isNotEmpty ? c.accent : c.textMuted,
+                        ),
+                        onPressed: _accountKey.isEmpty
+                            ? null
+                            : () {
+                                Clipboard.setData(
+                                  ClipboardData(text: _accountKey),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(t('copied'))),
+                                );
+                              },
+                      ),
+                  ],
                 ),
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(t('saved'), style: TextStyle(color: c.textPrimary, fontSize: 13)),
+                title: Text(
+                  t('saved'),
+                  style: TextStyle(color: c.textPrimary, fontSize: 13),
+                ),
                 value: savedKey,
-                onChanged: (v) => setState(() => _onboardingSavedKey = v ?? false),
+                onChanged: (v) =>
+                    setState(() => _onboardingSavedKey = v ?? false),
               ),
             ],
             const SizedBox(height: 16),
+            if (step == 0 && _accountKey.isEmpty)
+              TextButton(
+                onPressed: () => _openRestoreKeySheet(context, c),
+                child: const Text('Restore key'),
+              ),
             FilledButton(
-              onPressed: (step == 5 && !savedKey)
+              onPressed: (_savingOnboarding ||
+                      (step == 5 && (!savedKey || _accountKey.isEmpty)))
                   ? null
                   : () async {
                       if (step == 4) {
@@ -3350,63 +6201,17 @@ class _NeverdarkAppState extends State<NeverdarkApp> {
                       if (step < 5) {
                         setState(() => _onboardingStep++);
                       } else {
-                        await ControlPlaneClient.setOnboardingDone(true);
-                        if (mounted) setState(() => _showOnboarding = false);
+                        await _finishOnboarding();
                       }
                     },
-              child: Text(step < 5 ? (step == 4 ? t('allow') : t('continue')) : t('start')),
+              child: Text(
+                step < 5
+                    ? (step == 4 ? t('allow') : t('continue'))
+                    : t('start'),
+              ),
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _BrandMark extends StatelessWidget {
-  final Color color;
-  const _BrandMark({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: Image.asset(
-        'assets/images/neverdark_logo.png',
-        width: 24,
-        height: 24,
-        fit: BoxFit.cover,
-      ),
-    );
-  }
-}
-
-class _DetailCard extends StatelessWidget {
-  final NdColors c;
-  final String label;
-  final String value;
-  final String foot;
-
-  const _DetailCard({required this.c, required this.label, required this.value, required this.foot});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: c.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: c.textMuted, fontSize: 8.5, fontWeight: FontWeight.w700, letterSpacing: 1.3)),
-          const SizedBox(height: 4),
-          Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 2),
-          Text(foot, style: TextStyle(color: c.textMuted, fontSize: 9.5)),
-        ],
       ),
     );
   }
@@ -3436,16 +6241,36 @@ class _SectionHeader extends StatelessWidget {
   final String kicker;
   final String title;
   final String sub;
-  const _SectionHeader({required this.c, required this.kicker, required this.title, required this.sub});
+  const _SectionHeader({
+    required this.c,
+    required this.kicker,
+    required this.title,
+    required this.sub,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(kicker, style: TextStyle(color: c.accent, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 1.6)),
+        Text(
+          kicker,
+          style: TextStyle(
+            color: c.accent,
+            fontSize: 9,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.6,
+          ),
+        ),
         const SizedBox(height: 3),
-        Text(title, style: TextStyle(color: c.textPrimary, fontSize: 22, fontWeight: FontWeight.w600)),
+        Text(
+          title,
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: 22,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
         const SizedBox(height: 2),
         Text(sub, style: TextStyle(color: c.textSecondary, fontSize: 12)),
       ],
@@ -3483,8 +6308,17 @@ class _ActionRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600)),
-                  Text(subtitle, style: TextStyle(color: c.textSecondary, fontSize: 11)),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(color: c.textSecondary, fontSize: 11),
+                  ),
                 ],
               ),
             ),
@@ -3523,20 +6357,42 @@ class _WeatherMapCard extends StatelessWidget {
 
   /// Rough map positions (fraction of width, height) for server countries.
   static const Map<String, (double, double)> _mapPos = {
-    'US': (0.16, 0.38), 'CA': (0.17, 0.28), 'BR': (0.25, 0.67), 'GB': (0.43, 0.32),
-    'UK': (0.43, 0.32), 'IE': (0.41, 0.33), 'FR': (0.46, 0.39), 'ES': (0.43, 0.44),
-    'NL': (0.48, 0.32), 'DE': (0.51, 0.35), 'CH': (0.49, 0.40), 'IT': (0.52, 0.43),
-    'SE': (0.52, 0.23), 'FI': (0.56, 0.21), 'NO': (0.49, 0.22), 'PL': (0.55, 0.34),
-    'TR': (0.60, 0.44), 'RU': (0.66, 0.27), 'KZ': (0.68, 0.36), 'EG': (0.58, 0.50),
-    'NG': (0.48, 0.60), 'ZA': (0.54, 0.80), 'AE': (0.62, 0.48), 'IN': (0.69, 0.52),
-    'SG': (0.74, 0.62), 'HK': (0.78, 0.50), 'JP': (0.83, 0.39), 'AU': (0.84, 0.78),
+    'US': (0.16, 0.38),
+    'CA': (0.17, 0.28),
+    'BR': (0.25, 0.67),
+    'GB': (0.43, 0.32),
+    'UK': (0.43, 0.32),
+    'IE': (0.41, 0.33),
+    'FR': (0.46, 0.39),
+    'ES': (0.43, 0.44),
+    'NL': (0.48, 0.32),
+    'DE': (0.51, 0.35),
+    'CH': (0.49, 0.40),
+    'IT': (0.52, 0.43),
+    'SE': (0.52, 0.23),
+    'FI': (0.56, 0.21),
+    'NO': (0.49, 0.22),
+    'PL': (0.55, 0.34),
+    'TR': (0.60, 0.44),
+    'RU': (0.66, 0.27),
+    'KZ': (0.68, 0.36),
+    'EG': (0.58, 0.50),
+    'NG': (0.48, 0.60),
+    'ZA': (0.54, 0.80),
+    'AE': (0.62, 0.48),
+    'IN': (0.69, 0.52),
+    'SG': (0.74, 0.62),
+    'HK': (0.78, 0.50),
+    'JP': (0.83, 0.39),
+    'AU': (0.84, 0.78),
   };
 
   @override
   Widget build(BuildContext context) {
     final nodes = [
       for (final code in probes.keys)
-        if (_mapPos.containsKey(code)) (code, _mapPos[code]!.$1, _mapPos[code]!.$2),
+        if (_mapPos.containsKey(code))
+          (code, _mapPos[code]!.$1, _mapPos[code]!.$2),
     ];
 
     return Container(
@@ -3551,7 +6407,9 @@ class _WeatherMapCard extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: CustomPaint(painter: _GridPainter(c.border.withValues(alpha: 0.35))),
+              child: CustomPaint(
+                painter: _GridPainter(c.border.withValues(alpha: 0.35)),
+              ),
             ),
             Positioned.fill(
               child: DecoratedBox(
@@ -3588,7 +6446,10 @@ class _WeatherMapCard extends StatelessWidget {
                   GestureDetector(
                     onTap: probing ? null : onRefresh,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
                       decoration: BoxDecoration(
                         color: c.bg.withValues(alpha: 0.75),
                         borderRadius: BorderRadius.circular(12),
@@ -3597,11 +6458,19 @@ class _WeatherMapCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.refresh, size: 11, color: probing ? c.accent : c.textSecondary),
+                          Icon(
+                            Icons.refresh,
+                            size: 11,
+                            color: probing ? c.accent : c.textSecondary,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             probing ? 'Probing...' : lastProbeLabel,
-                            style: TextStyle(color: c.textSecondary, fontSize: 8.5, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ],
                       ),
@@ -3680,13 +6549,29 @@ class _WeatherMapCard extends StatelessWidget {
               bottom: 10,
               child: Row(
                 children: [
-                  _LegendDot(color: c.okGreen, label: workingLabel, textColor: c.textSecondary),
+                  _LegendDot(
+                    color: c.okGreen,
+                    label: workingLabel,
+                    textColor: c.textSecondary,
+                  ),
                   const SizedBox(width: 10),
-                  _LegendDot(color: c.accent, label: restrictedLabel, textColor: c.textSecondary),
+                  _LegendDot(
+                    color: c.accent,
+                    label: restrictedLabel,
+                    textColor: c.textSecondary,
+                  ),
                   const SizedBox(width: 10),
-                  _LegendDot(color: c.textMuted, label: unknownLabel, textColor: c.textSecondary),
+                  _LegendDot(
+                    color: c.textMuted,
+                    label: unknownLabel,
+                    textColor: c.textSecondary,
+                  ),
                   const SizedBox(width: 10),
-                  _LegendDot(color: c.danger, label: darkLabel, textColor: c.textSecondary),
+                  _LegendDot(
+                    color: c.danger,
+                    label: darkLabel,
+                    textColor: c.textSecondary,
+                  ),
                 ],
               ),
             ),
@@ -3702,14 +6587,22 @@ class _LegendDot extends StatelessWidget {
   final String label;
   final Color textColor;
 
-  const _LegendDot({required this.color, required this.label, required this.textColor});
+  const _LegendDot({
+    required this.color,
+    required this.label,
+    required this.textColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
         const SizedBox(width: 4),
         Text(label, style: TextStyle(color: textColor, fontSize: 8.5)),
       ],
@@ -3742,7 +6635,10 @@ class _GridPainter extends CustomPainter {
       ..strokeWidth = 0.9
       ..style = PaintingStyle.stroke;
     canvas.drawCircle(Offset(cx, cy), r, globePaint);
-    canvas.drawOval(Rect.fromCenter(center: Offset(cx, cy), width: r * 1.15, height: r * 2), globePaint);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(cx, cy), width: r * 1.15, height: r * 2),
+      globePaint,
+    );
     canvas.drawLine(Offset(cx - r, cy), Offset(cx + r, cy), globePaint);
   }
 
@@ -3750,530 +6646,21 @@ class _GridPainter extends CustomPainter {
   bool shouldRepaint(covariant _GridPainter oldDelegate) => false;
 }
 
-class _CheckoutSheet extends StatefulWidget {
-  final NdColors colors;
-  final String title;
-  final String lockedLabel;
-  final String copiedLabel;
-  final String controlPlaneUrl;
-  final String currency;
-  final String planCode;
-  final Future<String> Function() ensureAccount;
-  final Future<String> Function() onRenewAccount;
-  final void Function(int newDays) onEntitlementUpdated;
-  final Future<void> Function() onSyncAccount;
-  final VoidCallback onConfigureControlPlane;
-
-  const _CheckoutSheet({
-    required this.colors,
-    required this.title,
-    required this.lockedLabel,
-    required this.copiedLabel,
-    required this.controlPlaneUrl,
-    required this.currency,
-    required this.planCode,
-    required this.ensureAccount,
-    required this.onRenewAccount,
-    required this.onEntitlementUpdated,
-    required this.onSyncAccount,
-    required this.onConfigureControlPlane,
-  });
-
-  @override
-  State<_CheckoutSheet> createState() => _CheckoutSheetState();
-}
-
-class _CheckoutSheetState extends State<_CheckoutSheet> {
-  bool _loading = false;
-  bool _verifying = false;
-  bool _markedPaid = false;
-  String _liveMsg = '';
-  String _checkoutUrl = '';
-  String _orderId = '';
-  String _resolvedMode = ''; // NGN | RUB | CRYPTO | WEBVIEW
-  String _bep20 = '';
-  String _ton = '';
-  String _bybitUid = '';
-  String _telegramUrl = '';
-  double _amountUsdt = 0;
-  String _sbpPhone = '';
-  String _sbpBank = '';
-  String _sbpRecipient = '';
-  int _amountRub = 0;
-  String _ngnBank = '';
-  String _ngnAccountNo = '';
-  String _ngnAccountName = '';
-  int _amountNgn = 0;
-  String _directMode = 'BYBIT';
-  final _txCtrl = TextEditingController();
-  Timer? _pollTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.controlPlaneUrl.isNotEmpty) {
-      _initOrder();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    _txCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<Map<String, dynamic>> _withFreshAccount(
-    Future<Map<String, dynamic>> Function(String key) fn,
-  ) async {
-    var key = await widget.ensureAccount();
-    var res = await fn(key);
-    if (res['_status'] == 403 || res['_status'] == 404) {
-      key = await widget.onRenewAccount();
-      res = await fn(key);
-    }
-    return res;
-  }
-
-  Future<void> _initOrder() async {
-    setState(() {
-      _loading = true;
-      _liveMsg = 'Preparing ${widget.currency} payment details...';
-    });
-
-    if (widget.currency == 'NGN') {
-      final res = await _withFreshAccount(
-        (key) => ControlPlaneClient.createDirectNgnOrder(widget.controlPlaneUrl, key, widget.planCode),
-      );
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (res['_ok'] == true) {
-          final ord = res['order'] as Map?;
-          _orderId = (ord?['id'] as String?) ?? '';
-          _amountNgn = (res['amountNgn'] as num?)?.toInt() ?? 0;
-          _ngnBank = (res['ngnBankName'] as String?) ?? '';
-          _ngnAccountNo = (res['ngnAccountNumber'] as String?) ?? '';
-          _ngnAccountName = (res['ngnAccountName'] as String?) ?? '';
-          _resolvedMode = 'NGN';
-          _liveMsg = 'Order $_orderId · Transfer ₦$_amountNgn';
-        } else {
-          _liveMsg = '${res['error'] ?? 'NGN order failed'}';
-        }
-      });
-      return;
-    }
-
-    if (widget.currency == 'RUB') {
-      final res = await _withFreshAccount(
-        (key) => ControlPlaneClient.createDirectSbpOrder(widget.controlPlaneUrl, key, widget.planCode),
-      );
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        if (res['_ok'] == true) {
-          final ord = res['order'] as Map?;
-          _orderId = (ord?['id'] as String?) ?? '';
-          _amountRub = (res['amountRub'] as num?)?.toInt() ?? 0;
-          _sbpPhone = (res['sbpPhone'] as String?) ?? '';
-          _sbpBank = (res['sbpBank'] as String?) ?? '';
-          _sbpRecipient = (res['sbpRecipient'] as String?) ?? '';
-          _resolvedMode = 'RUB';
-          _liveMsg = 'Order $_orderId · Transfer ₽$_amountRub via SBP';
-        } else {
-          _liveMsg = '${res['error'] ?? 'SBP order failed'}';
-        }
-      });
-      return;
-    }
-
-    if (widget.currency == 'USD') {
-      final res = await _withFreshAccount(
-        (key) => ControlPlaneClient.createCheckout(widget.controlPlaneUrl, key, widget.planCode, widget.currency),
-      );
-      if (!mounted) return;
-      if (res['_ok'] == true) {
-        setState(() {
-          _loading = false;
-          _checkoutUrl = (res['checkoutUrl'] as String?) ?? '';
-          _orderId = (res['id'] as String?) ?? '';
-          _resolvedMode = 'WEBVIEW';
-          _liveMsg = 'Order $_orderId ready';
-        });
-        return;
-      }
-      // Fall through cleanly to Direct Crypto / Bybit / Telegram when Stripe is not configured
-    }
-
-    final res = await _withFreshAccount(
-      (key) => ControlPlaneClient.createDirectCryptoOrder(widget.controlPlaneUrl, key, widget.planCode),
-    );
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      if (res['_ok'] == true) {
-        final ord = res['order'] as Map?;
-        _orderId = (ord?['id'] as String?) ?? '';
-        _amountUsdt = (res['amountUsdt'] as num?)?.toDouble() ?? 0;
-        _bep20 = (res['bep20Address'] as String?) ?? '';
-        _ton = (res['tonAddress'] as String?) ?? '';
-        _bybitUid = (res['bybitUid'] as String?) ?? '';
-        _telegramUrl = (res['telegramUrl'] as String?) ?? '';
-        _resolvedMode = 'CRYPTO';
-        _liveMsg = 'Order $_orderId · Send $_amountUsdt USDT';
-      } else {
-        _liveMsg = '${res['error'] ?? 'Order failed'}';
-      }
-    });
-  }
-
-  Future<void> _markPaid(String note) async {
-    if (_orderId.isEmpty) return;
-    setState(() {
-      _verifying = true;
-      _liveMsg = 'Submitting payment confirmation...';
-    });
-    final res = await ControlPlaneClient.markOrderPaid(widget.controlPlaneUrl, _orderId, note);
-    if (!mounted) return;
-    setState(() {
-      _verifying = false;
-      if (res['_ok'] == true) {
-        _markedPaid = true;
-        _liveMsg = 'Waiting for approval... (auto-checking)';
-        _startPolling();
-      } else {
-        _liveMsg = '${res['error'] ?? 'Could not submit confirmation'}';
-      }
-    });
-  }
-
-  void _startPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-      if (!mounted || _orderId.isEmpty) {
-        _pollTimer?.cancel();
-        return;
-      }
-      final ordRes = await ControlPlaneClient.fetchOrder(widget.controlPlaneUrl, _orderId);
-      if (!mounted) return;
-      if (ordRes['status'] == 'active') {
-        _pollTimer?.cancel();
-        await widget.onSyncAccount();
-        if (!mounted) return;
-        setState(() {
-          _liveMsg = 'Payment confirmed! Plan is active.';
-        });
-      }
-    });
-  }
-
-  Future<void> _checkOrderStatus() async {
-    if (_orderId.isEmpty) return;
-    setState(() => _verifying = true);
-    final ordRes = await ControlPlaneClient.fetchOrder(widget.controlPlaneUrl, _orderId);
-    if (!mounted) return;
-    if (ordRes['status'] == 'active') {
-      _pollTimer?.cancel();
-      await widget.onSyncAccount();
-    }
-    if (!mounted) return;
-    setState(() {
-      _verifying = false;
-      if (ordRes['status'] == 'active') {
-        _liveMsg = 'Payment confirmed! Plan is active.';
-      } else {
-        _liveMsg = 'Status: ${ordRes['status'] ?? 'waiting'}';
-      }
-    });
-  }
-
-  void _copy(String text) {
-    Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(widget.copiedLabel)));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.colors;
-    final activeAddr = _directMode == 'BEP20' ? _bep20 : (_directMode == 'TON' ? _ton : '');
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(18, 18, 18, MediaQuery.of(context).viewInsets.bottom + 18),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(widget.title, style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            Text(widget.lockedLabel, style: TextStyle(color: c.accent, fontSize: 12)),
-            const SizedBox(height: 12),
-            if (widget.controlPlaneUrl.isEmpty) ...[
-              Text(
-                'Control Plane URL is not configured.',
-                style: TextStyle(color: c.textSecondary, fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                onPressed: widget.onConfigureControlPlane,
-                child: const Text('Configure Control Plane'),
-              ),
-            ] else ...[
-              if (_loading) ...[
-                const SizedBox(height: 12),
-                const Center(child: CircularProgressIndicator()),
-                const SizedBox(height: 10),
-              ],
-              if (_liveMsg.isNotEmpty) ...[
-                Text(
-                  _liveMsg,
-                  style: TextStyle(
-                    color: _orderId.isNotEmpty ? c.okGreen : c.accentSoft,
-                    fontSize: 11.5,
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              if (!_loading && _orderId.isEmpty)
-                FilledButton(
-                  onPressed: _initOrder,
-                  child: const Text('Retry'),
-                ),
-              if (_orderId.isNotEmpty && _resolvedMode == 'NGN') ...[
-                _Card(
-                  c: c,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Bank Transfer ($_ngnBank)', style: TextStyle(color: c.textMuted, fontSize: 10)),
-                      const SizedBox(height: 4),
-                      SelectableText(_ngnAccountNo, style: TextStyle(color: c.textPrimary, fontSize: 18, fontWeight: FontWeight.w700)),
-                      if (_ngnAccountName.isNotEmpty)
-                        Text('Account Name: $_ngnAccountName', style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
-                      const SizedBox(height: 4),
-                      Text('Amount: ₦$_amountNgn · Ref: $_orderId', style: TextStyle(color: c.accentSoft, fontSize: 11.5)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => _copy(_ngnAccountNo),
-                        child: const Text('Copy Account No'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _verifying ? null : (_markedPaid ? _checkOrderStatus : () => _markPaid('NGN bank transfer')),
-                        child: Text(_verifying ? 'Checking...' : (_markedPaid ? 'Check Status' : "I've Paid")),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (_orderId.isNotEmpty && _resolvedMode == 'RUB') ...[
-                _Card(
-                  c: c,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('SBP Transfer ($_sbpBank)', style: TextStyle(color: c.textMuted, fontSize: 10)),
-                      const SizedBox(height: 4),
-                      SelectableText(_sbpPhone, style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
-                      if (_sbpRecipient.isNotEmpty)
-                        Text('Recipient: $_sbpRecipient', style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
-                      const SizedBox(height: 4),
-                      Text('Amount: ₽$_amountRub · Comment: $_orderId', style: TextStyle(color: c.accentSoft, fontSize: 11.5)),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => _copy(_sbpPhone),
-                        child: const Text('Copy SBP Phone'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _verifying ? null : (_markedPaid ? _checkOrderStatus : () => _markPaid('SBP transfer')),
-                        child: Text(_verifying ? 'Checking...' : (_markedPaid ? 'Check Status' : "I've Paid")),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (_orderId.isNotEmpty && _resolvedMode == 'CRYPTO') ...[
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (_bep20.isNotEmpty) 'BEP20',
-                    if (_ton.isNotEmpty) 'TON',
-                    if (_bybitUid.isNotEmpty) 'BYBIT',
-                    if (_telegramUrl.isNotEmpty) 'TG',
-                  ].map((m) {
-                    return ChoiceChip(
-                      label: Text(m == 'BYBIT' ? 'Bybit UID' : (m == 'TG' ? 'Telegram' : m)),
-                      selected: _directMode == m,
-                      onSelected: (_) => setState(() => _directMode = m),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 10),
-                if (_directMode == 'BYBIT' && _bybitUid.isNotEmpty) ...[
-                  _Card(
-                    c: c,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Bybit UID (0% fee internal transfer)', style: TextStyle(color: c.textMuted, fontSize: 10)),
-                        const SizedBox(height: 4),
-                        SelectableText(_bybitUid, style: TextStyle(color: c.textPrimary, fontSize: 16, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
-                        Text('Amount: $_amountUsdt USDT · Memo: $_orderId', style: TextStyle(color: c.accentSoft, fontSize: 11)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => _copy(_bybitUid),
-                          child: const Text('Copy Bybit UID'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _verifying ? null : (_markedPaid ? _checkOrderStatus : () => _markPaid('Bybit UID transfer')),
-                          child: Text(_verifying ? 'Checking...' : (_markedPaid ? 'Check Status' : "I've Paid")),
-                        ),
-                      ),
-                    ],
-                  ),
-                ] else if (_directMode == 'TG' && _telegramUrl.isNotEmpty) ...[
-                  FilledButton(
-                    onPressed: () => AndroidVpnBridge.openUrl(_telegramUrl),
-                    child: const Text('Open Telegram Pay Bot'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    onPressed: _verifying ? null : _checkOrderStatus,
-                    child: Text(_verifying ? 'Checking...' : 'Check Telegram Payment'),
-                  ),
-                ] else if (activeAddr.isNotEmpty) ...[
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      color: Colors.white,
-                      child: QrImageView(data: activeAddr, size: 130),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SelectableText(activeAddr, style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 11.5)),
-                  const SizedBox(height: 6),
-                  OutlinedButton(
-                    onPressed: () => _copy(activeAddr),
-                    child: const Text('Copy Wallet Address'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _txCtrl,
-                    style: TextStyle(color: c.textPrimary, fontFamily: 'monospace', fontSize: 11.5),
-                    decoration: const InputDecoration(hintText: 'Paste TxHash after sending', border: OutlineInputBorder()),
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _verifying
-                        ? null
-                        : () async {
-                            setState(() {
-                              _verifying = true;
-                              _liveMsg = 'Verifying on $_directMode blockchain...';
-                            });
-                            final v = await ControlPlaneClient.verifyTx(widget.controlPlaneUrl, _orderId, _directMode, _txCtrl.text.trim());
-                            if (!mounted) return;
-                            setState(() {
-                              _verifying = false;
-                              if (v['paid'] == true) {
-                                final acc = v['account'] as Map?;
-                                final newDays = (acc?['daysRemaining'] as num?)?.toInt();
-                                if (newDays != null) {
-                                  widget.onEntitlementUpdated(newDays);
-                                }
-                                _liveMsg = 'On-chain payment verified! Plan active ($newDays days).';
-                              } else {
-                                _liveMsg = (v['error'] as String?) ?? 'Verification failed';
-                              }
-                            });
-                          },
-                    child: Text(_verifying ? 'Verifying...' : 'Verify On-Chain Tx'),
-                  ),
-                ],
-              ],
-              if (_checkoutUrl.isNotEmpty && _resolvedMode == 'WEBVIEW') ...[
-                FilledButton(
-                  onPressed: () async {
-                    final shouldVerify = await Navigator.push<bool>(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => PaymentWebViewPage(
-                          url: _checkoutUrl,
-                          title: 'NEVERDARK Checkout',
-                          colors: c,
-                        ),
-                      ),
-                    );
-                    if (shouldVerify == true && _orderId.isNotEmpty && mounted) {
-                      setState(() {
-                        _verifying = true;
-                        _liveMsg = 'Verifying payment with provider...';
-                      });
-                      final v = await ControlPlaneClient.verifyOrder(widget.controlPlaneUrl, _orderId);
-                      if (!mounted) return;
-                      setState(() {
-                        _verifying = false;
-                        if (v['paid'] == true) {
-                          final acc = v['account'] as Map?;
-                          final newDays = (acc?['daysRemaining'] as num?)?.toInt();
-                          if (newDays != null) {
-                            widget.onEntitlementUpdated(newDays);
-                          }
-                          _liveMsg = 'Payment verified! Plan active ($newDays days).';
-                        } else {
-                          _liveMsg = 'Status: ${v['status'] ?? v['error'] ?? 'waiting'}';
-                        }
-                      });
-                    }
-                  },
-                  child: const Text('Pay Inside App'),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// One NEVERDARK server as measured from this phone.
 class _ServerProbe {
   final String code;
   final String name;
   final String city;
+
   /// (rung, host, port, connect ms or null when it could not connect)
   final List<(String, String, int, int?)> routes;
 
-  const _ServerProbe({required this.code, required this.name, required this.city, required this.routes});
+  const _ServerProbe({
+    required this.code,
+    required this.name,
+    required this.city,
+    required this.routes,
+  });
 
   /// Reachable: every route connects. Partial: some do. Unreachable: none.
   /// NotTested: no routes known (e.g. no active plan, so addresses are not shared).

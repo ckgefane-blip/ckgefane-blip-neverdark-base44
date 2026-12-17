@@ -6,19 +6,14 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
 
 // StartTelegramBotIfConfigured runs a long-polling Telegram Bot worker when TELEGRAM_BOT_TOKEN is set.
-// It supports `/start <orderId>`, Telegram Stars (`XTR`) invoices, and `pre_checkout_query` / `successful_payment`.
+// It delegates to the safe bot loop so legacy payment invoices remain disabled while payments are OFF.
 func StartTelegramBotIfConfigured(store *Store) {
-	token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-	if token == "" {
-		return
-	}
-	go runTelegramBotLoop(token, store)
+	StartSafeTelegramBotIfConfigured(store)
 }
 
 func runTelegramBotLoop(token string, store *Store) {

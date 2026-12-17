@@ -129,11 +129,11 @@ const landingPageHTML = `<!doctype html>
   --bg2:#0C0B0E;
   --card:rgba(19,17,15,.88);
   --card-solid:#12100E;
-  --border:rgba(216,166,72,.20);
-  --border-strong:rgba(232,184,88,.62);
-  --gold:#E2AC4B;
-  --gold-hi:#F4CD78;
-  --gold-lo:#9C6F23;
+  --border:rgba(79,216,235,.20);
+  --border-strong:rgba(79,216,235,.62);
+  --gold:#4FD8EB;
+  --gold-hi:#A8F1F8;
+  --gold-lo:#258DA1;
   --text:#F6F3EC;
   --muted:#A79E8E;
   --muted2:#6E675C;
@@ -155,9 +155,9 @@ button,input,select{font:inherit;color:inherit}
 .bg-glow{
   position:fixed;inset:0;pointer-events:none;z-index:-1;
   background:
-    radial-gradient(900px 540px at 72% 14%, rgba(226,172,75,.16), transparent 60%),
+    radial-gradient(900px 540px at 72% 14%, rgba(79,216,235,.16), transparent 60%),
     radial-gradient(700px 440px at 18% 36%, rgba(180,125,38,.09), transparent 62%),
-    radial-gradient(900px 500px at 50% 82%, rgba(226,172,75,.07), transparent 65%),
+    radial-gradient(900px 500px at 50% 82%, rgba(79,216,235,.07), transparent 65%),
     linear-gradient(180deg, #060608 0%, #09080A 55%, #060608 100%);
 }
 .container{max-width:1200px;margin:0 auto;padding:0 24px}
@@ -166,21 +166,16 @@ button,input,select{font:inherit;color:inherit}
   position:sticky;top:0;z-index:50;
   backdrop-filter:blur(16px);
   background:rgba(6,6,8,.82);
-  border-bottom:1px solid rgba(216,166,72,.14);
+  border-bottom:1px solid rgba(79,216,235,.14);
 }
 .nav-inner{
   display:flex;align-items:center;justify-content:space-between;
   height:72px;gap:16px;
 }
 .brand{display:flex;align-items:center;gap:11px;font-weight:800;letter-spacing:.08em;font-size:17px}
-.brand-mark{
-  width:38px;height:38px;border-radius:50%;
-  display:grid;place-items:center;
-  background:radial-gradient(circle at 30% 30%, rgba(244,205,120,.28), rgba(18,14,10,.96));
-  border:1.5px solid var(--gold);
-  box-shadow:0 0 18px rgba(226,172,75,.28);
-  color:var(--gold-hi);font-weight:800;font-size:18px;
-}
+.brand-mark{display:block;width:38px;height:38px;flex:none}
+.brand-mark svg{display:block;width:100%;height:100%}
+.brand-mark-small{width:30px;height:30px}
 .nav-links{display:flex;align-items:center;gap:24px;color:var(--muted);font-size:14px;font-weight:500}
 .nav-links a:hover{color:var(--gold-hi)}
 .nav-actions{display:flex;align-items:center;gap:10px;position:relative}
@@ -203,17 +198,17 @@ button,input,select{font:inherit;color:inherit}
   width:100%;text-align:left;background:none;border:none;padding:9px 12px;
   border-radius:8px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;
 }
-.lang-opt:hover,.lang-opt.active{background:rgba(226,172,75,.14);color:var(--gold-hi)}
+.lang-opt:hover,.lang-opt.active{background:rgba(79,216,235,.14);color:var(--gold-hi)}
 
 .btn-gold{
   background:linear-gradient(135deg, var(--gold-hi) 0%, var(--gold) 52%, #C98B2B 100%);
   color:#110D06;font-weight:700;border:none;border-radius:10px;
   padding:11px 20px;cursor:pointer;font-size:14px;
-  box-shadow:0 6px 24px rgba(226,172,75,.28);
+  box-shadow:0 6px 24px rgba(79,216,235,.28);
   transition:transform .16s, box-shadow .16s;
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
 }
-.btn-gold:hover{transform:translateY(-1px);box-shadow:0 10px 30px rgba(226,172,75,.40)}
+.btn-gold:hover{transform:translateY(-1px);box-shadow:0 10px 30px rgba(79,216,235,.40)}
 .btn-outline{
   background:rgba(255,255,255,.02);
   border:1px solid var(--border);
@@ -222,14 +217,14 @@ button,input,select{font:inherit;color:inherit}
   display:inline-flex;align-items:center;justify-content:center;gap:8px;
   transition:border-color .16s, background .16s;
 }
-.btn-outline:hover{border-color:var(--gold);background:rgba(226,172,75,.07)}
+.btn-outline:hover{border-color:var(--gold);background:rgba(79,216,235,.07)}
 
 .hero{padding:52px 0 38px;position:relative}
 .hero-grid{display:grid;grid-template-columns:1.08fr .92fr;gap:42px;align-items:center}
 .pill{
   display:inline-flex;align-items:center;gap:8px;
   padding:6px 14px;border-radius:999px;
-  background:rgba(226,172,75,.10);border:1px solid rgba(226,172,75,.32);
+  background:rgba(79,216,235,.10);border:1px solid rgba(79,216,235,.32);
   color:var(--gold-hi);font-size:12.5px;font-weight:600;letter-spacing:.02em;
   margin-bottom:16px;
 }
@@ -245,7 +240,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .hero-bullets li{display:flex;align-items:center;gap:12px;font-size:15px;font-weight:500;color:#EAE3D5}
 .hero-bullets .ic{
   width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
-  background:rgba(226,172,75,.11);border:1px solid rgba(226,172,75,.28);color:var(--gold-hi);
+  background:rgba(79,216,235,.11);border:1px solid rgba(79,216,235,.28);color:var(--gold-hi);
   flex-shrink:0;font-size:14px;
 }
 .hero-ctas{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
@@ -256,31 +251,31 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .showcase{position:relative;display:flex;align-items:center;justify-content:center;min-height:460px}
 .globe-aura{
   position:absolute;width:430px;height:430px;border-radius:50%;
-  background:radial-gradient(circle, rgba(226,172,75,.22) 0%, rgba(226,172,75,.05) 48%, transparent 72%);
+  background:radial-gradient(circle, rgba(79,216,235,.22) 0%, rgba(79,216,235,.05) 48%, transparent 72%);
   filter:blur(2px);pointer-events:none;
 }
 .tablet-mock{
   position:relative;left:46px;top:14px;
   width:340px;height:380px;border-radius:22px;
   background:linear-gradient(160deg, #171411, #0B0A0C);
-  border:1.5px solid rgba(226,172,75,.34);
-  box-shadow:0 28px 70px rgba(0,0,0,.78), 0 0 40px rgba(226,172,75,.12);
+  border:1.5px solid rgba(79,216,235,.34);
+  box-shadow:0 28px 70px rgba(0,0,0,.78), 0 0 40px rgba(79,216,235,.12);
   padding:20px;display:flex;flex-direction:column;justify-content:space-between;
 }
 .phone-mock{
   position:absolute;left:8px;top:36px;z-index:2;
   width:238px;height:420px;border-radius:30px;
   background:linear-gradient(180deg, #161310 0%, #09080A 100%);
-  border:2px solid rgba(232,184,88,.55);
-  box-shadow:0 24px 60px rgba(0,0,0,.88), 0 0 32px rgba(226,172,75,.18);
+  border:2px solid rgba(79,216,235,.55);
+  box-shadow:0 24px 60px rgba(0,0,0,.88), 0 0 32px rgba(79,216,235,.18);
   padding:18px 16px;display:flex;flex-direction:column;justify-content:space-between;
 }
 .power-btn{
   width:96px;height:96px;border-radius:50%;margin:10px auto 6px;
   display:grid;place-items:center;cursor:pointer;
-  background:radial-gradient(circle at 35% 30%, rgba(226,172,75,.22), rgba(14,12,10,.95));
+  background:radial-gradient(circle at 35% 30%, rgba(79,216,235,.22), rgba(14,12,10,.95));
   border:2px solid var(--gold);
-  box-shadow:0 0 26px rgba(226,172,75,.28), inset 0 0 18px rgba(226,172,75,.15);
+  box-shadow:0 0 26px rgba(79,216,235,.28), inset 0 0 18px rgba(79,216,235,.15);
   transition:all .22s;color:var(--gold-hi);font-size:32px;
 }
 .power-btn.on{
@@ -292,7 +287,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .mock-sub{text-align:center;font-size:10.5px;color:var(--muted)}
 .mock-select{
   width:100%;background:rgba(255,255,255,.04);
-  border:1px solid rgba(226,172,75,.28);border-radius:10px;
+  border:1px solid rgba(79,216,235,.28);border-radius:10px;
   padding:8px 10px;font-size:12.5px;color:var(--text);cursor:pointer;
 }
 .mock-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -310,7 +305,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .feat-icon{
   width:42px;height:42px;margin:0 auto 12px;border-radius:11px;
   display:grid;place-items:center;
-  background:rgba(226,172,75,.11);border:1px solid rgba(226,172,75,.28);
+  background:rgba(79,216,235,.11);border:1px solid rgba(79,216,235,.28);
   color:var(--gold-hi);font-size:20px;
 }
 .feat-card h3{font-size:14.5px;font-weight:700;margin-bottom:6px}
@@ -331,7 +326,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .adv-tag{
   display:inline-block;align-self:flex-start;
   font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;
-  color:var(--gold-hi);background:rgba(226,172,75,.12);border:1px solid rgba(226,172,75,.28);
+  color:var(--gold-hi);background:rgba(79,216,235,.12);border:1px solid rgba(79,216,235,.28);
   padding:4px 10px;border-radius:999px;
 }
 .adv-card h3{font-size:17px;font-weight:700}
@@ -343,7 +338,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
   border-radius:999px;padding:7px 16px;font-size:13px;font-weight:600;
   color:var(--muted);cursor:pointer;transition:all .15s;
 }
-.seg-btn.active{background:rgba(226,172,75,.18);border-color:var(--gold);color:var(--gold-hi)}
+.seg-btn.active{background:rgba(79,216,235,.18);border-color:var(--gold);color:var(--gold-hi)}
 
 .pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
 .plan-card{
@@ -353,7 +348,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 }
 .plan-card.popular{
   border:1.5px solid var(--border-strong);
-  box-shadow:0 0 36px rgba(226,172,75,.16);
+  box-shadow:0 0 36px rgba(79,216,235,.16);
   background:linear-gradient(180deg, rgba(36,28,16,.92) 0%, rgba(16,14,12,.94) 100%);
 }
 .pop-badge{
@@ -384,30 +379,30 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .network-card{margin-top:64px;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:26px}
 .nodes-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-top:16px}
 .node-chip{
-  background:rgba(255,255,255,.03);border:1px solid rgba(216,166,72,.18);
+  background:rgba(255,255,255,.03);border:1px solid rgba(79,216,235,.18);
   border-radius:12px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;
 }
 
 .download-banner{
   margin:64px 0;
-  background:radial-gradient(circle at 86% 50%, rgba(226,172,75,.16), transparent 45%), var(--card);
+  background:radial-gradient(circle at 86% 50%, rgba(79,216,235,.16), transparent 45%), var(--card);
   border:1px solid var(--border);border-radius:20px;padding:34px 32px;
   display:grid;grid-template-columns:1.35fr .65fr;gap:26px;align-items:center;
 }
 .dl-buttons{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
 .dl-btn{
-  background:rgba(255,255,255,.03);border:1px solid rgba(226,172,75,.32);
+  background:rgba(255,255,255,.03);border:1px solid rgba(79,216,235,.32);
   border-radius:12px;padding:12px 18px;display:flex;align-items:center;gap:12px;
   cursor:pointer;transition:all .16s;min-width:185px;text-align:left;
 }
-.dl-btn:hover{border-color:var(--gold-hi);background:rgba(226,172,75,.10)}
+.dl-btn:hover{border-color:var(--gold-hi);background:rgba(79,216,235,.10)}
 .dl-btn small{display:block;font-size:11px;color:var(--muted)}
 .dl-btn strong{display:block;font-size:14px}
 .shield-emblem{
   width:150px;height:170px;margin:0 auto;display:grid;place-items:center;
   border-radius:24px;border:2px solid var(--gold);
-  background:radial-gradient(circle at 40% 30%, rgba(244,205,120,.26), rgba(14,12,10,.96));
-  box-shadow:0 0 42px rgba(226,172,75,.24);
+  background:radial-gradient(circle at 40% 30%, rgba(168,241,248,.26), rgba(14,12,10,.96));
+  box-shadow:0 0 42px rgba(79,216,235,.24);
   font-size:66px;font-weight:800;color:var(--gold-hi);
 }
 
@@ -421,7 +416,7 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 .faq-a{padding:0 20px 18px;color:var(--muted);font-size:13.8px;display:none;line-height:1.65}
 .faq-item.open .faq-a{display:block}
 
-footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 36px;color:var(--muted);font-size:13px}
+footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 36px;color:var(--muted);font-size:13px}
 .footer-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px}
 .footer-links{display:flex;gap:20px;flex-wrap:wrap}
 .footer-links a:hover{color:var(--gold-hi)}
@@ -445,7 +440,7 @@ footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 
   border-radius:10px;padding:11px 12px;font-size:13.5px;outline:none;
 }
 .field input:focus{border-color:var(--gold)}
-.box-info{background:rgba(226,172,75,.07);border:1px solid rgba(226,172,75,.28);border-radius:12px;padding:14px;font-size:13px;margin:12px 0}
+.box-info{background:rgba(79,216,235,.07);border:1px solid rgba(79,216,235,.28);border-radius:12px;padding:14px;font-size:13px;margin:12px 0}
 .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;word-break:break-all}
 .toast{
   position:fixed;bottom:22px;right:22px;z-index:200;
@@ -473,7 +468,7 @@ footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 
 <header class="nav">
   <div class="container nav-inner">
     <a href="#" class="brand">
-      <span class="brand-mark">N</span>
+      <span class="brand-mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="6 2 88 90" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"><path d="M71 23.2A34 34 0 1 1 29 23.2" stroke="#4FD8EB"/><path d="M38 64V38L62 64V10" stroke="#E8F3F6"/></g></svg></span>
       <span>NEVERDARK.</span>
     </a>
     <nav class="nav-links">
@@ -696,12 +691,12 @@ footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 
         Install the app on your device and paste your Account Key (or create one inside the app) to connect in seconds.
       </p>
       <div class="dl-buttons">
-        <a id="apkDownloadBtn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-35" class="dl-btn" download>
+        <a id="apkDownloadBtn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39" class="dl-btn" download>
           <span style="font-size:26px">🤖</span>
           <div>
             <small id="apkMeta" data-i18n="dl_android_sub">For Android · APK</small>
             <strong data-i18n="dl_android_btn">Download APK</strong>
-            <small id="apkVer" style="display:block;opacity:.75">v2.0.0 (build 35)</small>
+            <small id="apkVer" style="display:block;opacity:.75">v2.0.0 (build 39)</small>
           </div>
         </a>
         <a class="dl-btn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-payment-preview-2.0.0-36.apk" download>Payment preview APK (build 36)</a>
@@ -746,7 +741,7 @@ footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 
 <footer>
   <div class="container footer-row">
     <div class="brand">
-      <span class="brand-mark" style="width:30px;height:30px;font-size:14px">N</span>
+      <span class="brand-mark brand-mark-small"><svg xmlns="http://www.w3.org/2000/svg" viewBox="6 2 88 90" aria-hidden="true" focusable="false"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"><path d="M71 23.2A34 34 0 1 1 29 23.2" stroke="#4FD8EB"/><path d="M38 64V38L62 64V10" stroke="#E8F3F6"/></g></svg></span>
       <span>NEVERDARK.</span>
     </div>
     <div class="footer-links">
@@ -848,7 +843,7 @@ footer{margin-top:68px;border-top:1px solid rgba(216,166,72,.16);padding:28px 0 
     <div class="box-info">
       <div><strong>Control Plane:</strong> <span class="mono">https://api.otsi.cc</span></div>
       <div style="margin-top:6px"><strong>Telegram Support:</strong> <span class="mono">@neverdark_pay_bot</span></div>
-      <div style="margin-top:6px"><strong>Direct APK:</strong> <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-35" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
+      <div style="margin-top:6px"><strong>Direct APK:</strong> <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
     </div>
   </div>
 </div>
@@ -1672,8 +1667,8 @@ function drawSpark(){
   const pts = [28,36,33,54,48,68,62,84,96,79,88,92];
   ctx.clearRect(0,0,cv.width,cv.height);
   const grad = ctx.createLinearGradient(0,0,0,cv.height);
-  grad.addColorStop(0,'rgba(226,172,75,0.38)');
-  grad.addColorStop(1,'rgba(226,172,75,0.0)');
+  grad.addColorStop(0,'rgba(79,216,235,0.38)');
+  grad.addColorStop(1,'rgba(79,216,235,0.0)');
   ctx.beginPath();
   pts.forEach((v,i)=>{
     const x = (i/(pts.length-1))*cv.width;

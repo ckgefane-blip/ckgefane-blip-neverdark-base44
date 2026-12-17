@@ -1,11 +1,15 @@
 package transportmanager
 
 import (
+	"bytes"
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,9 +47,10 @@ type ConnectionSnapshot struct {
 var (
 	// mu serialises engine operations (start, stop, handoff). They can take
 	// several seconds while routes are tried, so Status() does not use it.
-	mu           sync.Mutex
-	xrayInstance *core.Instance
-	tunRunning   bool
+	mu             sync.Mutex
+	xrayInstance   *core.Instance
+	tunRunning     bool
+	activeRouteKey string
 
 	// stateMu guards the reported state only; it is never held across I/O.
 	stateMu          sync.Mutex
@@ -57,7 +62,7 @@ var (
 	currentLatencyMs int64
 
 	dialerHookOnce  sync.Once
-	activeProtector atomic.Value // stores SocketProtector
+	activeProtector atomic.Pointer[SocketProtector]
 )
 
 // setState updates the reported state in one step.
@@ -77,27 +82,39 @@ func setRoute(protocol, label string) {
 	currentLabel = label
 }
 
-type noopProtector struct{}
+func setActiveProtector(p SocketProtector) {
+	if p == nil {
+		activeProtector.Store(nil)
+		return
+	}
+	activeProtector.Store(&p)
+}
 
-func (noopProtector) Protect(int32) bool { return true }
+func clearActiveProtector() {
+	activeProtector.Store(nil)
+}
+
+func protectRawFd(fd uintptr) error {
+	ptr := activeProtector.Load()
+	if ptr == nil || *ptr == nil {
+		return errors.New("dialer aborted: SocketProtector is nil (service stopped or uninitialized)")
+	}
+	if !(*ptr).Protect(int32(fd)) {
+		return errors.New("dialer aborted: Android VpnService.protect() returned false")
+	}
+	return nil
+}
 
 func ensureDialerHook() {
 	dialerHookOnce.Do(func() {
 		_ = internet.RegisterDialerController(func(network, address string, c syscall.RawConn) error {
-			val := activeProtector.Load()
-			if val == nil {
-				return nil
-			}
-			protector, ok := val.(SocketProtector)
-			if !ok || protector == nil {
-				return nil
-			}
 			var protectErr error
+			var fdVal uintptr
 			err := c.Control(func(fd uintptr) {
-				if !protector.Protect(int32(fd)) {
-					protectErr = errors.New("VpnService.protect() returned false")
-				}
+				fdVal = fd
+				protectErr = protectRawFd(fd)
 			})
+			log.Printf("dialer protect: net=%s addr=%s fd=%d ctrlErr=%v protectErr=%v", network, address, fdVal, err, protectErr)
 			if err != nil {
 				return err
 			}
@@ -127,7 +144,13 @@ func RecommendedBackoffMs(consecutiveFailures int32, survivalMode string) int64 
 const maxRoutesPerStart = 4
 
 // routeVerifyTimeout bounds one end-to-end check through the running tunnel.
-const routeVerifyTimeout = 10 * time.Second
+const routeVerifyTimeout = 15 * time.Second
+
+const (
+	defaultTunnelMTU      = 1400
+	minVerifyPayloadBytes = 65536
+	socks5ListenAddr      = "127.0.0.1:10808"
+)
 
 // StartTunnel ranks the routes in rawConfig, then brings them up best first and
 // keeps the first one that carries a real HTTPS request end to end. A route that
@@ -139,12 +162,19 @@ func StartTunnel(tunFd int32, mtu int32, rawConfig string, protector SocketProte
 
 	stopLocked()
 
+	tunFdOwned := tunFd > 0
+	defer func() {
+		if tunFdOwned {
+			closeTunFD(tunFd)
+		}
+	}()
+
 	if tunFd <= 0 {
 		setState("ERROR", false, 0, "invalid TUN file descriptor")
 		return errors.New("invalid TUN file descriptor")
 	}
 	if mtu <= 0 {
-		mtu = 1400
+		mtu = defaultTunnelMTU
 	}
 
 	candidates, err := ParseCandidateList(rawConfig)
@@ -153,29 +183,57 @@ func StartTunnel(tunFd int32, mtu int32, rawConfig string, protector SocketProte
 		return err
 	}
 
-	if protector != nil {
-		activeProtector.Store(protector)
-	} else {
-		activeProtector.Store(noopProtector{})
+	if protector == nil {
+		setState("ERROR", false, 0, "SocketProtector is required")
+		return errors.New("SocketProtector is required")
 	}
+	setActiveProtector(protector)
 	ensureDialerHook()
 
 	setState("HUNTING", false, 0, "")
-	order := defaultHunter.TryOrder(candidates, protector, nil)
+	// Fast path: if we already have a proven route with no recent tunnel failures,
+	// try it first immediately (<0.5s) and only probe all routes if it fails.
+	var order []*ParsedEndpoint
+	var fastWinner *ParsedEndpoint
+	now := time.Now()
+	defaultHunter.mu.Lock()
+	for _, ep := range candidates {
+		if st, ok := defaultHunter.health[endpointKey(ep)]; ok &&
+			st.Successes > 0 && st.Failures == 0 && st.TunnelFailures == 0 &&
+			!now.Before(st.CooldownUntil) && !now.Before(st.TunnelCooldownUntil) {
+			if fastWinner == nil || st.EwmaLatencyMs < defaultHunter.health[endpointKey(fastWinner)].EwmaLatencyMs {
+				fastWinner = ep
+			}
+		}
+	}
+	defaultHunter.mu.Unlock()
+	if fastWinner != nil {
+		order = append(order, fastWinner)
+		for _, ep := range candidates {
+			if ep != fastWinner {
+				order = append(order, ep)
+			}
+		}
+	} else {
+		order = defaultHunter.TryOrder(candidates, protector, nil)
+	}
 	if len(order) > maxRoutesPerStart {
 		order = order[:maxRoutesPerStart]
 	}
 
-	// tun2socks always points at the local Xray SOCKS port; the Xray instance
-	// behind it is swapped while routes are tried.
-	engine.Insert(&engine.Key{
-		Device:   fmt.Sprintf("fd://%d", tunFd),
-		Proxy:    "socks5://127.0.0.1:10808",
-		MTU:      int(mtu),
-		LogLevel: "error",
-	})
-	engine.Start()
-	tunRunning = true
+	// Defer tun2socks startup until Route Hunter finishes probing so background
+	// app traffic does not flood 127.0.0.1:10808 during route verification.
+	startTun := func() {
+		engine.Insert(&engine.Key{
+			Device:   fmt.Sprintf("fd://%d", tunFd),
+			Proxy:    "socks5://127.0.0.1:10808",
+			MTU:      int(mtu),
+			LogLevel: "error",
+		})
+		engine.Start()
+		tunRunning = true
+		tunFdOwned = false
+	}
 
 	var lastErr error
 	for i, ep := range order {
@@ -183,6 +241,9 @@ func StartTunnel(tunFd int32, mtu int32, rawConfig string, protector SocketProte
 		setRoute(ep.Protocol, ep.Label)
 		setState("CONNECTING", false, 0, "")
 
+		if r := rungOf(ep.Label); r == "R1" || r == "R4" {
+			log.Printf("Xray config (%s): %s", ep.Label, redactUUIDs(ep.XrayJSON))
+		}
 		inst, err := startXray(ep)
 		if err != nil {
 			lastErr = err
@@ -196,25 +257,39 @@ func StartTunnel(tunFd int32, mtu int32, rawConfig string, protector SocketProte
 		xrayInstance = inst
 
 		setState("VERIFYING", false, 0, "")
-		latency, verifyErr := probeSocks5Route("127.0.0.1:10808", "1.1.1.1:443", routeVerifyTimeout)
+		latency, verifyErr := probeSocks5PayloadLadder(socks5ListenAddr, minVerifyPayloadBytes, 12*time.Second)
+		log.Printf("Route Hunter candidate %s (%s): latency=%dms err=%v", ep.Label, ep.Protocol, latency, verifyErr)
 		if verifyErr == nil {
-			defaultHunter.recordTunnelSuccess(endpointKey(ep), latency)
+			activeRouteKey = endpointKey(ep)
+			defaultHunter.recordTunnelSuccess(activeRouteKey, latency)
+			startTun()
 			setState("CONNECTED", true, latency, "")
 			return nil
 		}
 		lastErr = verifyErr
 		// Cool this route down so the next hunt tries the others first.
 		defaultHunter.recordTunnelFailure(endpointKey(ep), time.Now())
-		if !last {
-			_ = inst.Close()
-			xrayInstance = nil
-		}
+		_ = inst.Close()
+		xrayInstance = nil
 	}
 
-	// Nothing carried traffic. Keep the last route running so the watchdog can
-	// re-check it, and report the truth.
-	setState("DEGRADED", false, 0, fmt.Sprintf("route verification failed on %d route(s): %v", len(order), lastErr))
-	return nil
+	// Nothing carried traffic: do NOT start tun2socks on a dead route;
+	// defer closes tunFd cleanly and return error directly so no watchdog runs on 10808.
+	errMsg := fmt.Sprintf("route verification failed on %d route(s): %v", len(order), lastErr)
+	setState("DEGRADED", false, 0, errMsg)
+	return errors.New(errMsg)
+}
+
+func redactUUIDs(s string) string {
+	// Mask standard 36-char UUIDs in logs.
+	out := []byte(s)
+	for i := 0; i+36 <= len(out); i++ {
+		if out[i+8] == '-' && out[i+13] == '-' && out[i+18] == '-' && out[i+23] == '-' {
+			copy(out[i:i+36], "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX")
+			i += 35
+		}
+	}
+	return string(out)
 }
 
 func startXray(ep *ParsedEndpoint) (*core.Instance, error) {
@@ -238,6 +313,7 @@ func StopTunnel() {
 	mu.Lock()
 	defer mu.Unlock()
 	stopLocked()
+	clearActiveProtector()
 }
 
 func stopLocked() {
@@ -252,6 +328,13 @@ func stopLocked() {
 	setState("DISCONNECTED", false, 0, "")
 }
 
+// MarkCurrentRouteBroken penalizes the active route so the next hunt skips it.
+func MarkCurrentRouteBroken() {
+	if activeRouteKey != "" {
+		defaultHunter.recordTunnelFailure(activeRouteKey, time.Now())
+	}
+}
+
 // NotifyNetworkChange re-verifies the tunnel route after a Wi-Fi <-> Cellular handoff.
 func NotifyNetworkChange() string {
 	mu.Lock()
@@ -264,7 +347,7 @@ func NotifyNetworkChange() string {
 	}
 
 	setState("RECONNECTING", false, 0, "")
-	latency, err := probeSocks5Route("127.0.0.1:10808", "1.1.1.1:443", routeVerifyTimeout)
+	latency, err := probeSocks5PayloadLadder(socks5ListenAddr, minVerifyPayloadBytes, 5*time.Second)
 	if err != nil {
 		setState("DEGRADED", false, 0, fmt.Sprintf("handoff probe failed: %v", err))
 		return "DEGRADED"
@@ -396,6 +479,180 @@ func probeSocks5Route(proxyAddr, targetAddr string, timeout time.Duration) (int6
 		lat = 1
 	}
 	return lat, nil
+}
+
+type payloadProbeTarget struct {
+	url      string
+	useRange bool
+	minBytes int64
+}
+
+var defaultPayloadTargets = []payloadProbeTarget{
+	{
+		url:      "https://1.1.1.1/cdn-cgi/trace",
+		useRange: false,
+		minBytes: 64,
+	},
+	{
+		url:      "https://www.youtube.com/",
+		useRange: false,
+		minBytes: 4096,
+	},
+	{
+		url:      "https://dl.google.com/dl/android/studio/ide-zips/2024.1.1.11/android-studio-2024.1.1.11-linux.tar.gz",
+		useRange: true,
+		minBytes: 65536,
+	},
+}
+
+func probeSocks5PayloadLadder(proxyAddr string, minBytes int64, perTargetTimeout time.Duration) (int64, error) {
+	var lastErr error
+	for _, target := range defaultPayloadTargets {
+		need := minBytes
+		if target.minBytes > 0 && (need <= 0 || target.minBytes < need) {
+			need = target.minBytes
+		}
+		lat, err := probeSocks5PayloadWithRange(proxyAddr, target.url, need, perTargetTimeout, target.useRange)
+		if err == nil {
+			return lat, nil
+		}
+		lastErr = err
+		log.Printf("probeSocks5PayloadLadder target=%s failed: %v", target.url, err)
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no payload probe targets configured")
+	}
+	return 0, lastErr
+}
+
+func probeSocks5Payload(proxyAddr, targetURL string, minBytes int64, timeout time.Duration) (int64, error) {
+	return probeSocks5PayloadWithRange(proxyAddr, targetURL, minBytes, timeout, false)
+}
+
+func probeSocks5PayloadWithRange(proxyAddr, targetURL string, minBytes int64, timeout time.Duration, useRange bool) (int64, error) {
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	dialer := &net.Dialer{Timeout: timeout}
+	transport := &http.Transport{
+		DialTLSContext: func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dialer.DialContext(dialCtx, "tcp", proxyAddr)
+			if err != nil {
+				return nil, fmt.Errorf("stage=socks5_dial elapsed_ms=%d: %w", time.Since(start).Milliseconds(), err)
+			}
+			if deadline, ok := dialCtx.Deadline(); ok {
+				_ = conn.SetDeadline(deadline)
+			}
+			if err := socks5ConnectDomain(conn, addr); err != nil {
+				_ = conn.Close()
+				return nil, fmt.Errorf("stage=socks5_dial elapsed_ms=%d: %w", time.Since(start).Milliseconds(), err)
+			}
+			host, _, _ := net.SplitHostPort(addr)
+			tlsConn := tls.Client(conn, &tls.Config{
+				ServerName: host,
+				MinVersion: tls.VersionTLS12,
+				NextProtos: []string{"h2", "http/1.1"},
+			})
+			if err := tlsConn.HandshakeContext(dialCtx); err != nil {
+				_ = conn.Close()
+				return nil, fmt.Errorf("stage=tls_handshake elapsed_ms=%d: %w", time.Since(start).Milliseconds(), err)
+			}
+			return tlsConn, nil
+		},
+		ForceAttemptHTTP2:     true,
+		DisableKeepAlives:     true,
+		TLSHandshakeTimeout:   timeout,
+		ResponseHeaderTimeout: timeout,
+	}
+	defer transport.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return 0, fmt.Errorf("stage=http_headers elapsed_ms=%d: %w", time.Since(start).Milliseconds(), err)
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	if useRange && minBytes > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", minBytes-1))
+	}
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		return 0, fmt.Errorf("stage=http_headers elapsed_ms=%d: %w", time.Since(start).Milliseconds(), err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, fmt.Errorf("stage=http_headers elapsed_ms=%d: unexpected HTTP status %d from %s", time.Since(start).Milliseconds(), resp.StatusCode, targetURL)
+	}
+
+	var buf bytes.Buffer
+	buf.Grow(int(minBytes))
+	n, readErr := io.Copy(&buf, io.LimitReader(resp.Body, minBytes))
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return 0, fmt.Errorf("stage=body_64kb elapsed_ms=%d bytes_read=%d: %w", time.Since(start).Milliseconds(), n, readErr)
+	}
+	if n < minBytes {
+		return 0, fmt.Errorf("stage=body_64kb elapsed_ms=%d bytes_read=%d expected=%d", time.Since(start).Milliseconds(), n, minBytes)
+	}
+	lat := time.Since(start).Milliseconds()
+	if lat < 1 {
+		lat = 1
+	}
+	log.Printf("probeSocks5Payload stage=ok target=%s bytes=%d latency=%dms", targetURL, n, lat)
+	return lat, nil
+}
+
+func socks5ConnectDomain(conn net.Conn, hostPort string) error {
+	host, portStr, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		return err
+	}
+	var portNum int
+	if _, err := fmt.Sscanf(portStr, "%d", &portNum); err != nil || portNum <= 0 || portNum > 65535 {
+		return fmt.Errorf("invalid target port %q", portStr)
+	}
+	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
+		return err
+	}
+	authResp := make([]byte, 2)
+	if _, err := io.ReadFull(conn, authResp); err != nil {
+		return err
+	}
+	if authResp[0] != 0x05 || authResp[1] != 0x00 {
+		return fmt.Errorf("socks5 auth rejected: %x", authResp)
+	}
+	if len(host) > 255 {
+		return errors.New("socks5 target host too long")
+	}
+	reqBuf := make([]byte, 0, 4+1+len(host)+2)
+	reqBuf = append(reqBuf, 0x05, 0x01, 0x00, 0x03, byte(len(host)))
+	reqBuf = append(reqBuf, host...)
+	reqBuf = append(reqBuf, byte(portNum>>8), byte(portNum&0xff))
+	if _, err := conn.Write(reqBuf); err != nil {
+		return err
+	}
+	repHead := make([]byte, 4)
+	if _, err := io.ReadFull(conn, repHead); err != nil {
+		return err
+	}
+	if repHead[0] != 0x05 || repHead[1] != 0x00 {
+		return fmt.Errorf("socks5 CONNECT failed with code 0x%02x", repHead[1])
+	}
+	switch repHead[3] {
+	case 0x01:
+		_, err = io.ReadFull(conn, make([]byte, 6))
+	case 0x04:
+		_, err = io.ReadFull(conn, make([]byte, 18))
+	case 0x03:
+		lenBuf := make([]byte, 1)
+		if _, err = io.ReadFull(conn, lenBuf); err != nil {
+			return err
+		}
+		_, err = io.ReadFull(conn, make([]byte, int(lenBuf[0])+2))
+	default:
+		return fmt.Errorf("unsupported socks5 ATYP 0x%02x", repHead[3])
+	}
+	return err
 }
 
 // probeServerName maps the probe target to the name its certificate serves.
