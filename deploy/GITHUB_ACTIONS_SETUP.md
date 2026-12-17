@@ -153,3 +153,19 @@ adapts via `neverdark-deploy.conf` paths after any move.
 - Backup/restore: manual `.bak-*` only; no off-host backup or restore drill.
 - Duplicate `TELEGRAM_BOT_TOKEN` note is resolved in phase-0B (single
   production token) — HANDOVER should say so.
+
+## Workflow file placement (one-time)
+
+The workflow source is committed at
+`deploy/github-actions/deploy-backend.yml` because the automation
+integration that pushed it lacks GitHub `workflows` permission
+(`403 Resource not accessible by integration` on `.github/workflows/`).
+Activate it once, either:
+
+- GitHub web UI: create file `.github/workflows/deploy-backend.yml`
+  with the exact contents of `deploy/github-actions/deploy-backend.yml`, or
+- `git mv deploy/github-actions/deploy-backend.yml .github/workflows/`
+  from a local clone and push, or
+- grant the GitHub App `workflows` permission and re-push.
+
+Until then the workflow does not exist in Actions and nothing can run.
