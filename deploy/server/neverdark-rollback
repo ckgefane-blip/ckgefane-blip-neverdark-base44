@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
-# neverdark-rollback — restore a timestamped backup made by neverdark-deploy.
+# neverdark-rollback — user-level Passenger rollback (no root/sudo/systemd).
 # Usage: neverdark-rollback [backup-dir-name]   (default: latest)
-# Restarts only the backend unit; Xray untouched. Never prints secrets.
+# Restores backed-up binary, restarts Passenger, verifies public health.
+# Live env/data preserved (restored only if missing). Never prints secrets.
 set -euo pipefail
 
-CONF=/etc/neverdark-deploy.conf
-BACKEND_DIR=/opt/neverdark/backend
-BACKUP_ROOT=/opt/neverdark/backups
-SERVICE=neverdark-backend
-HEALTH_PORT=8080
-HEALTH_PATH=/health
-APP_USER=neverdark
+CONF="${HOME}/otsi-vpn/deploy-tools/neverdark-deploy.conf"
+APP_DIR="${HOME}/otsi-vpn"
+BACKUP_ROOT="${HOME}/otsi-vpn/backups"
+ENV_FILE="${HOME}/private_vpn/neverdark.env"
+DATA_DIR="${HOME}/private_vpn/neverdark-data"
+HEALTH_URL="https://api.otsi.cc/health"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF"
 
-BIN="$BACKEND_DIR/neverdark-backend"
-HEALTH_URL="http://127.0.0.1:${HEALTH_PORT}${HEALTH_PATH}"
-
-if [ -n "${1:-}" ]; then
-  BACKUP="$BACKUP_ROOT/$1"
+BIN="$APP_DIR/neverdark-backend"
+if [ -n "${1:-}" ]; then BACKUP="$BACKUP_ROOT/$1"
 else
-  BACKUP="$(ls -1dt "$BACKUP_ROOT"/*/ 2>/dev/null | head -1 || true)"
-  BACKUP="${BACKUP%/}"
+  BACKUP="$(ls -1dt "$BACKUP_ROOT"/*/ 2>/dev/null | head -1 || true)"; BACKUP="${BACKUP%/}"
 fi
 [ -n "$BACKUP" ] && [ -d "$BACKUP" ] || { echo "no backup found under $BACKUP_ROOT" >&2; exit 1; }
 [ -f "$BACKUP/neverdark-backend" ] || { echo "backup has no binary: $BACKUP" >&2; exit 1; }
@@ -32,17 +28,17 @@ if [ -f "$BACKUP/MANIFEST.sha256" ]; then
 fi
 
 echo "rolling back from: $BACKUP"
-install -o "$APP_USER" -g "$APP_USER" -m 755 "$BACKUP/neverdark-backend" "$BIN.tmp"
-mv -f "$BIN.tmp" "$BIN"
-# Config/data are preserved in place by default; restore copies only if the
-# live ones are missing, so newer payment/subscription records are not lost.
-[ -f "$BACKEND_DIR/.env" ] || { [ -f "$BACKUP/.env" ] && cp -a "$BACKUP/.env" "$BACKEND_DIR/.env"; }
-[ -d "$BACKEND_DIR/data" ] || { [ -d "$BACKUP/data" ] && cp -a "$BACKUP/data" "$BACKEND_DIR/data"; }
+install -m 755 "$BACKUP/neverdark-backend" "$BIN.new"
+mv -f "$BIN.new" "$BIN"
+[ -f "$ENV_FILE" ] || { [ -f "$BACKUP/neverdark.env" ] && cp -a "$BACKUP/neverdark.env" "$ENV_FILE" && chmod 600 "$ENV_FILE"; }
+[ -d "$DATA_DIR" ] || { [ -d "$BACKUP/neverdark-data" ] && cp -a "$BACKUP/neverdark-data" "$DATA_DIR"; }
 
-systemctl restart "$SERVICE"
+pkill -f "$BIN" 2>/dev/null || true
+pkill -f "lsnode:$APP_DIR/" 2>/dev/null || true
+mkdir -p "$APP_DIR/tmp" && touch "$APP_DIR/tmp/restart.txt"
 for i in $(seq 1 30); do
-  curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1 && { echo "rollback health OK: $HEALTH_URL"; exit 0; }
-  sleep 1
+  curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null 2>&1 && { echo "rollback health OK: $HEALTH_URL"; exit 0; }
+  sleep 2
 done
 echo "rollback health FAILED: $HEALTH_URL — manual intervention required" >&2
 exit 1

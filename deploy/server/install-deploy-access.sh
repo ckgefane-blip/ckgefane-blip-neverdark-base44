@@ -1,69 +1,52 @@
 #!/usr/bin/env bash
-# install-deploy-access.sh — run as root ON the production VPS, once.
-# Usage: sudo ./install-deploy-access.sh /path/to/neverdark_deploy.pub
-# Creates the restricted muse-deploy account, installs the root-owned
-# deploy/rollback scripts and a sudoers rule limited to exactly those two.
-# Idempotent. No server address hardcoded; no secrets handled here.
+# install-deploy-access.sh — USER-LEVEL setup on the Spaceship Passenger
+# host. No root, no sudo, no systemd (shared hosting reality).
+# Run as the hosting account user, from a copy of deploy/server/:
+#   ./install-deploy-access.sh /path/to/neverdark_deploy.pub
+# Installs: restricted authorized_keys entry, ~/otsi-vpn/{staging,backups,
+# deploy-tools}, deploy/rollback scripts. Idempotent. No secrets handled.
 set -euo pipefail
 
 PUBKEY_FILE="${1:-}"
 [ -n "$PUBKEY_FILE" ] && [ -f "$PUBKEY_FILE" ] || {
-  echo "usage: sudo $0 /path/to/neverdark_deploy.pub" >&2; exit 2; }
-[ "$(id -u)" -eq 0 ] || { echo "must run as root" >&2; exit 1; }
+  echo "usage: $0 /path/to/neverdark_deploy.pub" >&2; exit 2; }
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="${HOME}/otsi-vpn"
+[ -d "$APP_DIR" ] || { echo "app dir not found: $APP_DIR (verify Passenger layout first)" >&2; exit 1; }
 
-# 1. Dedicated deployment account (no password, no shell features needed).
-if ! id muse-deploy >/dev/null 2>&1; then
-  adduser --disabled-password --gecos "" muse-deploy
-fi
-install -d -m 700 -o muse-deploy -g muse-deploy /home/muse-deploy/.ssh
-# restrict = no forwarding, no PTY, no agent/X11; command execution only.
+# 1. Restricted key: no forwarding/PTY/agent; command execution only.
+#    NOTE: shared-hosting account is the app owner, so this key is
+#    account-level — protect the GitHub environment accordingly.
+install -d -m 700 "${HOME}/.ssh"
 KEY_LINE="restrict $(tr -d '\n' < "$PUBKEY_FILE")"
-touch /home/muse-deploy/.ssh/authorized_keys
-grep -qxF "$KEY_LINE" /home/muse-deploy/.ssh/authorized_keys \
-  || printf '%s\n' "$KEY_LINE" >> /home/muse-deploy/.ssh/authorized_keys
-chown muse-deploy:muse-deploy /home/muse-deploy/.ssh/authorized_keys
-chmod 600 /home/muse-deploy/.ssh/authorized_keys
+touch "${HOME}/.ssh/authorized_keys"
+grep -qxF "$KEY_LINE" "${HOME}/.ssh/authorized_keys" \
+  || printf '%s\n' "$KEY_LINE" >> "${HOME}/.ssh/authorized_keys"
+chmod 600 "${HOME}/.ssh/authorized_keys"
 
-# 2. Directories. Staging writable by muse-deploy; backend/backups root/app.
-install -d -m 755 /opt/neverdark /opt/neverdark/backend
-install -d -m 755 -o muse-deploy -g muse-deploy /opt/neverdark/staging
-install -d -m 700 /opt/neverdark/backups
-
-# 3. Root-owned restricted scripts (muse-deploy cannot modify them).
-install -o root -g root -m 755 "$SCRIPT_DIR/neverdark-deploy" /usr/local/sbin/neverdark-deploy
-install -o root -g root -m 755 "$SCRIPT_DIR/neverdark-rollback" /usr/local/sbin/neverdark-rollback
-
-# 4. Sudoers: ONLY the two scripts, nothing else.
-SUDOERS=/etc/sudoers.d/neverdark-deploy
-cat > "$SUDOERS.tmp" <<'EOF'
-muse-deploy ALL=(root) NOPASSWD: /usr/local/sbin/neverdark-deploy, /usr/local/sbin/neverdark-rollback
+# 2. Directories + scripts.
+install -d -m 755 "$APP_DIR/staging" "$APP_DIR/deploy-tools"
+install -d -m 700 "$APP_DIR/backups"
+install -m 755 "$SCRIPT_DIR/neverdark-deploy" "$APP_DIR/deploy-tools/neverdark-deploy"
+install -m 755 "$SCRIPT_DIR/neverdark-rollback" "$APP_DIR/deploy-tools/neverdark-rollback"
+if [ ! -f "$APP_DIR/deploy-tools/neverdark-deploy.conf" ]; then
+  cat > "$APP_DIR/deploy-tools/neverdark-deploy.conf" <<'EOF'
+# Paths only — NEVER secrets. Defaults match documented Passenger layout.
+# APP_DIR=$HOME/otsi-vpn
+# ENV_FILE=$HOME/private_vpn/neverdark.env
+# DATA_DIR=$HOME/private_vpn/neverdark-data
+# HEALTH_URL=https://api.otsi.cc/health
 EOF
-chmod 440 "$SUDOERS.tmp"
-visudo -cf "$SUDOERS.tmp"
-mv -f "$SUDOERS.tmp" "$SUDOERS"
-
-# 5. Optional config template (no secrets in this file).
-if [ ! -f /etc/neverdark-deploy.conf ]; then
-  cat > /etc/neverdark-deploy.conf <<'EOF'
-# NEVERDARK deploy script config — paths/ports only, NEVER secrets.
-BACKEND_DIR=/opt/neverdark/backend
-STAGING_DIR=/opt/neverdark/staging
-BACKUP_ROOT=/opt/neverdark/backups
-SERVICE=neverdark-backend
-HEALTH_PORT=8080
-HEALTH_PATH=/health
-APP_USER=neverdark
-EOF
-  chmod 644 /etc/neverdark-deploy.conf
+  chmod 644 "$APP_DIR/deploy-tools/neverdark-deploy.conf"
 fi
 
 cat <<'NEXT'
 Done. Next steps:
-  1. Confirm the backend unit exists: systemctl status neverdark-backend
-  2. Get this server's SSH host fingerprint (verify out-of-band):
-       ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-  3. In GitHub: create protected environment "production" and add the
-     DEPLOY_* environment secrets (see deploy/GITHUB_ACTIONS_SETUP.md).
+  1. Verify health: curl -fsS https://api.otsi.cc/health
+  2. Host fingerprint (from hosting panel/console if available, else
+     ssh-keyscan from your machine and verify out-of-band).
+  3. GitHub: protected environment "production" + DEPLOY_* secrets
+     (deploy/GITHUB_ACTIONS_SETUP.md). DEPLOY_USER = hosting account user,
+     DEPLOY_PORT = documented SSH port for this host.
   4. First workflow run: dry_run = true. Real deploy only after review.
 NEXT
