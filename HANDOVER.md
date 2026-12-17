@@ -10,6 +10,28 @@
 - **Validation reported for the integration.** `go vet ./...` and `go build` passed. The backend suite reported 52 passing tests using fake services. The reconciliation test recorded zero entitlement calls and one after explicit manual confirmation, including replay checks. Live Bybit validation is pending.
 - **Operational state.** Keep Bybit disabled (`BYBIT_ENABLED` defaults off) and Stars paused. This handover update requires no deploy, restart, or grants.
 
+## Payments through 17 December 2026
+
+**Operating instructions.** Keep `PAYMENTS_V2_ENABLED`, `BYBIT_ENABLED` and all provider switches off. Keep Telegram Stars paused. Only the owner may approve activation. Do not deploy, restart services, run live payment checks or issue grants as part of this handover.
+
+### Payment blueprint v1.2
+
+[`b7d6ce352cd0e13185d68eecdb747c74b7aed753`](https://github.com/ckgefane-blip/neverdark/commit/b7d6ce352cd0e13185d68eecdb747c74b7aed753) added the payment API for catalogue lookup, idempotent order creation, status, cancellation, crypto claims and account linking. It also added signed webhook verification and deduplication, rate limits, admin actions, review and expiry handling, plan changes, reminders and bot authentication. The lava.top card/SBP, CryptoBot and NGN adapters require configuration and live validation.
+
+### Owner approval, claims and runtime fixes
+
+[`c5ae29a5b644c158bf3a0c4fed806ecdd3bf603a`](https://github.com/ckgefane-blip/neverdark/commit/c5ae29a5b644c158bf3a0c4fed806ecdd3bf603a) connected the following paths.
+
+- **Crypto claims.** The order stores `TxID` and the persisted `TxOwner` index associates it with one order. Retrying that order is safe. Reusing the transaction on another order returns HTTP 409 with `TX_ALREADY_USED`. A matching successful Bybit deposit advances the same order to `PAID_ELIGIBLE`. Access and expiry stay unchanged until owner approval.
+- **Owner approval.** `Server.bp()` wires `ManualActivator` to `bpManualActivate`. It copies the same order ID and transaction hash into `PayService`, preserves `HashOwner` deduplication and calls `PayService.Confirm`. The handler test verifies that retrying approval leaves the expiry unchanged, with one grant and one ledger sale in the fake system.
+- **Scheduler.** The backend starts `RunScheduler`. Each enabled `Tick` reconciles provider orders and crypto claims and sweeps expired orders. `PAY_RECONCILE_INTERVAL_SECONDS` defaults to 300. With the master switch off, the tick does nothing.
+- **Telegram.** The router dispatches `pay:` callbacks with inline buttons for linked users when payments v2 is enabled. Disabled callbacks create no orders. Tests cover enabled, unlinked and disabled cases.
+
+**Local verification at c5ae29a5.** Backend vet and build passed. The uncached suite passed 62 tests with zero failures, up from 58 before the four wiring tests. These tests used fake services. Live transfers, provider credentials and production entitlement behavior remain unverified.
+
+See the [payment blueprint build report](reports/PAYMENTS_BLUEPRINT_BUILD.md) for remaining work, including provider approvals, pricing, app integration, bot hosting, storage and retention decisions. The December 3 notes below are historical. Follow the operating instructions above for payments.
+
+
 ## December 3 operational reference
 
 **Status recorded:** 2026-12-03
