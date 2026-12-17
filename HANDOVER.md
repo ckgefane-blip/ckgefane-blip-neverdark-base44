@@ -1,7 +1,18 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
-**Last Updated:** 2026-12-03  
-**Current Live App Version:** `2.0.0+32`  
+**Last updated:** 2026-12-17 (MSK)
+
+## Build 2060 and Bybit status
+
+- **Android build 2060** was built locally with the `--build-number=2060` override. The published VPN source snapshot is [`7b602710765217f5c2ab638d942f78eba2ab8812`](https://github.com/ckgefane-blip/neverdark/commit/7b602710765217f5c2ab638d942f78eba2ab8812). Its `app/pubspec.yaml` declares `2.0.0+55`. The snapshot-to-APK match has not been independently verified.
+- **Live release reference.** The December 3 handover recorded `2.0.0+32` as live. Build 2060 is a local build. The current live version was not verified for this update.
+- **Bybit reconciliation** landed in [`a551079f83378cf66b683e52d9a80b3c48ae7731`](https://github.com/ckgefane-blip/neverdark/commit/a551079f83378cf66b683e52d9a80b3c48ae7731). The backend adds a Bybit client and reconciliation flow, initialized in `backend/main.go` and exposed through the Telegram `/bybitcheck` command. Reconciliation checks transfer status, coin, and amount, rejects already claimed transfers, and never grants access. Activation remains explicit through `PayService.Confirm`.
+- **Validation reported for the integration.** `go vet ./...` and `go build` passed. The backend suite reported 52 passing tests using fake services. The reconciliation test recorded zero entitlement calls and one after explicit manual confirmation, including replay checks. Live Bybit validation is pending.
+- **Operational state.** Keep Bybit disabled (`BYBIT_ENABLED` defaults off) and Stars paused. This handover update requires no deploy, restart, or grants.
+
+## December 3 operational reference
+
+**Status recorded:** 2026-12-03
 **Workspace Root:** `D:\OTSI-Workspace\NEVERDARK`  
 **Live Control Plane:** `https://api.otsi.cc`  
 **Live APK Download:** `https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk`  
