@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# neverdark-rollback — restore a timestamped backup made by neverdark-deploy.
+# Usage: neverdark-rollback [backup-dir-name]   (default: latest)
+# Restarts only the backend unit; Xray untouched. Never prints secrets.
+set -euo pipefail
+
+CONF=/etc/neverdark-deploy.conf
+BACKEND_DIR=/opt/neverdark/backend
+BACKUP_ROOT=/opt/neverdark/backups
+SERVICE=neverdark-backend
+HEALTH_PORT=8080
+HEALTH_PATH=/health
+APP_USER=neverdark
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+
+BIN="$BACKEND_DIR/neverdark-backend"
+HEALTH_URL="http://127.0.0.1:${HEALTH_PORT}${HEALTH_PATH}"
+
+if [ -n "${1:-}" ]; then
+  BACKUP="$BACKUP_ROOT/$1"
+else
+  BACKUP="$(ls -1dt "$BACKUP_ROOT"/*/ 2>/dev/null | head -1 || true)"
+  BACKUP="${BACKUP%/}"
+fi
+[ -n "$BACKUP" ] && [ -d "$BACKUP" ] || { echo "no backup found under $BACKUP_ROOT" >&2; exit 1; }
+[ -f "$BACKUP/neverdark-backend" ] || { echo "backup has no binary: $BACKUP" >&2; exit 1; }
+if [ -f "$BACKUP/MANIFEST.sha256" ]; then
+  ( cd "$BACKUP" && sha256sum -c MANIFEST.sha256 >/dev/null ) \
+    || { echo "backup manifest verification failed: $BACKUP" >&2; exit 1; }
+  echo "backup manifest OK"
+fi
+
+echo "rolling back from: $BACKUP"
+install -o "$APP_USER" -g "$APP_USER" -m 755 "$BACKUP/neverdark-backend" "$BIN.tmp"
+mv -f "$BIN.tmp" "$BIN"
+# Config/data are preserved in place by default; restore copies only if the
+# live ones are missing, so newer payment/subscription records are not lost.
+[ -f "$BACKEND_DIR/.env" ] || { [ -f "$BACKUP/.env" ] && cp -a "$BACKUP/.env" "$BACKEND_DIR/.env"; }
+[ -d "$BACKEND_DIR/data" ] || { [ -d "$BACKUP/data" ] && cp -a "$BACKUP/data" "$BACKEND_DIR/data"; }
+
+systemctl restart "$SERVICE"
+for i in $(seq 1 30); do
+  curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1 && { echo "rollback health OK: $HEALTH_URL"; exit 0; }
+  sleep 1
+done
+echo "rollback health FAILED: $HEALTH_URL — manual intervention required" >&2
+exit 1

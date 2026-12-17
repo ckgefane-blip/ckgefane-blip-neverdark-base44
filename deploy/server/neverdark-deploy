@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# neverdark-deploy — root-owned restricted deployment script.
+# Installed to /usr/local/sbin/neverdark-deploy (root:root 755) by
+# install-deploy-access.sh. The muse-deploy account may run ONLY this and
+# neverdark-rollback via sudo. Never prints env/secret values.
+# Usage: neverdark-deploy <commit-sha> [--check] [--allow-payments]
+set -euo pipefail
+
+CONF=/etc/neverdark-deploy.conf
+# Defaults; override in $CONF (KEY=VALUE, no secrets in that file).
+BACKEND_DIR=/opt/neverdark/backend
+STAGING_DIR=/opt/neverdark/staging
+BACKUP_ROOT=/opt/neverdark/backups
+SERVICE=neverdark-backend
+HEALTH_PORT=8080
+HEALTH_PATH=/health
+APP_USER=neverdark
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+
+SHA="${1:-}"
+CHECK=0
+ALLOW_PAYMENTS=0
+shift || true
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --allow-payments) ALLOW_PAYMENTS=1 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: neverdark-deploy <40-hex-commit-sha> [--check]" >&2; exit 2; }
+
+BIN="$BACKEND_DIR/neverdark-backend"
+ENV_FILE="$BACKEND_DIR/.env"
+STAGED="$STAGING_DIR/neverdark-backend"
+STAGED_SHA="$STAGING_DIR/neverdark-backend.sha256"
+HEALTH_URL="http://127.0.0.1:${HEALTH_PORT}${HEALTH_PATH}"
+
+health_ok() { curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; }
+wait_health() {
+  local i
+  for i in $(seq 1 30); do health_ok && return 0; sleep 1; done
+  return 1
+}
+
+echo "== neverdark-deploy sha=$SHA check=$CHECK service=$SERVICE"
+[ -d "$BACKEND_DIR" ] || { echo "backend dir missing: $BACKEND_DIR" >&2; exit 1; }
+systemctl cat "$SERVICE" >/dev/null 2>&1 || { echo "unit missing: $SERVICE" >&2; exit 1; }
+[ -f "$STAGED" ] && [ -f "$STAGED_SHA" ] || { echo "staged binary/checksum missing in $STAGING_DIR" >&2; exit 1; }
+( cd "$STAGING_DIR" && sha256sum -c neverdark-backend.sha256 >/dev/null ) \
+  || { echo "staged binary checksum mismatch" >&2; exit 1; }
+echo "staged binary checksum OK"
+
+# Payment-provider guard: refuse to deploy over an env that enables payments
+# unless explicitly allowed. Reads flag names only; never prints values.
+if [ "$ALLOW_PAYMENTS" -ne 1 ] && [ -f "$ENV_FILE" ]; then
+  for flag in PAYMENTS_V2_ENABLED BYBIT_ENABLED LAVA_ENABLED CRYPTOBOT_ENABLED NGN_PROVIDER_ENABLED; do
+    if grep -Eq "^[[:space:]]*${flag}=(true|1|yes|on)[[:space:]]*$" "$ENV_FILE"; then
+      echo "refusing: $flag is enabled in production env; rerun with --allow-payments only under explicit owner authorization" >&2
+      exit 1
+    fi
+  done
+fi
+echo "payment flags: disabled (Stars paused, providers off)"
+
+if [ "$CHECK" -eq 1 ]; then
+  systemctl is-active "$SERVICE" >/dev/null && echo "service active" || echo "service NOT active"
+  health_ok && echo "health OK: $HEALTH_URL" || { echo "health FAILED: $HEALTH_URL" >&2; exit 1; }
+  echo "check only: no swap, no restart performed"
+  exit 0
+fi
+
+TS="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP="$BACKUP_ROOT/$TS-$SHA"
+mkdir -p "$BACKUP"
+[ -f "$BIN" ] && cp -a "$BIN" "$BACKUP/neverdark-backend"
+[ -f "$ENV_FILE" ] && cp -a "$ENV_FILE" "$BACKUP/.env"
+[ -d "$BACKEND_DIR/data" ] && cp -a "$BACKEND_DIR/data" "$BACKUP/data"
+systemctl cat "$SERVICE" > "$BACKUP/$SERVICE.unit" 2>/dev/null || true
+( cd "$BACKUP" && find . -type f -exec sha256sum {} + > MANIFEST.sha256 )
+chmod 700 "$BACKUP"
+echo "backup: $BACKUP"
+
+rollback() {
+  echo "ROLLBACK to $BACKUP" >&2
+  [ -f "$BACKUP/neverdark-backend" ] && install -o "$APP_USER" -g "$APP_USER" -m 755 "$BACKUP/neverdark-backend" "$BIN.tmp" && mv -f "$BIN.tmp" "$BIN"
+  systemctl restart "$SERVICE" || true
+  wait_health && echo "rollback health OK" || echo "rollback health FAILED — manual intervention required" >&2
+}
+
+install -o "$APP_USER" -g "$APP_USER" -m 755 "$STAGED" "$BIN.tmp"
+mv -f "$BIN.tmp" "$BIN"
+systemctl restart "$SERVICE"
+if ! wait_health; then
+  echo "health check failed after deploy" >&2
+  rollback
+  exit 1
+fi
+echo "health OK: $HEALTH_URL"
+printf 'sha=%s\ntime_utc=%s\nbackup=%s\n' "$SHA" "$TS" "$BACKUP" > "$BACKEND_DIR/.deployed"
+echo "deployed $SHA; record: $BACKEND_DIR/.deployed"
