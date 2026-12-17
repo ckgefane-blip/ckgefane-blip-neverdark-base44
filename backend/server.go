@@ -20,6 +20,7 @@ type Server struct {
 	atlas       *AtlasAggregator
 	ledger      *ReliabilityLedger
 	adminSecret string
+	bpSvc       *bpService
 	hookSecret  string
 	trialIPs    *trialIPLimiter
 }
@@ -94,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/weather/report", s.handleWeatherReport)
 	mux.HandleFunc("/v1/public/catalog", s.handlePublicCatalog)
 	mux.HandleFunc("/v1/egress", s.handleEgressCheck)
+	s.registerBlueprintPayments(mux)
 	s.registerControlPlaneV1(mux)
 	s.registerNexusControlV1(mux)
 	mux.HandleFunc("/", s.handleLandingPage)
