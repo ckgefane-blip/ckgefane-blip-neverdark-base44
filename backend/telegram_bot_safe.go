@@ -405,6 +405,10 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 		// Even when `/start <orderId>` is sent, payments are OFF: never send an invoice.
 		b.sendText(chatID, safeBotWelcomePrompt)
 		return "cmd_start"
+	case "/bybitcheck":
+		// Reconcile-only: never grants, never invoices. Flag default off.
+		b.sendText(chatID, handleBybitCheckCommand(arg))
+		return "cmd_bybitcheck"
 	case "/id":
 		b.sendText(chatID, fmt.Sprintf("Your Telegram ID: %d", userID))
 		return "cmd_id"

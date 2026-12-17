@@ -28,6 +28,7 @@ func main() {
 		defer close(stop)
 		go srv.paySvc.RunExpiry(stop, time.Minute)
 	}
+	globalBybit = newBybitReconcilerFromEnv(srv.paySvc) // BYBIT_ENABLED default off
 	StartTelegramBotIfConfigured(store)
 	log.Printf("NEVERDARK Control Plane listening on :%s (data=%s)", port, dataPath)
 	address := ":" + port
