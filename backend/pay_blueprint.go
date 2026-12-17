@@ -384,6 +384,7 @@ type bpOrder struct {
 	Client         string     `json:"client"`
 	State          string     `json:"state"`
 	SenderUID      string     `json:"sender_uid,omitempty"`
+	TxID           string     `json:"tx_id,omitempty"`
 	Note           string     `json:"note,omitempty"`
 	IdempotencyKey string     `json:"idempotency_key"`
 	ReturnURL      string     `json:"return_url,omitempty"`
@@ -414,7 +415,8 @@ type bpLink struct {
 
 type bpState struct {
 	Orders  map[string]*bpOrder `json:"orders"`
-	Events  map[string]string   `json:"events"` // provider|event_id -> body hash
+	Events  map[string]string   `json:"events"`   // provider|event_id -> body hash
+	TxOwner map[string]string   `json:"tx_owner"` // crypto tx id -> order id (dedupe)
 	Links   map[string]*bpLink  `json:"links"`
 	Audit   []bpAudit           `json:"audit"`
 	Invalid int                 `json:"invalid_signatures"`
@@ -427,8 +429,9 @@ type bpService struct {
 	providers map[string]bpProvider
 	state     *bpState
 	now       func() time.Time
-	// ManualActivator is the existing manual activation workflow hook.
-	// Nil in production wiring: accept then fails closed (no auto-grant).
+	// ManualActivator is the existing manual activation workflow hook,
+	// wired in Server.bp() to PayService.Confirm (same order ID).
+	// Nil only if PayService unavailable: accept then fails closed.
 	ManualActivator func(o *bpOrder, actor string) error
 	Alert           func(kind, orderCode string)
 	rates           map[string][]time.Time
@@ -437,7 +440,7 @@ type bpService struct {
 func newBPService(path string) (*bpService, error) {
 	s := &bpService{path: path, cfg: bpLoadConfig(), providers: bpProvidersFromEnv(),
 		now: time.Now, rates: map[string][]time.Time{},
-		state: &bpState{Orders: map[string]*bpOrder{}, Events: map[string]string{}, Links: map[string]*bpLink{}}}
+		state: &bpState{Orders: map[string]*bpOrder{}, Events: map[string]string{}, Links: map[string]*bpLink{}, TxOwner: map[string]string{}}}
 	if path != "" {
 		if b, err := os.ReadFile(path); err == nil {
 			_ = json.Unmarshal(b, s.state)
@@ -449,6 +452,9 @@ func newBPService(path string) (*bpService, error) {
 			}
 			if s.state.Links == nil {
 				s.state.Links = map[string]*bpLink{}
+			}
+			if s.state.TxOwner == nil {
+				s.state.TxOwner = map[string]string{}
 			}
 		}
 	}
@@ -713,6 +719,11 @@ func (s *bpService) AdminAccept(orderID, actor, reason string) (*bpOrder, error)
 		s.mu.Unlock()
 		return nil, errors.New("ORDER_NOT_FOUND")
 	}
+	if o.State == bpFulfilled {
+		cp := *o // idempotent retry: already granted exactly once
+		s.mu.Unlock()
+		return &cp, nil
+	}
 	if o.State != bpPaidElig && o.State != bpNeedsReview {
 		s.mu.Unlock()
 		return nil, errors.New("ORDER_NOT_PAYABLE")
@@ -793,6 +804,190 @@ func bpRemindersDue(expiresAt, now time.Time) []string {
 	return out
 }
 
+// bpWayForCurrency maps a blueprint currency onto an existing PayService
+// way (ledger/tolerance only; amount and currency stay as ordered).
+func bpWayForCurrency(currency string) string {
+	switch currency {
+	case "USDT":
+		return "usdt"
+	case "NGN":
+		return "ngn"
+	default: // RUB, USD
+		return "sbp"
+	}
+}
+
+// bpManualActivate is the production ManualActivator: it mirrors the
+// blueprint order into PayService under the SAME order ID (claimed state,
+// no grant yet) and then runs the existing owner-confirmed activation
+// (PayService.Confirm), which is idempotent on an already-active order.
+func (s *Server) bpManualActivate(o *bpOrder, actor string) error {
+	if s.paySvc == nil {
+		return errors.New("manual activation unavailable")
+	}
+	now := time.Now().UTC()
+	s.paySvc.mu.Lock()
+	if existing, ok := s.paySvc.st.Orders[o.ID]; ok && existing.Status == PayActive {
+		s.paySvc.mu.Unlock()
+		return nil // retry: granted exactly once already
+	}
+	if o.TxID != "" {
+		if owner, taken := s.paySvc.st.HashOwner[o.TxID]; taken && owner != o.ID {
+			s.paySvc.mu.Unlock()
+			return ErrPayHashUsed
+		}
+		s.paySvc.st.HashOwner[o.TxID] = o.ID
+	}
+	s.paySvc.st.Orders[o.ID] = &PayOrder{
+		ID: o.ID, Code: o.Code, AccountKey: o.AccountRef, Plan: "1m",
+		Days: o.PeriodDays, Way: bpWayForCurrency(o.Currency),
+		Network: o.Method, Currency: o.Currency,
+		BaseMinor: o.AmountMinor, TotalMinor: o.AmountMinor,
+		Status: PayClaimed, CreatedAt: o.CreatedAt,
+		ExpiresAt: now.Add(72 * time.Hour), TxHash: o.TxID,
+		ClaimNote: "blueprint order " + o.Code,
+	}
+	err := s.paySvc.save()
+	s.paySvc.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	_, err = s.paySvc.Confirm(o.ID, actor, o.AmountMinor)
+	return err
+}
+
+// globalBP is wired once from main for bot pay: callbacks.
+var globalBP *bpService
+
+var ErrBPTxUsed = errors.New("TX_ALREADY_USED")
+
+// ClaimCrypto persists the supplied tx ID on the order and deduplicates it:
+// same ID + same order is an idempotent retry; same ID on a different
+// order is rejected. Returns the order copy.
+func (s *bpService) ClaimCrypto(orderID, senderUID, txID string) (*bpOrder, error) {
+	txID = strings.TrimSpace(txID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.state.Orders[orderID]
+	if o == nil {
+		return nil, errors.New("ORDER_NOT_FOUND")
+	}
+	if txID != "" {
+		if owner, taken := s.state.TxOwner[txID]; taken && owner != orderID {
+			return nil, ErrBPTxUsed
+		}
+		if o.TxID != "" && o.TxID != txID {
+			return nil, ErrBPTxUsed
+		}
+		s.state.TxOwner[txID] = orderID
+		o.TxID = txID
+	}
+	if senderUID != "" {
+		o.SenderUID = senderUID
+	}
+	s.auditLocked("customer", o, "crypto_claim", o.State, o.State, "")
+	if err := s.saveLocked(); err != nil {
+		return nil, err
+	}
+	cp := *o
+	return &cp, nil
+}
+
+// ReconcileCryptoTx applies provider reconciliation to one claimed order:
+// a Success USDT deposit with the exact claimed tx ID and amount marks it
+// PAID_ELIGIBLE (never a grant); amount mismatch goes to NEEDS_REVIEW.
+func (s *bpService) ReconcileCryptoTx(ctx context.Context, orderID string, lister bybitDepositLister) string {
+	s.mu.Lock()
+	o := s.state.Orders[orderID]
+	if o == nil || o.TxID == "" {
+		s.mu.Unlock()
+		return ""
+	}
+	txID, state := o.TxID, o.State
+	s.mu.Unlock()
+	if state == bpPaidElig || state == bpFulfilled {
+		return state
+	}
+	now := s.now().UTC()
+	deps, err := lister.ListInternalDeposits(ctx, "USDT", now.Add(-30*24*time.Hour), now)
+	if err != nil {
+		return state
+	}
+	for _, d := range deps {
+		if d.TxID != txID {
+			continue
+		}
+		if d.Status != bybitDepositSuccess || !strings.EqualFold(d.Coin, "USDT") {
+			return state // pending/failed: stay awaiting
+		}
+		return s.ApplyEvent("bybit_uid", bpEvent{
+			EventID: "bybit-tx-" + txID, OrderID: orderID, Status: "paid",
+			AmountMinor: d.AmountMinor, Currency: "USDT",
+		})
+	}
+	return state
+}
+
+// Tick is one scheduler pass: provider reconciliation + crypto-claim
+// reconciliation + expiry sweep. No-op unless PAYMENTS_V2_ENABLED is on.
+func (s *bpService) Tick(ctx context.Context) (checked, changed, expired int) {
+	if !s.cfg.MasterEnabled {
+		return 0, 0, 0
+	}
+	checked, changed = s.ReconcileOnce(ctx)
+	if globalBybit != nil && globalBybit.enabled && globalBybit.lister != nil {
+		s.mu.Lock()
+		var ids []string
+		for _, o := range s.state.Orders {
+			if o.State == bpAwaiting && o.TxID != "" {
+				ids = append(ids, o.ID)
+			}
+		}
+		s.mu.Unlock()
+		for _, id := range ids {
+			if st := s.ReconcileCryptoTx(ctx, id, globalBybit.lister); st == bpPaidElig || st == bpNeedsReview {
+				changed++
+			}
+		}
+	}
+	expired = s.ExpireSweep()
+	return checked, changed, expired
+}
+
+// RunScheduler ticks on an interval (PAY_RECONCILE_INTERVAL_SECONDS,
+// default 300) until stop closes. Tick itself is flag-gated.
+func (s *bpService) RunScheduler(stop <-chan struct{}, every time.Duration) {
+	if every <= 0 {
+		secs := 300
+		if v, err := strconv.Atoi(os.Getenv("PAY_RECONCILE_INTERVAL_SECONDS")); err == nil && v > 0 {
+			secs = v
+		}
+		every = time.Duration(secs) * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			s.Tick(context.Background())
+		}
+	}
+}
+
+// AccountForTelegram resolves a linked Telegram user to their account ref.
+func (s *bpService) AccountForTelegram(telegramID int64) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.state.Links {
+		if l.Used && l.TelegramID == telegramID && l.AccountRef != "" {
+			return l.AccountRef, true
+		}
+	}
+	return "", false
+}
+
 // ---- HTTP API (blueprint 10) ----
 
 func (s *Server) bp() *bpService {
@@ -802,6 +997,10 @@ func (s *Server) bp() *bpService {
 			path = filepath.Join(filepath.Dir(s.store.filePath), "pay_blueprint.json")
 		}
 		s.bpSvc, _ = newBPService(path)
+		if s.bpSvc != nil && s.paySvc != nil {
+			// Owner approval wired to existing manual activation flow.
+			s.bpSvc.ManualActivator = s.bpManualActivate
+		}
 	}
 	return s.bpSvc
 }
@@ -972,20 +1171,24 @@ func (s *Server) handleBPCryptoClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in)
 	bp := s.bp()
-	bp.mu.Lock()
-	ord := bp.state.Orders[o.ID]
-	if in.SenderUID != "" {
-		ord.SenderUID = in.SenderUID
+	ord, err := bp.ClaimCrypto(o.ID, in.SenderUID, in.TxID)
+	if err != nil {
+		if errors.Is(err, ErrBPTxUsed) {
+			bpErr(w, http.StatusConflict, "TX_ALREADY_USED")
+			return
+		}
+		bpErr(w, http.StatusBadRequest, "INVALID_REQUEST")
+		return
 	}
-	if in.TxID != "" {
-		ord.Note = "claim txid recorded"
-	}
-	bp.auditLocked("customer", ord, "crypto_claim", ord.State, ord.State, "")
-	_ = bp.saveLocked()
-	bp.mu.Unlock()
-	// Immediate check only; detection stays server-side (blueprint 11.2.8).
-	if globalBybit != nil {
-		_, _ = globalBybit.Reconcile(r.Context(), true)
+	// Reconcile this same order now; verified stops at PAID_ELIGIBLE.
+	if globalBybit != nil && globalBybit.enabled && globalBybit.lister != nil && ord.TxID != "" {
+		bp.ReconcileCryptoTx(r.Context(), ord.ID, globalBybit.lister)
+		bp.mu.Lock()
+		if cur := bp.state.Orders[ord.ID]; cur != nil {
+			cp := *cur
+			ord = &cp
+		}
+		bp.mu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, bpOrderJSON(ord))
 }

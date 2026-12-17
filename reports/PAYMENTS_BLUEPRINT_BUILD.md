@@ -88,3 +88,26 @@ Set PAYMENTS_V2_ENABLED=false (instant, no release). Code rollback:
 revert this commit; new files are pay_blueprint.go/_test.go plus 2 lines
 in server.go. Data file pay_blueprint.json can be deleted; no migration,
 existing payment data untouched.
+
+## Code-review gaps fixed (2026-12-17, on b7d6ce35)
+
+1. Owner approval wired: Server.bp() sets ManualActivator to
+   bpManualActivate, which mirrors the blueprint order into PayService
+   under the SAME order ID (claimed, TxHash carried, HashOwner dedupe)
+   and runs existing PayService.Confirm. AdminAccept retry is
+   idempotent. Handler test proves exactly one grant + one ledger sale.
+2. Crypto claims persist tx ID: bpOrder.TxID + bpState.TxOwner dedupe
+   (same ID/same order = idempotent retry; same ID/other order = 409
+   TX_ALREADY_USED). Claim handler reconciles that same order against
+   Bybit deposits; verified Success + exact amount stops at
+   PAID_ELIGIBLE, no grant until owner approves.
+3. Runtime wiring: bpService.Tick (provider reconcile + crypto-claim
+   reconcile + expiry sweep) run by RunScheduler from main
+   (PAY_RECONCILE_INTERVAL_SECONDS, default 300; Tick no-ops unless
+   PAYMENTS_V2_ENABLED). Bot router dispatches pay: callbacks when
+   master flag on and Telegram user linked (inline buttons); ignored
+   when off. Tests cover Tick, flag-off no-op, bot dispatch/unlinked/off.
+
+Tests after fixes: go vet clean, go build OK, go test ./... -count=1 -v
+— 62 PASS, 0 FAIL (58 baseline + 4 wiring tests). Stars paused, all
+provider flags default off, no live calls, no auto-grant.

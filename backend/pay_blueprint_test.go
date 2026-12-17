@@ -107,8 +107,8 @@ func TestBlueprintWebhookFlow(t *testing.T) {
 	if err != nil || done.State != bpFulfilled || grants != 1 {
 		t.Fatalf("manual accept: %+v %v grants=%d", done, err, grants)
 	}
-	if _, err := s.AdminAccept(o.ID, "owner", "again"); err == nil || grants != 1 {
-		t.Fatal("second accept must not grant again")
+	if done2, err := s.AdminAccept(o.ID, "owner", "again"); err != nil || done2.State != bpFulfilled || grants != 1 {
+		t.Fatalf("retry accept must be idempotent, exactly one grant: %+v %v grants=%d", done2, err, grants)
 	}
 }
 

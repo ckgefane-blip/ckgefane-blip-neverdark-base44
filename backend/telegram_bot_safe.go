@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -100,6 +101,7 @@ type safeTelegramBot struct {
 	lastUpdateAt time.Time
 	stars        *starsState
 	paymentsOn   bool
+	bp           *bpService // blueprint pay: callbacks; flag-gated in dispatch
 	logf         func(format string, args ...any)
 }
 
@@ -160,6 +162,7 @@ func StartSafeTelegramBotIfConfigured(store *Store) {
 		statePath = filepath.Join(filepath.Dir(store.filePath), "telegram_bot_state.json")
 	}
 	bot := newSafeTelegramBot(token, strings.TrimSpace(os.Getenv("TELEGRAM_ADMIN_CHAT_ID")), statePath)
+	bot.bp = globalBP
 	safeBotStartOnce.Do(func() {
 		go bot.runLoop()
 	})
@@ -367,6 +370,20 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 		if u.CallbackQuery.Message != nil && u.CallbackQuery.Message.Chat.ID != 0 {
 			chatID = u.CallbackQuery.Message.Chat.ID
 		}
+		if strings.HasPrefix(u.CallbackQuery.Data, "pay:") && b.bp != nil && b.bp.cfg.MasterEnabled {
+			acct, linked := b.bp.AccountForTelegram(u.CallbackQuery.From.ID)
+			if !linked {
+				if chatID != 0 {
+					b.sendText(chatID, "Link your account first: open the NEVERDARK app, get a link code, and redeem it here.")
+				}
+				return "pay_callback_unlinked"
+			}
+			reply := b.bp.BotCallback(context.Background(), acct, u.CallbackQuery.Data)
+			if chatID != 0 {
+				b.sendBotReply(chatID, reply)
+			}
+			return "pay_callback"
+		}
 		if chatID != 0 {
 			b.sendText(chatID, safeBotHelpReply)
 		}
@@ -458,6 +475,23 @@ func (b *safeTelegramBot) forwardSupport(userID int64, safeMessage string) {
 	}
 	msg := fmt.Sprintf("SUPPORT from user %d:\n%s", userID, safeMessage)
 	b.sendText(adminID, msg)
+}
+
+// sendBotReply sends text plus inline buttons (callback_data values).
+func (b *safeTelegramBot) sendBotReply(chatID int64, reply bpBotReply) {
+	payload := map[string]any{"chat_id": chatID, "text": reply.Text}
+	if len(reply.Buttons) > 0 {
+		var rows []any
+		for _, data := range reply.Buttons {
+			label := data
+			if parts := strings.Split(data, ":"); len(parts) > 1 {
+				label = strings.Join(parts[1:], " ")
+			}
+			rows = append(rows, []any{map[string]any{"text": label, "callback_data": data}})
+		}
+		payload["reply_markup"] = map[string]any{"inline_keyboard": rows}
+	}
+	b.postJSON("sendMessage", payload)
 }
 
 func (b *safeTelegramBot) sendText(chatID int64, text string) {
