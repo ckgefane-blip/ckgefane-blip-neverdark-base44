@@ -328,3 +328,44 @@ testing against this.
   1 voided USDT order `NV-9326`.
 - Users who see "App not installed": an older build with a different signing key is installed. Copy the
   Account Key, uninstall, then install. Release key: CN=NEVERDARK, O=OTSI LTD, SHA-256 7F:FB:B6:5D…54:C7.
+
+---
+
+## 9. VPN Recovery & Baseline Verification (2026-12-17)
+
+### Incident Diagnosis (Why Connect Failed Across Automatic, London, and Sweden)
+- **Root cause:** On `TECNO_CI6n` (`192.168.1.64:41889`, installed `2.0.0+4071`), Android User `10` (`NEVERDARK`, `u10_a263`, PID `4989`) had an orphaned `NeverdarkVpnService` running in the background for ~16h37m (left connected during the 2026-12-16 User 10 test) and holding loopback port `127.0.0.1:10808` (`socks-in`).
+- Because Android shares the `127.0.0.1` loopback namespace across Android user profiles, every Connect attempt on primary User `0` (`Awore`, `u0_a263`, PID `32543`) failed immediately inside `Transportmanager.startTunnel` -> `startXray` with:
+  `xray start error: app/proxyman/inbound: failed to listen TCP on 10808 > ... listen tcp 127.0.0.1:10808: bind: address already in use`.
+- **Secondary app UX gap:** When `StartTunnel` throws before `tun2socks` starts, `NeverdarkVpnService.kt` calls `stopTunnelLocked()`, resetting `connectionPhase` to `DISCONNECTED` while keeping `lastServiceError`. `app/lib/ui/app.dart` shows `"Fix connection"` (`_lastError.isNotEmpty`) alongside `"Not connected / Tap to connect"` without displaying `_lastError` (which is only shown when `_nativeState == 'DEGRADED'`).
+- **Gateway & backend verification (no payment regression found):**
+  - `api.otsi.cc` (`server27.shared.spaceship.host`) is healthy (`2026-12-17T10:14Z`), serving 2 `Working` gateways (`gb-01` London, `se-02` Stockholm).
+  - London `gb-01` (`178.128.41.48`): NEXUS owns `:443` (TCP+UDP), `neverdark-backend` lab listens on `:18080`, and `xray` owns `:4433` (`r1-reality`), `:8443` (`r3-xhttp`), `:2053` (`lon1-ws-tls`), `:2083` (`lon1-xhttp-tls`, TLS cert `CN=lon1.otsi.cc`).
+  - Stockholm `se-02` (`51.20.41.32`): `xray` owns `:443` (`r1-reality`) and `:8443` (`r3-xhttp`).
+  - `git merge-base HEAD origin/main` is `833d362`; `origin/main` (`e28ac22`) diverged before `menu-tree` and NEXUS Packages 0–14 (`863215f`), so local work is preserved intact.
+
+### Live Physical Phone Verification (`TECNO_CI6n`, User `0`, `2.0.0+4071`) — Verified Baseline (`2026-12-18`)
+- Cleared the orphaned User `10` process (`am force-stop --user 10 com.otsi.neverdark.neverdark_vpn`, freeing `127.0.0.1:10808` without uninstalling or clearing app data/registration).
+- **Mandatory VPN Acceptance Test Matrix:**
+  - **Automatic connection:** **PASS** — `Connected · Xray`, `Connected to Sweden · Stockholm` (`Best available`, `nd_after4.png` on `2026-12-18`; earlier `acc_auto_conn.png` connected to `United Kingdom · London`).
+  - **London connection + egress:** **PASS** — `NEVERDARK-LON-R5` (`lon1.otsi.cc:2053`, `567ms`), `Connected to United Kingdom · London`, `https://api.otsi.cc/v1/egress` -> `178.128.41.48` (`London`, `GB`).
+  - **Sweden connection + egress:** **PASS** — `Connected to Sweden · Stockholm`, `https://api.otsi.cc/v1/egress` -> `51.20.41.32` (`Stockholm`, `SE`, verified `2026-12-17` & `2026-12-18` `nd_auto_egress2.png`).
+  - **Sweden -> London & London -> Sweden switching while connected:** **PASS** — live route switches verified against `178.128.41.48` and `51.20.41.32` (`2026-12-17`).
+  - **Disconnect & Reconnect:** **PASS** — disconnected to `Not connected` (egress returned local ISP `95.25.182.248`), then reconnected cleanly on `2026-12-18` (`192.168.1.64:37653`) to `Connected to Sweden · Stockholm`.
+  - **Screen locked & Extended connection:** **PASS** — stayed connected continuously for 5.5+ minutes (`20:25:44` -> `20:31:17+`), including 35s+ with keyguard locked (`showing=true`, `mIsShowing=true`); `NeverdarkVpnService` watchdog ran cleanly every 15s (`protect -> true`), `tun1` stayed active, and post-lock `api.otsi.cc:443` tunneled via `51.20.41.32:443`.
+  - **DNS resolution & Internet browsing:** **PASS** — `dumpsys connectivity` confirmed `tun1` owns `DnsAddresses: [/1.1.1.1,/9.9.9.9]` (`ValidatedPrivateDnsAddresses`) and `::/0 unreachable`; `GoLog` showed `chrome.cloudflare-dns.com:443` and `example.com` tunneling via `51.20.41.32:443`, and `https://example.com` loaded in Chrome (`nd_browse.png`).
+  - **Payment providers disabled:** **PASS** — `GET https://api.otsi.cc/v3/checkout/catalog` returned `"enabledMethods":[],"sandbox":false` while VPN operated normally.
+  - **Wi-Fi / mobile transition:** **BLOCKED / COULD NOT RUN** — SIM 1 (`MTS RUS`, `subId=2`) has `mDataRegState=1(OUT_OF_SERVICE)` and `mDataConnectionState=-1` (SIM 2 `POWER_OFF`), and toggling Wi-Fi off over Wireless ADB drops ADB without a data-capable USB cable.
+- **Additional User 0 Account Observation (`2026-12-18`):** User 0's Settings -> Account screen shows `Trial · 0 days left · ends 12/17` (`Devices 1 of 0`), whereas `CKZU` in live `state.json` has `planCode: ""` and `expiresAt: 2027-01-17T11:50:26Z` (to be audited after protected baseline commit).
+
+### Protected Working Baseline & Rollback (`2026-12-18`)
+- **Versions recorded:** Installed Android client `2.0.0+4071` (`pubspec.yaml` on `muse/menu-tree` = `2.0.0+55`); live control plane `https://api.otsi.cc` (`{"ok":true,"service":"neverdark-control-plane"}`).
+- **Minimal app error-surfacing fix (`app/lib/ui/app.dart` + `app/test/vpn_status_test.dart`):** Surfaced `_lastError` on Home for `FAILED` / `ERROR` / `PERMISSION_REQUIRED` / `DISCONNECTED + lastError` and cleared `_connecting` on terminal failures (fixes silent `"Not connected"` masking startup errors).
+- **Automated checks (all passing `2026-12-18`):**
+  - `backend/`: `go test -count=1 ./...` **PASS** (`4.829s`).
+  - `transport-manager/`: `go test -count=1 ./...` **PASS** (`transport-manager` + 9 `nexus/*` packages, `1m23s`).
+  - `app/`: `flutter test --no-pub` **PASS** (`31/31` tests, including `vpn_status_test.dart`).
+  - `app/`: `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`5` warnings, `13` SDK deprecation infos).
+- **Rollback baseline:**
+  - Branch `muse/menu-tree` (separate VPN baseline commit excluding payment WIP), Phase 0 ZIP snapshot `neverdark-payments-phase0-snapshot.zip` (`SHA256: BDACE4B3A9E34E7B40BF037F2AD8922A1CDD1C485A2B4443CAE29F91B370ED89`), and `api.otsi.cc` backups `neverdark.env.bak-20261216T161948Z` & `neverdark-backend.bak-20261216T161948Z`.
+  - No production binary, gateway config, or installed APK was modified during VPN recovery.

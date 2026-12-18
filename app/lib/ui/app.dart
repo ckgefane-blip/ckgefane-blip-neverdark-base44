@@ -811,10 +811,13 @@ class _NeverdarkAppState extends State<NeverdarkApp>
           state == 'RECONNECTING';
       if (state == 'CONNECTED') {
         _connectedAt ??= DateTime.now();
-      } else if (state == 'DISCONNECTED') {
+        _connecting = false;
+      } else if (state == 'DISCONNECTED' ||
+          state == 'FAILED' ||
+          state == 'ERROR' ||
+          state == 'CONFIG_REQUIRED' ||
+          state == 'PERMISSION_REQUIRED') {
         _connectedAt = null;
-      }
-      if (state == 'CONNECTED' || state == 'DISCONNECTED') {
         _connecting = false;
       }
     });
@@ -1878,6 +1881,16 @@ class _NeverdarkAppState extends State<NeverdarkApp>
       final codeTag = _errorCode.isNotEmpty ? '[$_errorCode] ' : '';
       statusSub =
           '$codeTag${_lastError.isNotEmpty ? _lastError : 'Route verification failed'}';
+    } else if (_nativeState == 'FAILED' || _nativeState == 'ERROR') {
+      statusHeadline = 'Connection failed';
+      final codeTag = _errorCode.isNotEmpty ? '[$_errorCode] ' : '';
+      statusSub =
+          '$codeTag${_lastError.isNotEmpty ? _lastError : 'Tap Fix connection for diagnostics'}';
+    } else if (_nativeState == 'PERMISSION_REQUIRED') {
+      statusHeadline = 'VPN permission needed';
+      statusSub = _lastError.isNotEmpty
+          ? _lastError
+          : 'Allow Android VPN access to connect';
     } else if (_nativeState == 'CONFIG_REQUIRED') {
       statusHeadline = 'Endpoint needed';
       statusSub = 'Import a server URI or Xray JSON in Settings';
@@ -1886,7 +1899,9 @@ class _NeverdarkAppState extends State<NeverdarkApp>
       statusSub = '${sessionDurationText()} · $_activeEngine';
     } else {
       statusHeadline = t('notConnected');
-      statusSub = 'Tap to connect';
+      final codeTag = _errorCode.isNotEmpty ? '[$_errorCode] ' : '';
+      statusSub =
+          _lastError.isNotEmpty ? '$codeTag$_lastError' : 'Tap to connect';
     }
 
     final displayLocation =
@@ -2050,6 +2065,7 @@ class _NeverdarkAppState extends State<NeverdarkApp>
             if (_nativeState == 'DEGRADED' ||
                 _nativeState == 'RECONNECTING' ||
                 _nativeState == 'ERROR' ||
+                _nativeState == 'FAILED' ||
                 _lastError.isNotEmpty) ...[
               const SizedBox(height: 10),
               Center(

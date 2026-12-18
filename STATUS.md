@@ -1,17 +1,18 @@
 # NEVERDARK NEXUS — Project Status
 
-Last updated: 2026-12-07
+Last updated: 2026-12-18
 
-## Verified Baseline (2026-12-07)
+## Verified Baseline (2026-12-18)
 
 | Component | Verified Status | Evidence |
 |---|---|---|
-| `nexus/connectip` (default build) | **PASS** (`TestBridgeEnforcesAssignedGatewayAddresses`, `TestHTTP3ConnectIPCarriesIPv4AndIPv6`) | `go test -v ./nexus/...` |
-| `nexus/protection` (default build) | **PASS** (`TestProtectionRequiresFreshEvidenceForCurrentGeneration`, `TestProtectionIgnoresOutOfOrderAndFutureObservations`) | `go test -v ./nexus/...` |
-| `nexus/connectip` (`http2` + `ladder`) | **PASS** (`TestHTTP2FallbackCarriesPacket` `0.06s`, `TestLadderPrefersHTTP3WhenBothListen`) | Lab tags removed; Package 3 complete |
-| `transport-manager` (Xray-core + tun2socks) | **PASS** (`8.942s`) | Production fallback path intact |
-| `backend` (Go control plane) | **PASS** (`4.011s`) | Production subscription & policy authority |
-| `app` (Flutter Android) | **PASS** (`26/26` tests) | Production client |
+| Production VPN (`TECNO_CI6n`, User `0`, `2.0.0+4071`) | **PASS** (London `178.128.41.48`, Sweden `51.20.41.32`, Auto, Switching, Reconnect, Lockscreen, Extended 5.5m+, DNS, Browsing, Payment-off) | Live phone ADB + Chrome verification (`HANDOVER.md` §9); Wi-Fi/mobile handoff blocked (`MTS RUS` data `OUT_OF_SERVICE`) |
+| `nexus/connectip` (default build) | **PASS** (`TestBridgeEnforcesAssignedGatewayAddresses`, `TestHTTP3ConnectIPCarriesIPv4AndIPv6`) | `go test -count=1 ./...` |
+| `nexus/protection` (default build) | **PASS** (`TestProtectionRequiresFreshEvidenceForCurrentGeneration`, `TestProtectionIgnoresOutOfOrderAndFutureObservations`) | `go test -count=1 ./...` |
+| `nexus/connectip` (`http2` + `ladder`) | **PASS** (`TestHTTP2FallbackCarriesPacket`, `TestLadderPrefersHTTP3WhenBothListen`) | `go test -count=1 ./...` |
+| `transport-manager` (Xray-core + tun2socks) | **PASS** (`10.318s`, plus all 9 `nexus/*` packages) | `go test -count=1 ./...` (`2026-12-18`) |
+| `backend` (Go control plane) | **PASS** (`4.829s`) | `go test -count=1 ./...` (`2026-12-18`) |
+| `app` (Flutter Android) | **PASS** (`31/31` tests, incl. `vpn_status_test.dart`) | `flutter test --no-pub` (`2026-12-18`) |
 
 ---
 
