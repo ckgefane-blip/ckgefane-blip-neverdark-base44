@@ -14,12 +14,17 @@ class PayController extends ChangeNotifier {
   String accountKey = '';
 
   PayCardResponse? card;
+  BlueprintCatalog? bpCatalog;
+  BlueprintLinkCode? linkCode;
   PayOrderView? currentOrder;
   List<PayOrderView> recentOrders = const [];
   bool loadingCard = false;
+  bool loadingLink = false;
   bool busy = false;
   String errorMessage = '';
   String errorReason = '';
+
+  bool get useBlueprint => bpCatalog?.paymentsV2Enabled == true;
 
   Timer? _pollTimer;
 
@@ -35,10 +40,17 @@ class PayController extends ChangeNotifier {
     errorReason = '';
     notifyListeners();
     try {
-      card = await PayApi.fetchPaymentCard(baseUrl, accountKey);
-    } on PayError catch (e) {
-      errorReason = e.reason;
-      errorMessage = e.message;
+      try {
+        bpCatalog = await PayApi.fetchBlueprintCatalog(baseUrl);
+      } catch (_) {}
+      try {
+        card = await PayApi.fetchPaymentCard(baseUrl, accountKey);
+      } on PayError catch (e) {
+        if (bpCatalog == null) {
+          errorReason = e.reason;
+          errorMessage = e.message;
+        }
+      }
     } finally {
       loadingCard = false;
       notifyListeners();
@@ -50,14 +62,25 @@ class PayController extends ChangeNotifier {
     try {
       final savedId = await _storage.read(key: _kOpenOrderId);
       if (savedId != null && savedId.isNotEmpty) {
-        final ord = await PayApi.fetchOrder(baseUrl, accountKey, savedId);
+        PayOrderView ord;
+        if (savedId.startsWith('bp:') || !savedId.startsWith('po_')) {
+          final rawId = savedId.startsWith('bp:') ? savedId.substring(3) : savedId;
+          try {
+            ord = await PayApi.fetchBlueprintOrder(baseUrl, accountKey, rawId);
+          } catch (_) {
+            ord = await PayApi.fetchOrder(baseUrl, accountKey, rawId);
+          }
+        } else {
+          ord = await PayApi.fetchOrder(baseUrl, accountKey, savedId);
+        }
         if (ord.status == PayStatus.created ||
             ord.status == PayStatus.claimed ||
             ord.status == PayStatus.partial ||
             ord.status == PayStatus.rejected) {
           currentOrder = ord;
           notifyListeners();
-          if (ord.status == PayStatus.claimed) {
+          if (ord.status == PayStatus.claimed ||
+              (ord.isBlueprint && ord.status == PayStatus.created)) {
             startPolling();
           }
           return;
@@ -70,9 +93,107 @@ class PayController extends ChangeNotifier {
   Future<void> refreshOrders() async {
     if (baseUrl.isEmpty || accountKey.isEmpty) return;
     try {
-      recentOrders = await PayApi.listOrders(baseUrl, accountKey);
+      recentOrders = useBlueprint
+          ? await PayApi.listBlueprintOrders(baseUrl, accountKey)
+          : await PayApi.listOrders(baseUrl, accountKey);
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<PayOrderView?> createOrderForTier({
+    required int devices,
+    required String currency,
+    required String method,
+    required String legacyPlan,
+    required String legacyWay,
+    String legacyNetwork = '',
+    String? idempotencyKey,
+  }) async {
+    if (useBlueprint) {
+      busy = true;
+      errorMessage = '';
+      errorReason = '';
+      notifyListeners();
+      try {
+        final key = idempotencyKey ??
+            'app-$devices-$currency-$method-${DateTime.now().microsecondsSinceEpoch}';
+        final ord = await PayApi.createBlueprintOrder(
+          baseUrl,
+          accountKey,
+          devices: devices,
+          currency: currency,
+          method: method,
+          idempotencyKey: key,
+        );
+        currentOrder = ord;
+        await _storage.write(key: _kOpenOrderId, value: 'bp:${ord.id}');
+        if (ord.checkoutType == 'url') {
+          startPolling();
+        }
+        return ord;
+      } on PayError catch (e) {
+        errorReason = e.reason;
+        errorMessage = e.message;
+        return null;
+      } finally {
+        busy = false;
+        notifyListeners();
+      }
+    }
+    return createOrder(plan: legacyPlan, way: legacyWay, network: legacyNetwork);
+  }
+
+  Future<PayOrderView?> claimCryptoTx({
+    required String txId,
+    String senderUid = '',
+  }) async {
+    final ord = currentOrder;
+    if (ord == null) return null;
+    if (!ord.isBlueprint) {
+      return claim(senderUid.isNotEmpty ? '$txId ($senderUid)' : txId);
+    }
+    busy = true;
+    errorMessage = '';
+    errorReason = '';
+    notifyListeners();
+    try {
+      final updated = await PayApi.claimBlueprintCrypto(
+        baseUrl,
+        accountKey,
+        ord.id,
+        txId: txId,
+        senderUid: senderUid,
+      );
+      currentOrder = updated;
+      startPolling();
+      return updated;
+    } on PayError catch (e) {
+      errorReason = e.reason;
+      errorMessage = e.message;
+      return null;
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<BlueprintLinkCode?> requestTelegramLinkCode() async {
+    if (baseUrl.isEmpty || accountKey.isEmpty) return null;
+    loadingLink = true;
+    errorMessage = '';
+    errorReason = '';
+    notifyListeners();
+    try {
+      linkCode = await PayApi.createTelegramLinkCode(baseUrl, accountKey);
+      return linkCode;
+    } on PayError catch (e) {
+      errorReason = e.reason;
+      errorMessage = e.message;
+      return null;
+    } finally {
+      loadingLink = false;
+      notifyListeners();
+    }
   }
 
   Future<PayOrderView?> createOrder({
@@ -159,7 +280,11 @@ class PayController extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      await PayApi.voidOrder(baseUrl, accountKey, ord.id);
+      if (ord.isBlueprint) {
+        await PayApi.cancelBlueprintOrder(baseUrl, accountKey, ord.id);
+      } else {
+        await PayApi.voidOrder(baseUrl, accountKey, ord.id);
+      }
       await _storage.delete(key: _kOpenOrderId);
       currentOrder = null;
       stopPolling();
@@ -174,10 +299,40 @@ class PayController extends ChangeNotifier {
     }
   }
 
+  Future<PayOrderView?> checkCurrentOrderStatus({VoidCallback? onActive}) async {
+    final ord = currentOrder;
+    if (ord == null || baseUrl.isEmpty || accountKey.isEmpty) return null;
+    try {
+      final fresh = ord.isBlueprint
+          ? await PayApi.fetchBlueprintOrder(baseUrl, accountKey, ord.id)
+          : await PayApi.fetchOrder(baseUrl, accountKey, ord.id);
+      currentOrder = fresh;
+      errorMessage = '';
+      errorReason = '';
+      if (fresh.status == PayStatus.active) {
+        stopPolling();
+        await _storage.delete(key: _kOpenOrderId);
+        onActive?.call();
+      } else if (fresh.status == PayStatus.refunded ||
+          fresh.status == PayStatus.voided) {
+        stopPolling();
+        await _storage.delete(key: _kOpenOrderId);
+      }
+      notifyListeners();
+      return fresh;
+    } on PayError catch (e) {
+      errorReason = e.reason;
+      errorMessage = e.message;
+      notifyListeners();
+      return null;
+    }
+  }
+
   void selectOrder(PayOrderView ord) {
     currentOrder = ord;
     notifyListeners();
-    if (ord.status == PayStatus.claimed) {
+    if (ord.status == PayStatus.claimed ||
+        (ord.isBlueprint && ord.status == PayStatus.created)) {
       startPolling();
     }
   }
@@ -191,7 +346,9 @@ class PayController extends ChangeNotifier {
         return;
       }
       try {
-        final fresh = await PayApi.fetchOrder(baseUrl, accountKey, ord.id);
+        final fresh = ord.isBlueprint
+            ? await PayApi.fetchBlueprintOrder(baseUrl, accountKey, ord.id)
+            : await PayApi.fetchOrder(baseUrl, accountKey, ord.id);
         currentOrder = fresh;
         errorMessage = '';
         errorReason = '';

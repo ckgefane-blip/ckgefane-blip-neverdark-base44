@@ -4,12 +4,13 @@ import 'dart:io';
 import '../domain/pay_models.dart';
 
 class PayApi {
-  static Future<({Map<String, dynamic> body, Duration clockOffset})> _call(
+  static Future<({dynamic rawBody, Duration clockOffset})> _callRaw(
     String method,
     String baseUrl,
     String path, {
     String? accountKey,
     Map<String, dynamic>? jsonBody,
+    Map<String, String>? headers,
   }) async {
     final cleanBase = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$cleanBase$path');
@@ -20,6 +21,9 @@ class PayApi {
       req.headers.set('Accept', 'application/json');
       if (accountKey != null && accountKey.isNotEmpty) {
         req.headers.set('X-Account-Key', accountKey);
+      }
+      if (headers != null) {
+        headers.forEach((k, v) => req.headers.set(k, v));
       }
       if (jsonBody != null) {
         req.headers.set('Content-Type', 'application/json');
@@ -35,21 +39,20 @@ class PayApi {
         } catch (_) {}
       }
       final raw = await resp.transform(utf8.decoder).join();
-      final decoded = raw.isEmpty
-          ? <String, dynamic>{}
-          : (jsonDecode(raw) as Map<String, dynamic>);
+      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
       if (resp.statusCode >= 400) {
+        final m = decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
         throw PayError(
           statusCode: resp.statusCode,
-          reason: (decoded['reason'] as String?) ??
-              (decoded['error'] as String?) ??
+          reason: (m['reason'] as String?) ??
+              (m['error'] as String?) ??
               'error',
-          message: (decoded['message'] as String?) ??
-              (decoded['error'] as String?) ??
+          message: (m['message'] as String?) ??
+              (m['error'] as String?) ??
               'Request failed',
         );
       }
-      return (body: decoded, clockOffset: offset);
+      return (rawBody: decoded, clockOffset: offset);
     } on PayError {
       rethrow;
     } catch (e) {
@@ -61,6 +64,142 @@ class PayApi {
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Future<({Map<String, dynamic> body, Duration clockOffset})> _call(
+    String method,
+    String baseUrl,
+    String path, {
+    String? accountKey,
+    Map<String, dynamic>? jsonBody,
+    Map<String, String>? headers,
+  }) async {
+    final res = await _callRaw(
+      method,
+      baseUrl,
+      path,
+      accountKey: accountKey,
+      jsonBody: jsonBody,
+      headers: headers,
+    );
+    final map = res.rawBody is Map<String, dynamic>
+        ? res.rawBody as Map<String, dynamic>
+        : <String, dynamic>{};
+    return (body: map, clockOffset: res.clockOffset);
+  }
+
+  static Future<BlueprintCatalog> fetchBlueprintCatalog(String baseUrl) async {
+    final res = await _call('GET', baseUrl, '/v1/catalog');
+    return BlueprintCatalog.fromJson(res.body);
+  }
+
+  static Future<PayOrderView> createBlueprintOrder(
+    String baseUrl,
+    String accountKey, {
+    required int devices,
+    required String currency,
+    required String method,
+    required String idempotencyKey,
+    String returnUrl = '',
+  }) async {
+    final res = await _call(
+      'POST',
+      baseUrl,
+      '/v1/orders',
+      accountKey: accountKey,
+      headers: {'Idempotency-Key': idempotencyKey},
+      jsonBody: {
+        'devices': devices,
+        'currency': currency,
+        'method': method,
+        'client': 'app',
+        if (returnUrl.isNotEmpty) 'return_url': returnUrl,
+      },
+    );
+    return PayOrderView.fromJson(res.body, serverClockOffset: res.clockOffset);
+  }
+
+  static Future<PayOrderView> fetchBlueprintOrder(
+    String baseUrl,
+    String accountKey,
+    String orderId,
+  ) async {
+    final res = await _call(
+      'GET',
+      baseUrl,
+      '/v1/orders/$orderId',
+      accountKey: accountKey,
+    );
+    return PayOrderView.fromJson(res.body, serverClockOffset: res.clockOffset);
+  }
+
+  static Future<List<PayOrderView>> listBlueprintOrders(
+    String baseUrl,
+    String accountKey,
+  ) async {
+    final res = await _call(
+      'GET',
+      baseUrl,
+      '/v1/orders',
+      accountKey: accountKey,
+    );
+    final rawList = res.body['orders'] as List? ?? const [];
+    return rawList
+        .whereType<Map>()
+        .map(
+          (m) => PayOrderView.fromJson(
+            Map<String, dynamic>.from(m),
+            serverClockOffset: res.clockOffset,
+          ),
+        )
+        .toList();
+  }
+
+  static Future<PayOrderView> cancelBlueprintOrder(
+    String baseUrl,
+    String accountKey,
+    String orderId,
+  ) async {
+    final res = await _call(
+      'POST',
+      baseUrl,
+      '/v1/orders/$orderId/cancel',
+      accountKey: accountKey,
+    );
+    return PayOrderView.fromJson(res.body, serverClockOffset: res.clockOffset);
+  }
+
+  static Future<PayOrderView> claimBlueprintCrypto(
+    String baseUrl,
+    String accountKey,
+    String orderId, {
+    required String txId,
+    String senderUid = '',
+  }) async {
+    final res = await _call(
+      'POST',
+      baseUrl,
+      '/v1/orders/$orderId/crypto-claim',
+      accountKey: accountKey,
+      jsonBody: {
+        'txid': txId,
+        if (senderUid.isNotEmpty) 'sender_uid': senderUid,
+      },
+    );
+    return PayOrderView.fromJson(res.body, serverClockOffset: res.clockOffset);
+  }
+
+  static Future<BlueprintLinkCode> createTelegramLinkCode(
+    String baseUrl,
+    String accountKey,
+  ) async {
+    final res = await _call(
+      'POST',
+      baseUrl,
+      '/v1/link/code',
+      accountKey: accountKey,
+    );
+    return BlueprintLinkCode.fromJson(res.body);
   }
 
   static Future<PayCardResponse> fetchPaymentCard(
@@ -115,17 +254,22 @@ class PayApi {
     String baseUrl,
     String accountKey,
   ) async {
-    final res = await _call(
+    final res = await _callRaw(
       'GET',
       baseUrl,
       '/v2/orders',
       accountKey: accountKey,
     );
-    final rawList = res.body['orders'] as List? ?? const [];
+    final rawList = res.rawBody is List
+        ? res.rawBody as List
+        : (res.rawBody is Map ? (res.rawBody['orders'] as List? ?? const []) : const []);
     return rawList
-        .whereType<Map<String, dynamic>>()
+        .whereType<Map>()
         .map(
-          (m) => PayOrderView.fromJson(m, serverClockOffset: res.clockOffset),
+          (m) => PayOrderView.fromJson(
+            Map<String, dynamic>.from(m),
+            serverClockOffset: res.clockOffset,
+          ),
         )
         .toList();
   }

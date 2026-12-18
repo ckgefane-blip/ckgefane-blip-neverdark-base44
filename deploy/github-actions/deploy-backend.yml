@@ -1,0 +1,123 @@
+# NEVERDARK backend deployment — MANUAL ONLY.
+# No automatic deployment on push. Stars paused, payment providers disabled
+# initially, no automatic grants. Xray is never touched; only the backend
+# Passenger app is restarted (tmp/restart.txt) by the user-level script.
+# Server host/port/user/key come only from the protected `production`
+# environment secrets. No server address is hardcoded in this repo.
+name: Deploy backend (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type DEPLOY to confirm"
+        required: true
+        type: string
+      expected_live_build:
+        description: "Live app build currently served by api.otsi.cc/apk-meta (guard against overwriting newer work)"
+        required: true
+        default: "4071"
+        type: string
+      dry_run:
+        description: "Check only: verify server paths/unit/health, no swap, no restart"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neverdark-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Vet, build, test, compatibility guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm input
+        run: |
+          set -euo pipefail
+          if [ "${{ inputs.confirm }}" != "DEPLOY" ]; then
+            echo "::error::Confirmation text must be exactly DEPLOY"
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: go vet
+        working-directory: backend
+        run: go vet ./...
+      - name: go build
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w" -o "$GITHUB_WORKSPACE/neverdark-backend" .
+          sha256sum "$GITHUB_WORKSPACE/neverdark-backend" > "$GITHUB_WORKSPACE/neverdark-backend.sha256"
+      - name: go test (all, uncached)
+        working-directory: backend
+        run: go test ./... -count=1
+      - name: Compatibility guard — live build must match operator expectation
+        run: |
+          set -euo pipefail
+          live="$(curl -fsS --max-time 15 https://api.otsi.cc/apk-meta | python3 -c 'import sys,json;print(json.load(sys.stdin)["build"])')"
+          echo "Live app build: $live ; operator expected: ${{ inputs.expected_live_build }}"
+          if [ "$live" != "${{ inputs.expected_live_build }}" ]; then
+            echo "::error::Live build $live != expected ${{ inputs.expected_live_build }}. Production has moved: re-verify newer backend/app work, update the input deliberately, and rerun. Refusing to deploy blind."
+            exit 1
+          fi
+          echo "Backend-only deploy; app version is not changed or downgraded by this workflow."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neverdark-backend-${{ github.sha }}
+          path: |
+            neverdark-backend
+            neverdark-backend.sha256
+          retention-days: 7
+
+  deploy:
+    name: Deploy via restricted server script
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: neverdark-backend-${{ github.sha }}
+      - name: Install SSH key and pinned host key (never echoed)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
+      - name: Upload binary to staging and run restricted deploy script
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p ${DEPLOY_PORT:-22} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
+          # shellcheck disable=SC2086
+          scp -O $SSH_OPTS neverdark-backend neverdark-backend.sha256 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}:otsi-vpn/staging/"
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            # shellcheck disable=SC2086
+            ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" \
+              "~/otsi-vpn/deploy-tools/neverdark-deploy ${{ github.sha }} --check"
+          else
+            # shellcheck disable=SC2086
+            ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" \
+              "~/otsi-vpn/deploy-tools/neverdark-deploy ${{ github.sha }}"
+          fi
+      - name: Remove key material
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"

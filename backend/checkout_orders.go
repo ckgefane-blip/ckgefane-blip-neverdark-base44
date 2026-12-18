@@ -169,19 +169,40 @@ func (s *Store) confirmCheckoutCharge(payment verifiedCheckoutCharge, now time.T
 	return *order, nil
 }
 
-func (s *Store) persistStateLocked() error {
-	if s.filePath == "" {
+func writeFileAtomicWithBackup(path string, body []byte) error {
+	if path == "" {
 		return nil
 	}
-	body, err := json.MarshalIndent(s.state, "", "  ")
+	dir := filepath.Dir(path)
+	if prev, err := os.ReadFile(path); err == nil && len(prev) > 0 {
+		bak, berr := os.OpenFile(path+".bak", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if berr != nil {
+			return berr
+		}
+		if _, werr := bak.Write(prev); werr != nil {
+			_ = bak.Close()
+			return werr
+		}
+		if serr := bak.Sync(); serr != nil {
+			_ = bak.Close()
+			return serr
+		}
+		if cerr := bak.Close(); cerr != nil {
+			return cerr
+		}
+	}
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.filePath), ".state-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	_ = tmp.Chmod(0o600)
 	if _, err := tmp.Write(body); err != nil {
 		_ = tmp.Close()
 		return err
@@ -193,5 +214,20 @@ func (s *Store) persistStateLocked() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.filePath)
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func (s *Store) persistStateLocked() error {
+	if s.filePath == "" {
+		return nil
+	}
+	body, err := json.MarshalIndent(s.state, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomicWithBackup(s.filePath, body)
 }

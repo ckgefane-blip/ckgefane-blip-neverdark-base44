@@ -1095,3 +1095,39 @@ func PayWhatToLook(o PayOrder) string {
 		return fmt.Sprintf("Bank alert > NGN %s, narration %s, inside the window.", amt, o.Code)
 	}
 }
+
+// RecordBlueprintSale records a verified, owner-confirmed blueprint order in
+// PayService (mirrored order + single sale ledger row) without re-extending
+// the store expiry (already applied by ApplyPlanGrant). Idempotent on retry.
+func (s *PayService) RecordBlueprintSale(o *bpOrder, actor string, endsAt, now time.Time) error {
+	if o == nil {
+		return errors.New("order required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if existing, ok := s.st.Orders[o.ID]; ok && existing.Status == PayActive {
+		return nil
+	}
+	if o.TxID != "" {
+		if owner, taken := s.st.HashOwner[o.TxID]; taken && owner != o.ID {
+			return ErrPayHashUsed
+		}
+		s.st.HashOwner[o.TxID] = o.ID
+	}
+	t := now
+	e := endsAt
+	po := &PayOrder{
+		ID: o.ID, Code: o.Code, AccountKey: o.AccountRef,
+		Plan: bpPlanCodeForDevices(o.Devices), Days: o.PeriodDays,
+		Way: bpWayForCurrency(o.Currency), Network: o.Method, Currency: o.Currency,
+		BaseMinor: o.AmountMinor, TotalMinor: o.AmountMinor,
+		ReceivedMinor: o.AmountMinor, CreditedDays: o.PeriodDays,
+		Status: PayActive, CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt,
+		ConfirmedBy: actor, ConfirmedAt: &t, EndsAt: &e,
+		TxHash: o.TxID, ClaimNote: "blueprint order " + o.Code,
+	}
+	s.st.Orders[o.ID] = po
+	s.ledgerLocked(po, "sale", o.AmountMinor, actor, now)
+	s.auditLocked(actor, "confirm", o.ID, fmt.Sprintf("%s %s %s blueprint-grant", o.Code, po.Plan, po.Currency))
+	return s.save()
+}

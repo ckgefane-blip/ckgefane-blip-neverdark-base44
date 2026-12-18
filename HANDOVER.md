@@ -367,5 +367,28 @@ testing against this.
   - `app/`: `flutter test --no-pub` **PASS** (`31/31` tests, including `vpn_status_test.dart`).
   - `app/`: `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`5` warnings, `13` SDK deprecation infos).
 - **Rollback baseline:**
-  - Branch `muse/menu-tree` (separate VPN baseline commit excluding payment WIP), Phase 0 ZIP snapshot `neverdark-payments-phase0-snapshot.zip` (`SHA256: BDACE4B3A9E34E7B40BF037F2AD8922A1CDD1C485A2B4443CAE29F91B370ED89`), and `api.otsi.cc` backups `neverdark.env.bak-20261216T161948Z` & `neverdark-backend.bak-20261216T161948Z`.
+  - Branch `muse/menu-tree` (`538e391`, tag `neverdark-vpn-verified-baseline`), Phase 0 ZIP snapshot `neverdark-payments-phase0-snapshot.zip` (`SHA256: BDACE4B3A9E34E7B40BF037F2AD8922A1CDD1C485A2B4443CAE29F91B370ED89`), and `api.otsi.cc` backups `neverdark.env.bak-20261216T161948Z` & `neverdark-backend.bak-20261216T161948Z`.
   - No production binary, gateway config, or installed APK was modified during VPN recovery.
+
+---
+
+## 10. Payment System End-to-End Integration & Audit (`2026-12-18`)
+
+- **Consolidated `origin/main` Blueprint v1.2 + Bybit modules onto `muse/menu-tree`:**
+  - Ported `backend/pay_blueprint.go`, `backend/pay_blueprint_test.go`, `backend/pay_blueprint_wiring_test.go`, `backend/bybit_client.go`, `backend/bybit_flow.go`, `backend/bybit_flow_test.go`, `deploy/` scripts, and `reports/PAYMENTS_BLUEPRINT_BUILD.md` without overwriting local NEXUS or `menu-tree` work.
+  - Wired [backend/main.go](backend/main.go) (`globalBybit`, `globalBP`, `RunScheduler`) and [backend/server.go](backend/server.go) (`bpSvc`, `s.registerBlueprintPayments(mux)`), keeping all payment flags (`PAYMENTS_V2_ENABLED`, `BYBIT_ENABLED`, `LAVA_ENABLED`, `CRYPTOBOT_ENABLED`, `NGN_PROVIDER_ENABLED`) default OFF and Telegram Stars paused (`botPaymentsEnabled() == false`).
+- **Completed blueprint wiring & safety gaps:**
+  - **§4.3 plan change & downgrade grandfathering (`backend/store.go`, `backend/pay_orders.go`, `backend/pay_blueprint.go`):** `Server.bpManualActivate` (triggered only by explicit owner approval `/admin/orders/{id}/accept` or Telegram `/done`) now calls `Store.ApplyPlanGrant` (same-plan renewal, active upgrade/downgrade §4.3 RUB-value conversion rounded to UTC minute, `GrandfatherUntil` preserving existing devices through old expiry while blocking new excess devices immediately and keeping earliest devices at expiry) + `PayService.RecordBlueprintSale`, returning saved `bpGrantResult` idempotently across retries and restarts.
+  - **Crash-safe JSON atomic writes with pre-mutation `.bak` (`backend/checkout_orders.go`, `backend/store.go`, `backend/pay_blueprint.go`):** Added `writeFileAtomicWithBackup` (`0600` `.bak` + `fsync` + same-dir temp + `fsync` + atomic rename) for both `state.json` and `pay_blueprint.json`.
+  - **Telegram bot blueprint commands (`backend/telegram_bot_safe.go`):** Wired `/link`, `/pair`, `/buy`, `/plans`, `/orders`, `/tx`, `/pending`, `/done`, `/refund`, `/reply`, `pay:*` inline callbacks, and `/bybitcheck` behind `PAYMENTS_V2_ENABLED` with owner-only authorization and Account Key redaction.
+  - **Flutter client blueprint wiring (`app/lib/domain/pay_models.dart`, `app/lib/data/pay_api.dart`, `app/lib/features/pay/pay_controller.dart`, `app/lib/features/pay/checkout_plan_screen.dart`):** Added `/v1/catalog`, `/v1/orders`, `/v1/orders/{id}`, `/cancel`, `/crypto-claim`, `/v1/link/code`, provider method chips, URL checkout polling, Bybit txid input, and Telegram link-code card with automatic fallback to v2/v1 when `payments_v2_enabled=false`.
+- **Requirements Matrix & London `gb-01` Migration Plan:** Documented in [reports/PAYMENTS_AUDIT_AND_MIGRATION.md](reports/PAYMENTS_AUDIT_AND_MIGRATION.md).
+- **Verification Results (`2026-12-18`, all executed after final edits):**
+  - `backend/`: `go vet ./...`, `go build ./...`, `go test -count=1 ./...` — **PASS** (`4.863s`, including `TestEndToEndUpgradeDowngradeGrandfatherAndBackups`, `TestEndToEndConcurrentAcceptAndAccounts`, `TestEndToEndTelegramBotBlueprintFlowAndOwnerDone`, `TestBlueprint*`, `TestSafeTelegramBot`, `TestStarsTestBotManualFlow`).
+  - `transport-manager/`: `go test -count=1 ./...` — **PASS** (`transport-manager` + all 9 `nexus/*` packages).
+  - `app/`: `flutter analyze --no-pub --no-fatal-infos` (`0` errors) and `flutter test --no-pub` — **PASS** (`34/34` tests passing, including `pay_blueprint_flow_test.dart` and `vpn_status_test.dart`).
+- **Open Gates (Awaiting Owner Authorization):**
+  1. Deploying updated backend to `api.otsi.cc` (flags stay OFF initially until explicitly flipped) or migrating to London `gb-01` (`127.0.0.1:18081`) per [reports/PAYMENTS_AUDIT_AND_MIGRATION.md](reports/PAYMENTS_AUDIT_AND_MIGRATION.md).
+  2. Supplying live provider credentials (`LAVA_*`, `BYBIT_*`, `CRYPTOBOT_*`, `NGN_PROVIDER_*`) and `PAY_PRICE_<CUR>_<DEVICES>` values when ready to activate any provider.
+  3. Authorizing automatic grants (`§9.5`) and unpausing Telegram Stars (`§19`) if desired later.
+  4. Pushing branch `muse/menu-tree` to GitHub (`538e391` VPN baseline + payment integration commits).

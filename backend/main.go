@@ -23,11 +23,14 @@ func main() {
 	}
 
 	srv := NewServer(store)
+	stop := make(chan struct{})
+	defer close(stop)
 	if srv.paySvc != nil {
-		stop := make(chan struct{})
-		defer close(stop)
 		go srv.paySvc.RunExpiry(stop, time.Minute)
 	}
+	globalBybit = newBybitReconcilerFromEnv(srv.paySvc) // BYBIT_ENABLED default off
+	globalBP = srv.bp()                                 // wires ManualActivator to manual owner confirm
+	go globalBP.RunScheduler(stop, 0)                   // Tick no-ops unless PAYMENTS_V2_ENABLED
 	StartTelegramBotIfConfigured(store)
 	log.Printf("NEVERDARK Control Plane listening on :%s (data=%s)", port, dataPath)
 	address := ":" + port

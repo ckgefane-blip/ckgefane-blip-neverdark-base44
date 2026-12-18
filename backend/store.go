@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +22,10 @@ type Device struct {
 }
 
 type Account struct {
-	PaidDeviceLimit int       `json:"paidDeviceLimit,omitempty"`
-	Key             string    `json:"key"`
+	PaidDeviceLimit  int       `json:"paidDeviceLimit,omitempty"`
+	GrandfatherUntil time.Time `json:"grandfatherUntil,omitempty"`
+	GrandfatherLimit int       `json:"grandfatherLimit,omitempty"`
+	Key              string    `json:"key"`
 	PlanCode        string    `json:"planCode"`
 	ExpiresAt       time.Time `json:"expiresAt"`
 	TrialClaimed    bool      `json:"trialClaimed"`
@@ -252,6 +255,16 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 	}
 
 	now := time.Now().UTC()
+	stateDirty := false
+	if !acc.GrandfatherUntil.IsZero() && !now.Before(acc.GrandfatherUntil) {
+		capLimit := acc.PaidDeviceLimit
+		if capLimit > 0 && len(acc.Devices) > capLimit {
+			acc.Devices = acc.Devices[:capLimit]
+		}
+		acc.GrandfatherUntil = time.Time{}
+		acc.GrandfatherLimit = 0
+		stateDirty = true
+	}
 	if deviceID != "" {
 		found := false
 		for i := range acc.Devices {
@@ -267,6 +280,9 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 				limit = 3
 			}
 			if len(acc.Devices) >= limit {
+				if stateDirty {
+					s.saveLocked()
+				}
 				return nil, fmt.Errorf("device limit reached (max %d devices)", limit)
 			}
 			if deviceName == "" {
@@ -279,6 +295,8 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 				LastActive: now,
 			})
 		}
+		s.saveLocked()
+	} else if stateDirty {
 		s.saveLocked()
 	}
 	return acc, nil
@@ -466,6 +484,66 @@ func (s *Store) AggregateWeather() map[string]WeatherReport {
 		latest[r.CountryCode] = r
 	}
 	return latest
+}
+
+// ApplyPlanGrant applies a paid subscription plan with §4.3 remaining-value
+// conversion and downgrade grandfathering atomically under the store lock.
+func (s *Store) ApplyPlanGrant(key string, devices int, planCode string, now time.Time) (previousExpiry, expiresAt, grandfatherUntil time.Time, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.state.Accounts[strings.TrimSpace(key)]
+	if !ok {
+		return time.Time{}, time.Time{}, time.Time{}, errors.New("account key not found")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+	prevAcc := *acc
+	prevExpiry := acc.ExpiresAt
+	oldDevices := 0
+	if acc.PaidDeviceLimit > 0 && acc.ExpiresAt.After(now) {
+		oldDevices = acc.PaidDeviceLimit
+	}
+	var newExpiry time.Time
+	switch {
+	case !acc.ExpiresAt.After(now):
+		newExpiry = now.Add(30 * 24 * time.Hour)
+	case oldDevices == 0 || oldDevices == devices:
+		newExpiry = acc.ExpiresAt.Add(30 * 24 * time.Hour)
+	default:
+		remDays := acc.ExpiresAt.Sub(now).Hours() / 24.0
+		totalDays, convErr := bpPlanChangeDays(oldDevices, devices, remDays)
+		if convErr != nil {
+			return time.Time{}, time.Time{}, time.Time{}, convErr
+		}
+		mins := math.Round(totalDays * 24 * 60)
+		newExpiry = now.Add(time.Duration(mins) * time.Minute)
+	}
+	newExpiry = newExpiry.UTC().Round(time.Minute)
+
+	var gfUntil time.Time
+	if oldDevices > 0 && devices < oldDevices && prevExpiry.After(now) {
+		gfUntil = prevExpiry
+		acc.GrandfatherUntil = prevExpiry
+		acc.GrandfatherLimit = oldDevices
+	} else {
+		acc.GrandfatherUntil = time.Time{}
+		acc.GrandfatherLimit = 0
+	}
+	if planCode == "" {
+		planCode = bpPlanCodeForDevices(devices)
+	}
+	acc.PlanCode = planCode
+	acc.PaidDeviceLimit = devices
+	acc.ExpiresAt = newExpiry
+
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		return time.Time{}, time.Time{}, time.Time{}, err
+	}
+	return prevExpiry, newExpiry, gfUntil, nil
 }
 
 // ExtendAccount adds days from the later of now or the account's current ExpiresAt.

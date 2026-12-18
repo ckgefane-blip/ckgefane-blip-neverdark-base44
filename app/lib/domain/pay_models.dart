@@ -11,21 +11,29 @@ enum PayStatus {
   static PayStatus parse(String? raw) {
     switch (raw) {
       case 'created':
+      case 'AWAITING_PAYMENT':
         return PayStatus.created;
       case 'claimed':
+      case 'PAID_ELIGIBLE':
         return PayStatus.claimed;
       case 'partial':
+      case 'NEEDS_REVIEW':
         return PayStatus.partial;
       case 'active':
+      case 'FULFILLED':
         return PayStatus.active;
       case 'expired':
+      case 'EXPIRED':
         return PayStatus.expired;
       case 'rejected':
+      case 'FAILED':
         return PayStatus.rejected;
       case 'refunded':
+      case 'REFUNDED':
         return PayStatus.refunded;
       case 'void':
       case 'voided':
+      case 'CANCELLED':
         return PayStatus.voided;
       default:
         return PayStatus.created;
@@ -122,15 +130,123 @@ class PayCardResponse {
   }
 }
 
+class BlueprintPlan {
+  final int devices;
+  final int periodDays;
+  final Map<String, String> prices;
+
+  const BlueprintPlan({
+    required this.devices,
+    required this.periodDays,
+    required this.prices,
+  });
+
+  factory BlueprintPlan.fromJson(Map<String, dynamic> json) {
+    final pricesMap = <String, String>{};
+    if (json['prices'] is Map) {
+      for (final e in (json['prices'] as Map).entries) {
+        pricesMap[e.key.toString()] = e.value.toString();
+      }
+    }
+    return BlueprintPlan(
+      devices: (json['devices'] as num?)?.toInt() ?? 1,
+      periodDays: (json['period_days'] as num?)?.toInt() ?? 30,
+      prices: pricesMap,
+    );
+  }
+}
+
+class BlueprintCurrencyConfig {
+  final bool enabled;
+  final List<String> methods;
+
+  const BlueprintCurrencyConfig({
+    required this.enabled,
+    required this.methods,
+  });
+
+  factory BlueprintCurrencyConfig.fromJson(Map<String, dynamic> json) {
+    final raw = json['methods'] as List? ?? const [];
+    return BlueprintCurrencyConfig(
+      enabled: json['enabled'] == true,
+      methods: raw.map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+class BlueprintCatalog {
+  final int version;
+  final bool paymentsV2Enabled;
+  final bool starsEnabled;
+  final List<BlueprintPlan> plans;
+  final Map<String, BlueprintCurrencyConfig> currencies;
+
+  const BlueprintCatalog({
+    required this.version,
+    required this.paymentsV2Enabled,
+    required this.starsEnabled,
+    required this.plans,
+    required this.currencies,
+  });
+
+  factory BlueprintCatalog.fromJson(Map<String, dynamic> json) {
+    final plansList = (json['plans'] as List? ?? const [])
+        .whereType<Map>()
+        .map((m) => BlueprintPlan.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+    final curMap = <String, BlueprintCurrencyConfig>{};
+    if (json['currencies'] is Map) {
+      for (final e in (json['currencies'] as Map).entries) {
+        if (e.value is Map) {
+          curMap[e.key.toString()] = BlueprintCurrencyConfig.fromJson(
+            Map<String, dynamic>.from(e.value as Map),
+          );
+        }
+      }
+    }
+    final starsMap = json['stars'] as Map?;
+    return BlueprintCatalog(
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      paymentsV2Enabled: json['payments_v2_enabled'] == true,
+      starsEnabled: starsMap?['enabled'] == true,
+      plans: plansList,
+      currencies: curMap,
+    );
+  }
+}
+
+class BlueprintLinkCode {
+  final String code;
+  final int expiresInSeconds;
+  final DateTime createdAt;
+
+  const BlueprintLinkCode({
+    required this.code,
+    required this.expiresInSeconds,
+    required this.createdAt,
+  });
+
+  factory BlueprintLinkCode.fromJson(Map<String, dynamic> json) {
+    return BlueprintLinkCode(
+      code: (json['code'] as String?) ?? '',
+      expiresInSeconds: (json['expires_in_seconds'] as num?)?.toInt() ?? 600,
+      createdAt: DateTime.now(),
+    );
+  }
+}
+
 class PayOrderView {
   final String id;
   final String code;
   final String plan;
   final int days;
+  final int devices;
   final String way;
+  final String method;
   final String network;
   final String currency;
   final PayStatus status;
+  final String rawState;
   final String amount;
   final int amountMinor;
   final DateTime? expiresAt;
@@ -141,16 +257,24 @@ class PayOrderView {
   final String rejectReason;
   final DateTime? endsAt;
   final Duration serverClockOffset;
+  final bool isBlueprint;
+  final String checkoutType;
+  final String checkoutUrl;
+  final String txId;
+  final String senderUid;
 
   const PayOrderView({
     required this.id,
     required this.code,
     required this.plan,
     required this.days,
+    this.devices = 1,
     required this.way,
+    this.method = '',
     required this.network,
     required this.currency,
     required this.status,
+    this.rawState = '',
     required this.amount,
     required this.amountMinor,
     required this.expiresAt,
@@ -161,42 +285,77 @@ class PayOrderView {
     required this.rejectReason,
     required this.endsAt,
     required this.serverClockOffset,
+    this.isBlueprint = false,
+    this.checkoutType = '',
+    this.checkoutUrl = '',
+    this.txId = '',
+    this.senderUid = '',
   });
 
   factory PayOrderView.fromJson(
     Map<String, dynamic> json, {
     Duration serverClockOffset = Duration.zero,
   }) {
+    final isBp = json.containsKey('order_id') || json.containsKey('state');
     final payToMap = <String, String>{};
     if (json['payTo'] is Map) {
       for (final e in (json['payTo'] as Map).entries) {
         payToMap[e.key.toString()] = e.value.toString();
       }
     }
+    var checkoutType = '';
+    var checkoutUrl = '';
+    if (json['checkout'] is Map) {
+      final co = json['checkout'] as Map;
+      checkoutType = (co['type'] as String?) ?? '';
+      checkoutUrl = (co['url'] as String?) ?? '';
+      if ((co['to_uid'] as String?)?.isNotEmpty == true) {
+        payToMap['bybit_uid'] = co['to_uid'].toString();
+      }
+      if ((co['network_note'] as String?)?.isNotEmpty == true) {
+        payToMap['network'] = co['network_note'].toString();
+      }
+    }
+    final rawStatus = (json['state'] as String?) ?? (json['status'] as String?) ?? '';
+    final grantMap = json['grant'] as Map?;
+    final endsStr = (grantMap?['expires_at'] as String?) ?? (json['endsAt'] as String?);
+    final devices = (json['devices'] as num?)?.toInt() ?? 1;
+    final method = (json['method'] as String?) ?? '';
+    final way = (json['way'] as String?) ??
+        (method == 'bybit_uid' ? 'usdt' : method);
     return PayOrderView(
-      id: (json['id'] as String?) ?? '',
+      id: (json['order_id'] as String?) ?? (json['id'] as String?) ?? '',
       code: (json['code'] as String?) ?? '',
       plan: (json['plan'] as String?) ?? '1m',
-      days: (json['days'] as num?)?.toInt() ?? 30,
-      way: (json['way'] as String?) ?? 'usdt',
-      network: (json['network'] as String?) ?? '',
+      days: (json['period_days'] as num?)?.toInt() ??
+          (json['days'] as num?)?.toInt() ??
+          30,
+      devices: devices,
+      way: way,
+      method: method,
+      network: (json['network'] as String?) ?? method,
       currency: (json['currency'] as String?) ?? 'USDT',
-      status: PayStatus.parse(json['status'] as String?),
+      status: PayStatus.parse(rawStatus),
+      rawState: rawStatus,
       amount: (json['amount'] as String?) ?? '',
       amountMinor: (json['amountMinor'] as num?)?.toInt() ?? 0,
-      expiresAt: json['expiresAt'] is String
-          ? DateTime.tryParse(json['expiresAt'] as String)
+      expiresAt: (json['expires_at'] ?? json['expiresAt']) is String
+          ? DateTime.tryParse(((json['expires_at'] ?? json['expiresAt']) as String))
           : null,
       canExtend: json['canExtend'] == true,
       payTo: payToMap,
       notice: (json['notice'] as String?) ??
           'Pay only to the details shown in this app. We never change payment details in chat.',
       shortfallAmount: (json['shortfallAmount'] as String?) ?? '',
-      rejectReason: (json['rejectReason'] as String?) ?? '',
-      endsAt: json['endsAt'] is String
-          ? DateTime.tryParse(json['endsAt'] as String)
-          : null,
+      rejectReason:
+          (json['rejectReason'] as String?) ?? (json['note'] as String?) ?? '',
+      endsAt: endsStr != null ? DateTime.tryParse(endsStr) : null,
       serverClockOffset: serverClockOffset,
+      isBlueprint: isBp,
+      checkoutType: checkoutType,
+      checkoutUrl: checkoutUrl,
+      txId: (json['tx_id'] as String?) ?? '',
+      senderUid: (json['sender_uid'] as String?) ?? '',
     );
   }
 }

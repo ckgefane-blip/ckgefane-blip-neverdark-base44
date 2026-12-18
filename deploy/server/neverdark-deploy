@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# neverdark-deploy — user-level Passenger deployment (no root/sudo/systemd).
+# Documented production layout (HANDOVER.md / PAYMENTS_PHASE_0*_HANDOVER.md):
+#   Spaceship shared hosting, LiteSpeed + Passenger; app.cjs spawns
+#   ~/otsi-vpn/neverdark-backend; env ~/private_vpn/neverdark.env;
+#   data ~/private_vpn/neverdark-data/; restart = pkill + tmp/restart.txt.
+# Usage: neverdark-deploy <commit-sha> [--check] [--allow-payments]
+# Never prints env/secret values. Xray/gateways untouched.
+set -euo pipefail
+
+CONF="${HOME}/otsi-vpn/deploy-tools/neverdark-deploy.conf"
+APP_DIR="${HOME}/otsi-vpn"
+STAGING_DIR="${HOME}/otsi-vpn/staging"
+BACKUP_ROOT="${HOME}/otsi-vpn/backups"
+ENV_FILE="${HOME}/private_vpn/neverdark.env"
+DATA_DIR="${HOME}/private_vpn/neverdark-data"
+HEALTH_URL="https://api.otsi.cc/health"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF"
+
+SHA="${1:-}"; CHECK=0; ALLOW_PAYMENTS=0; shift || true
+for arg in "$@"; do
+  case "$arg" in
+    --check) CHECK=1 ;;
+    --allow-payments) ALLOW_PAYMENTS=1 ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "usage: neverdark-deploy <40-hex-commit-sha> [--check]" >&2; exit 2; }
+
+BIN="$APP_DIR/neverdark-backend"
+STAGED="$STAGING_DIR/neverdark-backend"
+health_ok() { curl -fsS --max-time 10 "$HEALTH_URL" >/dev/null 2>&1; }
+wait_health() { local i; for i in $(seq 1 30); do health_ok && return 0; sleep 2; done; return 1; }
+passenger_restart() {
+  pkill -f "$BIN" 2>/dev/null || true
+  pkill -f "lsnode:$APP_DIR/" 2>/dev/null || true
+  mkdir -p "$APP_DIR/tmp" && touch "$APP_DIR/tmp/restart.txt"
+  # Wake Passenger so the new process starts immediately.
+  curl -fsS --max-time 15 "$HEALTH_URL" >/dev/null 2>&1 || true
+}
+
+echo "== neverdark-deploy sha=$SHA check=$CHECK app_dir=$APP_DIR"
+[ -d "$APP_DIR" ] || { echo "app dir missing: $APP_DIR" >&2; exit 1; }
+[ -f "$STAGED" ] && [ -f "$STAGING_DIR/neverdark-backend.sha256" ] \
+  || { echo "staged binary/checksum missing in $STAGING_DIR" >&2; exit 1; }
+( cd "$STAGING_DIR" && sha256sum -c neverdark-backend.sha256 >/dev/null ) \
+  || { echo "staged binary checksum mismatch" >&2; exit 1; }
+echo "staged binary checksum OK"
+
+# Payment guard: refuse over an env enabling providers unless explicitly
+# allowed. Flag names only; values never printed.
+if [ "$ALLOW_PAYMENTS" -ne 1 ] && [ -f "$ENV_FILE" ]; then
+  for flag in PAYMENTS_V2_ENABLED BYBIT_ENABLED LAVA_ENABLED CRYPTOBOT_ENABLED NGN_PROVIDER_ENABLED; do
+    if grep -Eq "^[[:space:]]*${flag}=(true|1|yes|on)[[:space:]]*$" "$ENV_FILE"; then
+      echo "refusing: $flag enabled in env; --allow-payments needs explicit owner authorization" >&2
+      exit 1
+    fi
+  done
+fi
+echo "payment flags: disabled (Stars paused, providers off)"
+
+if [ "$CHECK" -eq 1 ]; then
+  [ -f "$BIN" ] && echo "current binary present" || echo "current binary MISSING"
+  [ -f "$ENV_FILE" ] && echo "env file present" || echo "env file MISSING"
+  health_ok && echo "health OK: $HEALTH_URL" || { echo "health FAILED: $HEALTH_URL" >&2; exit 1; }
+  echo "check only: no swap, no restart performed"
+  exit 0
+fi
+
+TS="$(date -u +%Y%m%dT%H%M%SZ)"
+BACKUP="$BACKUP_ROOT/$TS-$SHA"
+mkdir -p "$BACKUP"; chmod 700 "$BACKUP"
+[ -f "$BIN" ] && cp -a "$BIN" "$BACKUP/neverdark-backend"
+[ -f "$ENV_FILE" ] && cp -a "$ENV_FILE" "$BACKUP/neverdark.env"
+[ -d "$DATA_DIR" ] && cp -a "$DATA_DIR" "$BACKUP/neverdark-data"
+( cd "$BACKUP" && find . -type f -exec sha256sum {} + > MANIFEST.sha256 )
+echo "backup: $BACKUP"
+
+rollback() {
+  echo "ROLLBACK to $BACKUP" >&2
+  [ -f "$BACKUP/neverdark-backend" ] && install -m 755 "$BACKUP/neverdark-backend" "$BIN.new" && mv -f "$BIN.new" "$BIN"
+  passenger_restart
+  wait_health && echo "rollback health OK" || echo "rollback health FAILED — manual intervention required" >&2
+}
+
+install -m 755 "$STAGED" "$BIN.new"
+mv -f "$BIN.new" "$BIN"
+passenger_restart
+if ! wait_health; then
+  echo "health check failed after deploy" >&2
+  rollback
+  exit 1
+fi
+echo "health OK: $HEALTH_URL"
+printf 'sha=%s\ntime_utc=%s\nbackup=%s\n' "$SHA" "$TS" "$BACKUP" > "$APP_DIR/.deployed"
+echo "deployed $SHA; record: $APP_DIR/.deployed"
