@@ -26,7 +26,40 @@ class PayController extends ChangeNotifier {
 
   bool get useBlueprint => bpCatalog?.paymentsV2Enabled == true;
 
+  VoidCallback? onOrderActivated;
+  final Set<String> _notifiedActiveOrderIds = <String>{};
+  String _pendingIdemSig = '';
+  String _pendingIdemKey = '';
   Timer? _pollTimer;
+
+  void _notifyIfActivated(PayOrderView ord, {VoidCallback? onActive}) {
+    if (ord.status != PayStatus.active) return;
+    if (_notifiedActiveOrderIds.add(ord.id)) {
+      onActive?.call();
+      onOrderActivated?.call();
+    }
+  }
+
+  String _idemKeyFor(int devices, String currency, String method) {
+    final sig = '$accountKey:$devices:$currency:$method';
+    if (_pendingIdemSig != sig || _pendingIdemKey.isEmpty) {
+      _pendingIdemSig = sig;
+      _pendingIdemKey =
+          'app-$devices-$currency-$method-${DateTime.now().microsecondsSinceEpoch}';
+    }
+    return _pendingIdemKey;
+  }
+
+  Future<void> clearCompletedOrder() async {
+    stopPolling();
+    currentOrder = null;
+    errorMessage = '';
+    errorReason = '';
+    _pendingIdemSig = '';
+    _pendingIdemKey = '';
+    await _storage.delete(key: _kOpenOrderId);
+    notifyListeners();
+  }
 
   void configure({required String baseUrl, required String accountKey}) {
     this.baseUrl = baseUrl;
@@ -85,6 +118,7 @@ class PayController extends ChangeNotifier {
           }
           return;
         }
+        _notifyIfActivated(ord);
         await _storage.delete(key: _kOpenOrderId);
       }
     } catch (_) {}
@@ -115,8 +149,8 @@ class PayController extends ChangeNotifier {
       errorReason = '';
       notifyListeners();
       try {
-        final key = idempotencyKey ??
-            'app-$devices-$currency-$method-${DateTime.now().microsecondsSinceEpoch}';
+        final key =
+            idempotencyKey ?? _idemKeyFor(devices, currency, method);
         final ord = await PayApi.createBlueprintOrder(
           baseUrl,
           accountKey,
@@ -125,6 +159,8 @@ class PayController extends ChangeNotifier {
           method: method,
           idempotencyKey: key,
         );
+        _pendingIdemSig = '';
+        _pendingIdemKey = '';
         currentOrder = ord;
         await _storage.write(key: _kOpenOrderId, value: 'bp:${ord.id}');
         if (ord.checkoutType == 'url') {
@@ -312,7 +348,7 @@ class PayController extends ChangeNotifier {
       if (fresh.status == PayStatus.active) {
         stopPolling();
         await _storage.delete(key: _kOpenOrderId);
-        onActive?.call();
+        _notifyIfActivated(fresh, onActive: onActive);
       } else if (fresh.status == PayStatus.refunded ||
           fresh.status == PayStatus.voided) {
         stopPolling();
@@ -355,7 +391,7 @@ class PayController extends ChangeNotifier {
         if (fresh.status == PayStatus.active) {
           stopPolling();
           await _storage.delete(key: _kOpenOrderId);
-          onActive?.call();
+          _notifyIfActivated(fresh, onActive: onActive);
         } else if (fresh.status == PayStatus.refunded ||
             fresh.status == PayStatus.voided) {
           stopPolling();

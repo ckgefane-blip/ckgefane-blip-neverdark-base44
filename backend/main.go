@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -34,7 +35,9 @@ func main() {
 	StartTelegramBotIfConfigured(store)
 	log.Printf("NEVERDARK Control Plane listening on :%s (data=%s)", port, dataPath)
 	address := ":" + port
-	if envBool("ND_CHECKOUT_SANDBOX") {
+	if v := strings.TrimSpace(os.Getenv("LISTEN_ADDR")); v != "" {
+		address = v
+	} else if envBool("ND_CHECKOUT_SANDBOX") {
 		address = "127.0.0.1:" + port
 	}
 	log.Fatal(http.ListenAndServe(address, srv.Handler()))

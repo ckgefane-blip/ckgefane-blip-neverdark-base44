@@ -607,6 +607,9 @@ class _NeverdarkAppState extends State<NeverdarkApp>
       return;
     }
     _payCtrl.configure(baseUrl: _controlPlaneUrl, accountKey: _accountKey);
+    _payCtrl.onOrderActivated = () {
+      if (mounted) unawaited(_syncAccountFromBackend());
+    };
     unawaited(_payCtrl.loadPaymentCard());
     unawaited(_payCtrl.restoreOpenOrderIfAny());
     unawaited(_payCtrl.refreshOrders());
@@ -2458,9 +2461,30 @@ class _NeverdarkAppState extends State<NeverdarkApp>
   }
 
   String get _accountPlanName {
-    if (_accountPlanCode == 'TRIAL' || !_entitlementActive) return 'Trial';
+    if (_accountPlanCode == 'TRIAL') return 'Trial';
+    if (!_entitlementActive) {
+      if (_verifiedEntitlementKey == _accountKey) {
+        return _accountPlanCode == 'NONE' ? 'No active plan' : 'Expired';
+      }
+      return 'Trial';
+    }
+    if (_accountPlanCode == 'GIFT') return 'Gift pass';
+    if (_accountPlanCode != null && _accountPlanCode!.isNotEmpty) {
+      switch (_accountPlanCode!.toUpperCase()) {
+        case 'SOLO':
+          return 'Solo';
+        case 'PLUS':
+          return 'Plus';
+        case 'FAMILY':
+          return 'Family';
+        case 'MAX':
+          return 'Max';
+      }
+    }
     final deviceLimit = _paidDeviceLimit;
-    return deviceLimit == null ? 'Plan' : planTierName(deviceLimit);
+    return (deviceLimit == null || deviceLimit <= 0)
+        ? 'Plan'
+        : planTierName(deviceLimit);
   }
 
   Widget _buildAccountScreen(BuildContext context, NdColors c) {
@@ -2640,7 +2664,7 @@ class _NeverdarkAppState extends State<NeverdarkApp>
                       style: TextStyle(color: c.textSecondary, fontSize: 13),
                     ),
                     Text(
-                      '${_devices.length} of ${_paidDeviceLimit ?? 3}',
+                      '${_devices.length} of ${(_paidDeviceLimit != null && _paidDeviceLimit! > 0) ? _paidDeviceLimit! : (_accountPlanCode == 'TRIAL' ? 1 : 3)}',
                       style: TextStyle(
                         color: c.textPrimary,
                         fontSize: 13,

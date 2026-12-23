@@ -77,12 +77,6 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   final _senderUidCtrl = TextEditingController();
   Timer? _tickTimer;
 
-  /// USD hosted-checkout order (v1): id, checkoutUrl, telegramUrl when
-  /// the server returns them. Null until one is created.
-  Map<String, dynamic>? _hosted;
-  bool _hostedWorking = false;
-  String _hostedMsg = '';
-
   @override
   void initState() {
     super.initState();
@@ -91,22 +85,47 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     _recoverOrder();
     widget.controller.addListener(_onCtrlChanged);
     widget.controller.loadPaymentCard();
+    _syncStepFromOrder(widget.controller.currentOrder, initial: true);
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _payStep == 'card') setState(() {});
     });
   }
 
+  void _syncStepFromOrder(PayOrderView? ord, {bool initial = false}) {
+    if (ord == null) {
+      if (!initial && _payStep != 'tiers') {
+        _payStep = 'tiers';
+      }
+      return;
+    }
+    switch (ord.status) {
+      case PayStatus.created:
+        if (_payStep == 'tiers') _payStep = 'card';
+        break;
+      case PayStatus.claimed:
+      case PayStatus.partial:
+      case PayStatus.rejected:
+      case PayStatus.expired:
+        if (_payStep == 'tiers' || _payStep == 'card') _payStep = 'status';
+        break;
+      case PayStatus.active:
+        if (!initial || _payStep != 'tiers') {
+          _payStep = 'status';
+        }
+        break;
+      case PayStatus.refunded:
+      case PayStatus.voided:
+        if (!initial) _payStep = 'status';
+        break;
+    }
+  }
+
   void _onCtrlChanged() {
     if (!mounted) return;
     final ord = widget.controller.currentOrder;
-    if (ord != null && ord.status == PayStatus.active && _payStep != 'status') {
-      _payStep = 'status';
-      widget.onActivated();
-    } else if (ord != null &&
-        ord.isBlueprint &&
-        ord.status == PayStatus.claimed &&
-        _payStep == 'card') {
-      _payStep = 'status';
+    _syncStepFromOrder(ord);
+    if (widget.controller.useBlueprint && _planPeriod != '1m') {
+      _planPeriod = '1m';
     }
     setState(() {});
   }
@@ -123,7 +142,16 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _recoverOrder();
+    if (state == AppLifecycleState.resumed) {
+      _recoverOrder();
+      if (widget.controller.currentOrder != null) {
+        unawaited(
+          widget.controller.checkCurrentOrderStatus(
+            onActive: widget.onActivated,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _recoverOrder() => _updateOrder(
@@ -250,11 +278,14 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   /// amount always comes from the created order).
   String get _periodHeadline {
     final ru = widget.langCode == 'ru';
+    if (widget.controller.useBlueprint) {
+      return ru ? '30 дней доступа к VPN' : '30 days of VPN access';
+    }
     switch (_planPeriod) {
-      case '6m':
+      case '3m':
         return ru
-            ? '6 месяцев доступа к VPN · Скидка 10%'
-            : '6 months of VPN access · Save 10%';
+            ? '3 месяца доступа к VPN · Скидка 5%'
+            : '3 months of VPN access · Save 5%';
       case '12m':
         return ru
             ? '12 месяцев доступа к VPN · Скидка 20%'
@@ -265,9 +296,12 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   }
 
   String get _periodUnit {
+    if (widget.controller.useBlueprint) {
+      return '30 days';
+    }
     switch (_planPeriod) {
-      case '6m':
-        return '6 months';
+      case '3m':
+        return '3 months';
       case '12m':
         return '12 months';
       default:
@@ -278,9 +312,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   String _catalogCurrencyKey() => _currency == 'Crypto' ? 'USDT' : _currency;
 
   int _tierAmountForPeriod(int monthlyMinor) {
+    if (widget.controller.useBlueprint) return monthlyMinor;
     switch (_planPeriod) {
-      case '6m':
-        return (monthlyMinor * 6 * 90) ~/ 100;
+      case '3m':
+        return (monthlyMinor * 3 * 95) ~/ 100;
       case '12m':
         return (monthlyMinor * 12 * 80) ~/ 100;
       default:
@@ -288,9 +323,43 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     }
   }
 
+  String? _bpFormattedPrice(int devices, String cur) {
+    final bp = widget.controller.bpCatalog;
+    if (bp == null) return null;
+    for (final p in bp.plans) {
+      if (p.devices == devices) {
+        final raw = p.prices[cur];
+        if (raw == null || raw.isEmpty) return null;
+        switch (cur) {
+          case 'USD':
+            return '\$$raw';
+          case 'NGN':
+            return '₦$raw';
+          case 'USDT':
+            final parts = raw.split('.');
+            final trimmedFrac = parts.length == 2
+                ? parts[1].replaceFirst(RegExp(r'0+$'), '').padRight(2, '0')
+                : '00';
+            return '${parts[0]}.$trimmedFrac USDT';
+          default:
+            return '$raw $cur';
+        }
+      }
+    }
+    return null;
+  }
+
   String _formatTierPrice(_Tier tier) {
     final cur = _catalogCurrencyKey();
-    final baseMinor = tier.prices[cur] ?? tier.prices['RUB'] ?? 0;
+    final ru = widget.langCode == 'ru';
+    if (widget.controller.useBlueprint) {
+      final bpPrice = _bpFormattedPrice(tier.devices, cur);
+      if (bpPrice != null) return bpPrice;
+    }
+    final baseMinor = tier.prices[cur];
+    if (baseMinor == null || baseMinor <= 0) {
+      return ru ? 'Недоступно' : 'Unavailable';
+    }
     final minor = _tierAmountForPeriod(baseMinor);
     final digits = _minorUnitDigits[cur] ?? 2;
     if (digits == 0) {
@@ -353,12 +422,19 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     }
   }
 
+  bool _isSelectedCurrencyPayable(int devices) {
+    final ctrl = widget.controller;
+    final cur = _catalogCurrencyKey();
+    if (ctrl.useBlueprint) {
+      return _selectedBpMethod().isNotEmpty &&
+          _bpFormattedPrice(devices, cur) != null;
+    }
+    return ctrl.card?.waysOn.contains(_wayForCurrency) ?? false;
+  }
+
   Future<void> _startPayment(int devices) async {
     final ctrl = widget.controller;
-    if (!ctrl.useBlueprint && _currency == 'USD') {
-      await _startHostedCheckout();
-      return;
-    }
+    if (!_isSelectedCurrencyPayable(devices)) return;
     final bpMethod = _selectedBpMethod();
     final ord = await ctrl.createOrderForTier(
       devices: devices,
@@ -373,47 +449,6 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     if (ord != null && mounted) {
       setState(() => _payStep = 'card');
     }
-  }
-
-  Future<void> _startHostedCheckout() async {
-    if (widget.accountKey.isEmpty || _hostedWorking) return;
-    setState(() {
-      _hostedWorking = true;
-      _hostedMsg = '';
-    });
-    final res = await ControlPlaneClient.createCheckout(
-      widget.baseUrl,
-      widget.accountKey,
-      _planPeriod,
-      'USD',
-    );
-    if (!mounted) return;
-    setState(() {
-      _hostedWorking = false;
-      if (res['_ok'] == true) {
-        _hosted = res;
-      } else {
-        _hostedMsg = (res['error'] as String?) ?? 'Checkout unavailable';
-      }
-    });
-  }
-
-  Future<void> _checkHostedStatus() async {
-    final id = _hosted?['id'] as String?;
-    if (id == null || id.isEmpty) return;
-    setState(() => _hostedWorking = true);
-    final res = await ControlPlaneClient.verifyOrder(widget.baseUrl, id);
-    if (!mounted) return;
-    setState(() {
-      _hostedWorking = false;
-      if (res['paid'] == true) {
-        _hostedMsg = 'Payment confirmed! Plan is active.';
-        _hosted = {...?_hosted, 'status': 'active'};
-        widget.onActivated();
-      } else {
-        _hostedMsg = 'Status: ${res['status'] ?? res['error'] ?? 'waiting'}';
-      }
-    });
   }
 
   void _copy(String val, {String label = 'Copied'}) {
@@ -538,47 +573,48 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           ),
         ),
         const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: c.border),
-          ),
-          child: Row(
-            children: [
-              ('1m', label('1 month', '1 мес.')),
-              ('6m', label('6 months', '6 мес.')),
-              ('12m', label('12 months', '12 мес.')),
-            ].map((item) {
-              final selected = _planPeriod == item.$1;
-              return Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _planPeriod = item.$1),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? c.accent.withValues(alpha: 0.2)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      item.$2,
-                      style: TextStyle(
-                        color: selected ? c.accentSoft : c.textSecondary,
-                        fontSize: 11.5,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+        if (!widget.controller.useBlueprint)
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.border),
+            ),
+            child: Row(
+              children: [
+                ('1m', label('1 month', '1 мес.')),
+                ('3m', label('3 months', '3 мес.')),
+                ('12m', label('12 months', '12 мес.')),
+              ].map((item) {
+                final selected = _planPeriod == item.$1;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _planPeriod = item.$1),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? c.accent.withValues(alpha: 0.2)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        item.$2,
+                        style: TextStyle(
+                          color: selected ? c.accentSoft : c.textSecondary,
+                          fontSize: 11.5,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+            ),
           ),
-        ),
         const SizedBox(height: 8),
         Text(
           _methodLine,
@@ -624,19 +660,22 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                 for (final tier in tiers)
                   Builder(
                     builder: (context) {
-                      final soloBase =
-                          tiers.first.prices[_catalogCurrencyKey()] ??
-                              tiers.first.prices['RUB'] ??
-                              1;
-                      final soloTotal = _tierAmountForPeriod(soloBase);
-                      final tierBase = tier.prices[_catalogCurrencyKey()] ??
-                          tier.prices['RUB'] ??
-                          0;
-                      final tierTotal = _tierAmountForPeriod(tierBase);
-                      final baseline = soloTotal * tier.devices;
-                      final savings = baseline > 0 && tierTotal < baseline
-                          ? ((baseline - tierTotal) * 100 / baseline).round()
-                          : 0;
+                      final soloBase = tiers.first.prices[_catalogCurrencyKey()];
+                      final tierBase = tier.prices[_catalogCurrencyKey()];
+                      final int savings;
+                      if (soloBase != null &&
+                          soloBase > 0 &&
+                          tierBase != null &&
+                          tierBase > 0) {
+                        final soloTotal = _tierAmountForPeriod(soloBase);
+                        final tierTotal = _tierAmountForPeriod(tierBase);
+                        final baseline = soloTotal * tier.devices;
+                        savings = baseline > 0 && tierTotal < baseline
+                            ? ((baseline - tierTotal) * 100 / baseline).round()
+                            : 0;
+                      } else {
+                        savings = 0;
+                      }
                       final isSelected = tier == selected;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -820,39 +859,44 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                     ),
                     const SizedBox(height: 10),
                   ],
-                  if (!widget.controller.useBlueprint && _currency == 'USD')
-                    _buildHostedSection(c, selected)
-                  else
-                    SizedBox(
-                      height: 48,
-                      child: FilledButton(
-                        key: const Key('continueToPaymentBtn'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: c.accent,
-                          foregroundColor: c.textOnAccent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        onPressed: widget.controller.busy ||
-                                widget.accountKey.isEmpty ||
-                                (widget.controller.useBlueprint &&
-                                    _selectedBpMethod().isEmpty)
-                            ? null
-                            : () => _startPayment(selected.devices),
-                        child: Text(
-                          widget.controller.busy
-                              ? 'Creating order...'
-                              : (widget.accountKey.isEmpty
-                                  ? 'Account key not ready yet'
-                                  : (widget.controller.useBlueprint &&
-                                          _selectedBpMethod().isEmpty
-                                      ? 'Currency unavailable'
-                                      : 'Continue to payment')),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                  SizedBox(
+                    height: 48,
+                    child: FilledButton(
+                      key: const Key('continueToPaymentBtn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: c.accent,
+                        foregroundColor: c.textOnAccent,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
+                      onPressed: widget.controller.busy ||
+                              widget.accountKey.isEmpty ||
+                              !_isSelectedCurrencyPayable(selected.devices)
+                          ? null
+                          : () => _startPayment(selected.devices),
+                      child: Text(
+                        widget.controller.busy
+                            ? label('Creating order...', 'Создание заказа...')
+                            : (widget.accountKey.isEmpty
+                                ? label(
+                                    'Account key not ready yet',
+                                    'Ключ аккаунта не готов',
+                                  )
+                                : (!_isSelectedCurrencyPayable(
+                                        selected.devices)
+                                    ? label(
+                                        'Payment method currently paused',
+                                        'Оплата этой валютой временно отключена',
+                                      )
+                                    : label(
+                                        'Continue to payment',
+                                        'Перейти к оплате',
+                                      ))),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
                     ),
+                  ),
                   if (widget.controller.errorMessage.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -898,84 +942,6 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
             );
           },
         ),
-      ],
-    );
-  }
-
-  /// USD hosted checkout: open the checkout page in the external browser,
-  /// pay with Telegram Stars when the server offers it, and check status.
-  /// Buttons appear only when the server returned the matching URL.
-  Widget _buildHostedSection(NdColors c, _Tier selected) {
-    final checkoutUrl = _hosted?['checkoutUrl'] as String?;
-    final telegramUrl =
-        (_hosted?['telegramUrl'] ?? _hosted?['telegramStarsUrl']) as String?;
-    final hostedId = _hosted?['id'] as String?;
-    final hostedActive = _hosted?['status'] == 'active';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_hosted == null) ...[
-          SizedBox(
-            height: 48,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: c.accent,
-                foregroundColor: c.bg,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onPressed: _hostedWorking || widget.accountKey.isEmpty
-                  ? null
-                  : _startHostedCheckout,
-              child: Text(
-                _hostedWorking ? 'Creating order...' : 'Continue to payment',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          if (_hostedMsg.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(_hostedMsg, style: TextStyle(color: c.danger, fontSize: 12)),
-          ],
-        ] else ...[
-          if (hostedId != null)
-            Text(
-              'Order $hostedId · ${selected.devices == 1 ? 'Solo' : planTierName(selected.devices)}',
-              style: TextStyle(color: c.textSecondary, fontSize: 12),
-            ),
-          const SizedBox(height: 8),
-          if (checkoutUrl != null && checkoutUrl.isNotEmpty)
-            FilledButton(
-              onPressed: () => AndroidVpnBridge.openUrl(checkoutUrl),
-              child: const Text('Open checkout'),
-            ),
-          if (telegramUrl != null && telegramUrl.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () => AndroidVpnBridge.openUrl(telegramUrl),
-              child: const Text('Pay with Telegram Stars (USD)'),
-            ),
-          ],
-          if (hostedActive) ...[
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: widget.onConnect,
-              child: const Text('Connect'),
-            ),
-          ],
-          if (_hostedMsg.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(_hostedMsg, style: TextStyle(color: c.okGreen, fontSize: 12)),
-          ],
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: _hostedWorking ? null : _checkHostedStatus,
-            child: Text(
-              _hostedWorking ? 'Checking...' : 'Check payment status',
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -1416,6 +1382,25 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
           OutlinedButton(
             onPressed: () => setState(() => _payStep = 'card'),
             child: const Text('Show payment details'),
+          ),
+        ],
+        if (ord.status == PayStatus.active ||
+            ord.status == PayStatus.voided ||
+            ord.status == PayStatus.refunded ||
+            ord.status == PayStatus.expired ||
+            ord.status == PayStatus.rejected) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            key: const Key('newPlanAfterOrderBtn'),
+            onPressed: () async {
+              await ctrl.clearCompletedOrder();
+              if (mounted) setState(() => _payStep = 'tiers');
+            },
+            child: Text(
+              widget.langCode == 'ru'
+                  ? 'Выбрать другой тариф'
+                  : 'Choose another plan',
+            ),
           ),
         ],
       ],

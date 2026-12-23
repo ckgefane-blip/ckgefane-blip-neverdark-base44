@@ -107,12 +107,22 @@ class ControlPlaneClient {
       final resp = await req.close();
       final text = await resp.transform(utf8.decoder).join();
       Map<String, dynamic> decoded = {};
-      try {
-        final raw = jsonDecode(text);
-        if (raw is Map<String, dynamic>) decoded = raw;
-      } catch (_) {}
+      var validJson = text.trim().isEmpty;
+      if (!validJson) {
+        try {
+          final raw = jsonDecode(text);
+          if (raw is Map<String, dynamic>) {
+            decoded = raw;
+            validJson = true;
+          }
+        } catch (_) {}
+      }
       decoded['_status'] = resp.statusCode;
-      decoded['_ok'] = resp.statusCode >= 200 && resp.statusCode < 300;
+      decoded['_ok'] =
+          validJson && resp.statusCode >= 200 && resp.statusCode < 300;
+      if (!validJson && decoded['error'] == null) {
+        decoded['error'] = 'Unexpected non-JSON response (${resp.statusCode})';
+      }
       return decoded;
     } catch (e) {
       return {'_ok': false, 'error': e.toString()};

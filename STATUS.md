@@ -1,8 +1,8 @@
 # NEVERDARK NEXUS — Project Status
 
-Last updated: 2026-12-18
+Last updated: 2026-12-23
 
-## Verified Baseline (2026-12-18)
+## Verified Baseline (2026-12-23)
 
 | Component | Verified Status | Evidence |
 |---|---|---|
@@ -11,8 +11,8 @@ Last updated: 2026-12-18
 | `nexus/protection` (default build) | **PASS** (`TestProtectionRequiresFreshEvidenceForCurrentGeneration`, `TestProtectionIgnoresOutOfOrderAndFutureObservations`) | `go test -count=1 ./...` |
 | `nexus/connectip` (`http2` + `ladder`) | **PASS** (`TestHTTP2FallbackCarriesPacket`, `TestLadderPrefersHTTP3WhenBothListen`) | `go test -count=1 ./...` |
 | `transport-manager` (Xray-core + tun2socks) | **PASS** (`10.318s`, plus all 9 `nexus/*` packages) | `go test -count=1 ./...` (`2026-12-18`) |
-| `backend` (Go control plane) | **PASS** (`4.829s`) | `go test -count=1 ./...` (`2026-12-18`) |
-| `app` (Flutter Android) | **PASS** (`31/31` tests, incl. `vpn_status_test.dart`) | `flutter test --no-pub` (`2026-12-18`) |
+| `backend` (Go control plane) | **PASS** (`9.149s`, deployed `api.otsi.cc` + staged `gb-01`) | `go test -count=1 ./...` (`2026-12-23`) |
+| `app` (Flutter Android) | **PASS** (`37/37` tests, App payment audit fixes + `pay_blueprint_flow_test.dart` + `vpn_status_test.dart`) | `flutter test --no-pub` (`2026-12-23`) |
 
 ---
 

@@ -392,3 +392,19 @@ testing against this.
   2. Supplying live provider credentials (`LAVA_*`, `BYBIT_*`, `CRYPTOBOT_*`, `NGN_PROVIDER_*`) and `PAY_PRICE_<CUR>_<DEVICES>` values when ready to activate any provider.
   3. Authorizing automatic grants (`§9.5`) and unpausing Telegram Stars (`§19`) if desired later.
   4. Pushing branch `muse/menu-tree` to GitHub (`538e391` VPN baseline + payment integration commits).
+
+---
+
+## 11. App Payment Audit Fixes & Production/Standby Deploy (`2026-12-23`)
+
+- **Live deployment (`2026-12-18`):** Backed up `api.otsi.cc` (`/home/sfbhenfezi/otsi-vpn/backups/20261218T180933Z-9f81423`) and deployed `neverdark-backend` (`sha256: c4ed0d17375566946d84d358fcb431b8c6bebbe41d9dc2aafd3c140d6a9374d6` initially; `ed66796ef423c90abb5374b7b150ee79af4751c61c12527a71cbbd13ba6ba191` staged with `LISTEN_ADDR` on London `gb-01` `/opt/neverdark-cp/neverdark-backend` alongside `1G` `/swapfile`, `neverdark-cp` user, and off-host tarball `945ea6dd7a31dd6b67ab380b5efa495b7317b3844f8228c2b467c12e2eb50dde`). `https://api.otsi.cc/health`, `/v1/servers`, `/v1/catalog`, and `/v3/checkout/catalog` remain healthy (`enabledMethods: []`, `payments_v2_enabled: false`, `stars.enabled: false`).
+- **App payment audit fixes (`2026-12-23`):**
+  - **[app/lib/features/pay/checkout_plan_screen.dart](app/lib/features/pay/checkout_plan_screen.dart):** Removed fake currency fallback prices (`$149.99`, `₦149.99`, `0.01 USDT` derived from RUB minor units) so unavailable currencies render `Unavailable` and disable payment creation; read formatted tier prices from `/v1/catalog` (`BlueprintCatalog`); hid `6m`/`12m` period selector in Blueprint mode (fixed 30-day catalog) and replaced invalid `6m` with `3m` (`payPlanDays` compatible) in legacy mode; removed dead `/v1/payments/checkout` HTML fallback path; synchronized `_payStep` on mount/update/resume and added `"Choose another plan"` (`newPlanAfterOrderBtn`).
+  - **[app/lib/features/pay/pay_controller.dart](app/lib/features/pay/pay_controller.dart):** Added deduplicated `onOrderActivated` callback (`_notifyIfActivated`), `clearCompletedOrder()`, stable per-selection `Idempotency-Key` across failed/retried order creation attempts (`_idemKeyFor`), and restored-order sync hooks.
+  - **[app/lib/services/control_plane_client.dart](app/lib/services/control_plane_client.dart):** `_request()` now rejects non-empty non-JSON `200 OK` HTML responses (`_ok: false`).
+  - **[app/lib/ui/app.dart](app/lib/ui/app.dart):** Wired `_payCtrl.onOrderActivated` to `_syncAccountFromBackend`, fixed `_accountPlanName` for expired / `NONE` / `GIFT` / paid accounts, and fixed Trial device cap display (`1 of 1` instead of `1 of 0` when `paidDeviceLimit == 0` on `TRIAL`).
+  - **[backend/main.go](backend/main.go):** Added optional `LISTEN_ADDR` env override (defaults preserved as `:<port>` / `127.0.0.1:<port>` in sandbox).
+- **Verification after final edits (`2026-12-23`):**
+  - `backend/`: `go test -count=1 ./...` — **PASS** (`9.149s`).
+  - `app/`: `flutter test --no-pub` — **PASS** (`37/37` tests passing, including new tests in [app/test/pay_blueprint_flow_test.dart](app/test/pay_blueprint_flow_test.dart)); `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`19` pre-existing warnings/SDK infos).
+- **Open for device testing:** TECNO wireless ADB (`192.168.1.64:46075`, `_adb-tls-connect._tcp`) failed TLS handshake with `SSLV3_ALERT_CERTIFICATE_UNKNOWN`; needs one-time `Pair device with pairing code` on the TECNO (or a data USB cable) to install/test an updated release APK live.
