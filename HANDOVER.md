@@ -497,3 +497,14 @@ testing against this.
 - **Production untouched:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
 - **Pending interactive owner step:** Redeem an active staging link code (`FF229E86` generated `09:29:15Z`, 10-min TTL) in **`@neverdark_test_bot`** to verify live end-to-end Telegram linking (`GET /v1/link/status` -> `linked: true`, duplicate/reuse rejection).
 - **Exact next step after owner test:** Review staging evidence and decide whether to authorize deploying the updated backend to `api.otsi.cc` (or VPS cutover) and/or publishing Android `2.0.0+4074`.
+
+### Live End-to-End Telegram Linking Completed (`2026-12-26T09:36:34Z`)
+- **Owner action:** Sent `/link FF229E86` to **`@neverdark_test_bot`**; bot replied: `"Account linked! Send /buy to view 30-day plans or /orders to check your orders."`
+- **Backend journal (`neverdark-backend-staging.service`):** `update_id=399679192 type=bp_link_ok offset=399679193 last_update_at=2026-12-26T09:36:34Z` (zero errors, zero leaked credentials/keys).
+- **Live staging API verification (dedicated account `...TSPJ`):**
+  - `GET /v1/link/status` -> **`200 {"bot_username":"neverdark_test_bot","linked":true,"telegram_id":1712475264,"unlink_available":false}`**
+  - Duplicate `POST /v1/link/code` on linked account -> **`409 {"error":"ALREADY_LINKED"}`**
+  - On-disk `/var/lib/neverdark-staging/pay_blueprint.json` -> `FF229E86` has `account_tail: "TSPJ"`, `telegram_id: 1712475264`, **`used: true`**, `expires_at: "2026-12-26T09:39:15.24820572Z"`; `PENDING_CODES_FOR_TSPJ: []`.
+  - Reuse check note: `BOT_SERVICE_SECRET` is unset in staging because the in-process bot poller calls `LinkRedeem` directly rather than over HTTP `POST /v1/link/redeem`; `ErrLinkCodeUsed` reuse rejection is verified by `TestTelegramLinkRedeemSecurityAndConcurrency`.
+- **Production isolation confirmed:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
+- **Exact next action:** Await owner approval before any production backend deployment (to bring `GET /v1/link/status` live on `api.otsi.cc` and decide on `PAYMENTS_V2_ENABLED` / VPS migration) or Android `2.0.0+4074` publication.
