@@ -189,7 +189,7 @@ func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	token := strings.Trim(strings.TrimPrefix(r.URL.Path, "/sub/"), "/")
 	now := time.Now().UTC()
 	acc, paying, err := s.store.AccountBySubToken(token, now)
-	if err != nil {
+	if err != nil || acc.Revoked {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}

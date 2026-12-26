@@ -9,6 +9,8 @@ import '../../domain/pay_models.dart';
 class PayController extends ChangeNotifier {
   static const _storage = FlutterSecureStorage();
   static const _kOpenOrderId = 'nd_open_pay_order_id';
+  static const _kPendingIdemSig = 'nd_pending_pay_idem_sig';
+  static const _kPendingIdemKey = 'nd_pending_pay_idem_key';
 
   String baseUrl = '';
   String accountKey = '';
@@ -160,17 +162,60 @@ class PayController extends ChangeNotifier {
     }
   }
 
+  Future<String> _persistentIdemKeyFor(
+    String plan,
+    String way,
+    String network,
+    int devices,
+  ) async {
+    final sig = '$accountKey:$plan:$way:$network:$devices';
+    if (_pendingIdemSig == sig && _pendingIdemKey.isNotEmpty) {
+      return _pendingIdemKey;
+    }
+    try {
+      final savedSig = await _storage.read(key: _kPendingIdemSig);
+      final savedKey = await _storage.read(key: _kPendingIdemKey);
+      if (savedSig == sig && savedKey != null && savedKey.isNotEmpty) {
+        _pendingIdemSig = sig;
+        _pendingIdemKey = savedKey;
+        return savedKey;
+      }
+    } catch (_) {}
+    final fresh =
+        'v2-$plan-$way-$devices-${DateTime.now().microsecondsSinceEpoch}';
+    _pendingIdemSig = sig;
+    _pendingIdemKey = fresh;
+    try {
+      await _storage.write(key: _kPendingIdemSig, value: sig);
+      await _storage.write(key: _kPendingIdemKey, value: fresh);
+    } catch (_) {}
+    return fresh;
+  }
+
+  Future<void> _clearPendingIdemKey() async {
+    _pendingIdemSig = '';
+    _pendingIdemKey = '';
+    try {
+      await _storage.delete(key: _kPendingIdemSig);
+      await _storage.delete(key: _kPendingIdemKey);
+    } catch (_) {}
+  }
+
   Future<PayOrderView?> createOrder({
     required String plan,
     required String way,
     String network = '',
     int devices = 0,
+    String? idempotencyKey,
   }) async {
     busy = true;
     errorMessage = '';
     errorReason = '';
     notifyListeners();
     try {
+      final key = (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          ? idempotencyKey
+          : await _persistentIdemKeyFor(plan, way, network, devices);
       final ord = await PayApi.createOrder(
         baseUrl,
         accountKey,
@@ -178,13 +223,19 @@ class PayController extends ChangeNotifier {
         way: way,
         network: network,
         devices: devices,
+        idempotencyKey: key,
       );
+      await _clearPendingIdemKey();
       currentOrder = ord;
       await _storage.write(key: _kOpenOrderId, value: ord.id);
       return ord;
     } on PayError catch (e) {
       errorReason = e.reason;
       errorMessage = e.message;
+      // Clear key only on definitive client/policy rejection, keep on timeout/5xx.
+      if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408 && e.statusCode != 429) {
+        await _clearPendingIdemKey();
+      }
       return null;
     } finally {
       busy = false;

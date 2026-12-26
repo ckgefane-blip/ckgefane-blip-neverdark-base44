@@ -99,8 +99,10 @@ func payErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrPayNotFound):
 		code, key = 404, "not_found"
-	case errors.Is(err, ErrPayBadState), errors.Is(err, ErrPayAlreadyExtend), errors.Is(err, ErrPayHashUsed), errors.Is(err, ErrPayMismatch):
+	case errors.Is(err, ErrPayBadState), errors.Is(err, ErrPayAlreadyExtend), errors.Is(err, ErrPayHashUsed), errors.Is(err, ErrPayMismatch), errors.Is(err, ErrIdemConflict), errors.Is(err, ErrRefundNeedsManual):
 		code, key = 409, "conflict"
+	case errors.Is(err, ErrAccountRevoked):
+		code, key = 403, "account_revoked"
 	case errors.Is(err, ErrPayWayOff), errors.Is(err, ErrPayNetworkNotSet), errors.Is(err, ErrPayCapReached), errors.Is(err, ErrPayNoSlot), errors.Is(err, ErrPayNoPrice):
 		code, key = 409, "unavailable"
 	case errors.Is(err, ErrPayTooManyOpen):
@@ -235,12 +237,17 @@ func (h *PayHTTP) orders(w http.ResponseWriter, r *http.Request) {
 		if !payBody(w, r, &in) {
 			return
 		}
-		o, err := h.Svc.CreateOrderForProduct(acct, in.Plan, in.Way, in.Network, in.Devices)
+		idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+		o, reused, err := h.Svc.CreateOrderWithIdempotency(acct, in.Plan, in.Way, in.Network, in.Devices, idemKey)
 		if err != nil {
 			payErr(w, err)
 			return
 		}
-		payJSON(w, 201, h.Svc.View(o))
+		status := 201
+		if reused {
+			status = 200
+		}
+		payJSON(w, status, h.Svc.View(o))
 	case http.MethodGet:
 		list := []PayOrderView{}
 		for _, o := range h.Svc.ListForAccount(acct) {
@@ -394,6 +401,17 @@ func (h *PayHTTP) adminOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		o, err = h.Svc.Refund(id, actor, in.Reason)
+	case "refund-review":
+		var in struct {
+			Reason            string `json:"reason"`
+			ExternalRef       string `json:"externalRef"`
+			Decision          string `json:"decision"`
+			ExternalConfirmed bool   `json:"externalConfirmed"`
+		}
+		if !payBody(w, r, &in) {
+			return
+		}
+		o, err = h.Svc.RefundReview(id, actor, in.Reason, in.ExternalRef, in.Decision, in.ExternalConfirmed)
 	default:
 		payJSON(w, 404, map[string]string{"error": "not_found"})
 		return

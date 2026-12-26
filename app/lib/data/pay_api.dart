@@ -257,12 +257,16 @@ class PayApi {
     required String way,
     String network = '',
     int devices = 0,
+    String idempotencyKey = '',
   }) async {
     final res = await _call(
       'POST',
       baseUrl,
       '/v2/orders',
       accountKey: accountKey,
+      headers: idempotencyKey.isNotEmpty
+          ? {'Idempotency-Key': idempotencyKey}
+          : null,
       jsonBody: {
         'plan': plan,
         'way': way,

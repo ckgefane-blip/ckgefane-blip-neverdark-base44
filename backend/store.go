@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -99,6 +101,7 @@ var (
 	ErrGrantConflict     = errors.New("grant order id conflict")
 	ErrGrantNotFound     = errors.New("grant receipt not found")
 	ErrRefundNeedsManual = errors.New("refund requires manual owner adjustment")
+	ErrAccountRevoked    = errors.New("account is revoked")
 )
 
 type EntitlementEvent struct {
@@ -126,11 +129,14 @@ type PersistedState struct {
 	GrantReceipts     map[string]*GrantReceipt  `json:"grantReceipts,omitempty"`
 	EntitlementEvents []EntitlementEvent        `json:"entitlementEvents,omitempty"`
 	UsedTxHashes      map[string]string         `json:"usedTxHashes"`
-	Nodes          []ExitNode                `json:"nodes"`
-	Weather        []WeatherReport           `json:"weather"`
+	Nodes             []ExitNode                `json:"nodes"`
+	Weather           []WeatherReport           `json:"weather"`
 	// TrialDevices records every device ID that has been given a free trial,
 	// so a device gets one trial however many accounts it registers.
 	TrialDevices map[string]time.Time `json:"trialDevices"`
+	// TrialIPDaily stores keyed-HMAC IP hashes ("YYYY-MM-DD:<hmac>") -> count.
+	// Raw IP addresses are never persisted.
+	TrialIPDaily map[string]int `json:"trialIpDaily,omitempty"`
 }
 
 type Store struct {
@@ -250,6 +256,120 @@ func (s *Store) RegisterAccount(deviceID, deviceName, platform string) *Account 
 func (s *Store) RegisterAccountWithTrial(deviceID, deviceName, platform string, grantTrial bool) *Account {
 	acc, _ := s.RegisterAccountWithTrialErr(deviceID, deviceName, platform, grantTrial)
 	return acc
+}
+
+// trialIPHash returns a privacy-preserving daily bucket key "YYYY-MM-DD:<hmac>".
+// Raw IP addresses are never persisted to state.json.
+func trialIPHash(ip, secret string, now time.Time) string {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		ip = "unknown"
+	}
+	if secret == "" {
+		secret = "neverdark-trial-ip-default"
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ip))
+	day := now.UTC().Format("2006-01-02")
+	return day + ":" + hex.EncodeToString(mac.Sum(nil))[:24]
+}
+
+// RegisterAccountWithTrialAndIPErr atomically persists the new account,
+// trial device claim, trial entitlement event, and keyed-HMAC daily IP counter.
+// If persistence fails, all four mutations are rolled back.
+func (s *Store) RegisterAccountWithTrialAndIPErr(deviceID, deviceName, platform, ip, hmacSecret string, maxPerIP int) (*Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	deviceID = strings.TrimSpace(deviceID)
+	grantTrial := true
+	rawHadTrial := false
+	if deviceID == "" {
+		grantTrial = false
+		rawHadTrial = true
+	} else {
+		if _, used := s.state.TrialDevices[deviceID]; used {
+			grantTrial = false
+			rawHadTrial = true
+		}
+	}
+	if s.state.TrialIPDaily == nil {
+		s.state.TrialIPDaily = make(map[string]int)
+	}
+	ipKey := trialIPHash(ip, hmacSecret, now)
+	prevIPCount := s.state.TrialIPDaily[ipKey]
+	ipIncremented := false
+	if grantTrial && maxPerIP > 0 {
+		if prevIPCount >= maxPerIP {
+			grantTrial = false
+		} else {
+			s.state.TrialIPDaily[ipKey] = prevIPCount + 1
+			ipIncremented = true
+		}
+	}
+
+	if deviceID == "" {
+		deviceID = "dev_" + randomGroup(8)
+	}
+	if deviceName == "" {
+		deviceName = "Android Device"
+	}
+	if platform == "" {
+		platform = "android"
+	}
+
+	key := generateAccountKey()
+	planCode, expires := "NONE", now
+	if grantTrial {
+		planCode, expires = "TRIAL", now.Add(72*time.Hour)
+		s.state.TrialDevices[deviceID] = now
+	}
+	acc := &Account{
+		Key:          key,
+		PlanCode:     planCode,
+		ExpiresAt:    expires,
+		TrialClaimed: grantTrial,
+		Devices: []Device{
+			{
+				ID:         deviceID,
+				Name:       deviceName,
+				Platform:   platform,
+				LastActive: now,
+			},
+		},
+		CreatedAt: now,
+	}
+	s.state.Accounts[key] = acc
+	evLen := len(s.state.EntitlementEvents)
+	if grantTrial {
+		s.state.EntitlementEvents = append(s.state.EntitlementEvents, EntitlementEvent{
+			ID:         "trial:" + key,
+			AccountKey: key,
+			Kind:       "trial",
+			DaysDelta:  3,
+			ExpiresAt:  expires,
+			PlanCode:   "TRIAL",
+			Actor:      "system",
+			Reason:     "default 72h trial",
+			At:         now,
+		})
+	}
+	if err := s.persistStateLocked(); err != nil {
+		delete(s.state.Accounts, key)
+		if grantTrial && !rawHadTrial {
+			delete(s.state.TrialDevices, deviceID)
+		}
+		if ipIncremented {
+			if prevIPCount == 0 {
+				delete(s.state.TrialIPDaily, ipKey)
+			} else {
+				s.state.TrialIPDaily[ipKey] = prevIPCount
+			}
+		}
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:evLen]
+		return nil, err
+	}
+	return acc, nil
 }
 
 // RegisterAccountWithTrialErr persists the account, trial claim, and
@@ -400,6 +520,15 @@ func (s *Store) ApplyAdjustmentForEvent(eventID, key string, days int, actor, re
 	return ev, false, nil
 }
 
+func (s *Store) IsAccountRevoked(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.state.Accounts[strings.TrimSpace(key)]
+	return ok && acc != nil && acc.Revoked
+}
+
+// GetAccount updates device tracking atomically with rollback on write failure
+// and enforces soft revocation.
 func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -408,7 +537,13 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 	if !ok {
 		return nil, errors.New("account key not found")
 	}
+	if acc.Revoked {
+		return nil, ErrAccountRevoked
+	}
 
+	prevAcc := *acc
+	prevDevices := make([]Device, len(acc.Devices))
+	copy(prevDevices, acc.Devices)
 	now := time.Now().UTC()
 	stateDirty := false
 	if !acc.GrandfatherUntil.IsZero() && !now.Before(acc.GrandfatherUntil) {
@@ -436,7 +571,11 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 			}
 			if len(acc.Devices) >= limit {
 				if stateDirty {
-					s.saveLocked()
+					if err := s.persistStateLocked(); err != nil {
+						*acc = prevAcc
+						acc.Devices = prevDevices
+						return nil, err
+					}
 				}
 				return nil, fmt.Errorf("device limit reached (max %d devices)", limit)
 			}
@@ -450,9 +589,17 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 				LastActive: now,
 			})
 		}
-		s.saveLocked()
+		if err := s.persistStateLocked(); err != nil {
+			*acc = prevAcc
+			acc.Devices = prevDevices
+			return nil, err
+		}
 	} else if stateDirty {
-		s.saveLocked()
+		if err := s.persistStateLocked(); err != nil {
+			*acc = prevAcc
+			acc.Devices = prevDevices
+			return nil, err
+		}
 	}
 	return acc, nil
 }
@@ -465,30 +612,56 @@ func (s *Store) RemoveDevice(key, deviceID string) (*Account, error) {
 	if !ok {
 		return nil, errors.New("account key not found")
 	}
-	filtered := acc.Devices[:0]
+	if acc.Revoked {
+		return nil, ErrAccountRevoked
+	}
+	prevDevices := make([]Device, len(acc.Devices))
+	copy(prevDevices, acc.Devices)
+	filtered := make([]Device, 0, len(acc.Devices))
 	for _, d := range acc.Devices {
 		if d.ID != deviceID {
 			filtered = append(filtered, d)
 		}
 	}
 	acc.Devices = filtered
-	s.saveLocked()
+	if err := s.persistStateLocked(); err != nil {
+		acc.Devices = prevDevices
+		return nil, err
+	}
 	return acc, nil
 }
 
 func (s *Store) CreateVoucher(code string, days int) *GiftVoucher {
+	v, _ := s.CreateVoucherErr(code, days)
+	return v
+}
+
+func (s *Store) CreateVoucherErr(code string, days int) (*GiftVoucher, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if days <= 0 || days > 3650 {
+		return nil, errors.New("days must be between 1 and 3650")
+	}
 	if code == "" {
 		code = "NVD-" + randomGroup(4) + "-" + randomGroup(4)
 	}
 	code = strings.ToUpper(strings.TrimSpace(code))
 	v := &GiftVoucher{Code: code, Days: days}
+	prev, existed := s.state.Vouchers[code]
 	s.state.Vouchers[code] = v
-	s.saveLocked()
-	return v
+	if err := s.persistStateLocked(); err != nil {
+		if existed {
+			s.state.Vouchers[code] = prev
+		} else {
+			delete(s.state.Vouchers, code)
+		}
+		return nil, err
+	}
+	return v, nil
 }
 
+// RedeemVoucher atomically grants voucher days, records a durable receipt and
+// EntitlementEvent, marks the voucher redeemed, and rolls back on write error.
 func (s *Store) RedeemVoucher(key, code string) (*Account, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -496,6 +669,9 @@ func (s *Store) RedeemVoucher(key, code string) (*Account, int, error) {
 	acc, ok := s.state.Accounts[strings.TrimSpace(key)]
 	if !ok {
 		return nil, 0, errors.New("account key not found")
+	}
+	if acc.Revoked {
+		return nil, 0, ErrAccountRevoked
 	}
 	norm := strings.ToUpper(strings.TrimSpace(code))
 	v, ok := s.state.Vouchers[norm]
@@ -505,8 +681,19 @@ func (s *Store) RedeemVoucher(key, code string) (*Account, int, error) {
 	if v.UsedBy != "" {
 		return nil, 0, errors.New("gift code already redeemed")
 	}
+	if s.state.GrantReceipts == nil {
+		s.state.GrantReceipts = make(map[string]*GrantReceipt)
+	}
+	recID := "voucher:" + norm
+	if _, dup := s.state.GrantReceipts[recID]; dup {
+		return nil, 0, errors.New("gift code already redeemed")
+	}
 
+	prevAcc := *acc
+	prevV := *v
+	evLen := len(s.state.EntitlementEvents)
 	now := time.Now().UTC()
+	prevExp := acc.ExpiresAt
 	base := acc.ExpiresAt
 	if base.Before(now) {
 		base = now
@@ -515,7 +702,36 @@ func (s *Store) RedeemVoucher(key, code string) (*Account, int, error) {
 	acc.PlanCode = "GIFT"
 	v.UsedBy = acc.Key
 	v.UsedAt = now
-	s.saveLocked()
+	s.state.GrantReceipts[recID] = &GrantReceipt{
+		OrderID:        recID,
+		Kind:           "days",
+		AccountKey:     acc.Key,
+		Days:           v.Days,
+		PreviousExpiry: prevExp,
+		ExpiresAt:      acc.ExpiresAt,
+		GrantedAt:      now,
+	}
+	s.state.EntitlementEvents = append(s.state.EntitlementEvents, EntitlementEvent{
+		ID:             recID,
+		AccountKey:     acc.Key,
+		Kind:           "code_redeem",
+		DaysDelta:      v.Days,
+		PreviousExpiry: prevExp,
+		ExpiresAt:      acc.ExpiresAt,
+		PreviousPlan:   prevAcc.PlanCode,
+		PlanCode:       acc.PlanCode,
+		Actor:          "customer",
+		Reason:         "legacy voucher",
+		RefID:          norm,
+		At:             now,
+	})
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		*v = prevV
+		delete(s.state.GrantReceipts, recID)
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:evLen]
+		return nil, 0, err
+	}
 	return acc, v.Days, nil
 }
 
@@ -771,6 +987,9 @@ func (s *Store) ApplyPlanGrantForOrderWithDuration(orderID, key string, devices 
 	if !ok {
 		return GrantReceipt{}, false, errors.New("account key not found")
 	}
+	if acc.Revoked {
+		return GrantReceipt{}, false, ErrAccountRevoked
+	}
 	prevAcc := *acc
 	prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, err := computePlanGrantWithDuration(acc, devices, resolvedPlan, durationDays, now)
 	if err != nil {
@@ -787,7 +1006,7 @@ func (s *Store) ApplyPlanGrantForOrderWithDuration(orderID, key string, devices 
 	acc.PlanCode = resolvedPlan
 	acc.PaidDeviceLimit = devices
 	acc.ExpiresAt = newExpiry
-	acc.Revoked = false
+	// A paid grant must NEVER silently clear Revoked.
 	if acc.SubUUID == "" {
 		acc.SubUUID = newUUID()
 	}
@@ -892,6 +1111,9 @@ func (s *Store) ApplyDayGrantForOrder(orderID, key string, days int, now time.Ti
 	acc, ok := s.state.Accounts[key]
 	if !ok {
 		return GrantReceipt{}, false, errors.New("account key not found")
+	}
+	if acc.Revoked {
+		return GrantReceipt{}, false, ErrAccountRevoked
 	}
 	prevAcc := *acc
 	prevExpiry := acc.ExpiresAt

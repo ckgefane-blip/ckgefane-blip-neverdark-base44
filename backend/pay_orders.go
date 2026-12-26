@@ -112,7 +112,14 @@ type PayOrder struct {
 	ConfirmedBy    string     `json:"confirmedBy,omitempty"`
 	ConfirmedAt    *time.Time `json:"confirmedAt,omitempty"`
 	RejectReason   string     `json:"rejectReason,omitempty"`
+	IdempotencyKey string     `json:"idempotencyKey,omitempty"`
+	ReqFingerprint string     `json:"reqFingerprint,omitempty"`
+	RefundStatus   string     `json:"refundStatus,omitempty"` // "" | "review_required" | "refunded"
+	RefundRef      string     `json:"refundRef,omitempty"`
+	RefundDecision string     `json:"refundDecision,omitempty"` // "" | "reversed" | "preserve_entitlement"
 }
+
+var ErrIdemConflict = errors.New("idempotency key reused with different request")
 
 type PayUnmatched struct {
 	ID             string    `json:"id"`
@@ -740,7 +747,7 @@ func (s *PayService) resolveBasePriceLocked(plan, way string, devices int) (int6
 
 // CreateOrder creates a day-based manual payment order (backward-compatible).
 func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, error) {
-	return s.createOrderCore(acct, plan, way, network, 0)
+	return s.createOrderCore(acct, plan, way, network, 0, "", "")
 }
 
 // CreateOrderForProduct creates an order with an immutable backend-computed
@@ -748,10 +755,40 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 // devices may be 0 (legacy duration-only) or a known tier (1, 3, 5, 10) with an
 // authoritative TierPrices entry configured in PaySettings.
 func (s *PayService) CreateOrderForProduct(acct, plan, way, network string, devices int) (PayOrder, error) {
+	o, _, err := s.CreateOrderWithIdempotency(acct, plan, way, network, devices, "")
+	return o, err
+}
+
+// CreateOrderWithIdempotency enforces account-scoped idempotency on order
+// creation. Same account + same key + same request fingerprint returns the
+// original order (reused=true); a different fingerprint fails closed with
+// ErrIdemConflict. Persistence failure rolls back the in-memory order.
+func (s *PayService) CreateOrderWithIdempotency(acct, plan, way, network string, devices int, idemKey string) (PayOrder, bool, error) {
 	if devices != 0 && !validPayTierDevices(devices) {
-		return PayOrder{}, ErrPayBadPlan
+		return PayOrder{}, false, ErrPayBadPlan
 	}
-	return s.createOrderCore(acct, plan, way, network, devices)
+	idemKey = strings.TrimSpace(idemKey)
+	fp := fmt.Sprintf("%s|%s|%s|%s|%d", acct, plan, way, network, devices)
+	if idemKey != "" {
+		s.mu.Lock()
+		for _, existing := range s.st.Orders {
+			if existing != nil && existing.AccountKey == acct && existing.IdempotencyKey == idemKey {
+				if existing.ReqFingerprint != "" && existing.ReqFingerprint != fp {
+					s.mu.Unlock()
+					return PayOrder{}, false, ErrIdemConflict
+				}
+				cp := *existing
+				s.mu.Unlock()
+				return cp, true, nil
+			}
+		}
+		s.mu.Unlock()
+	}
+	o, err := s.createOrderCore(acct, plan, way, network, devices, idemKey, fp)
+	if err != nil {
+		return PayOrder{}, false, err
+	}
+	return o, false, nil
 }
 
 func validPayTierDevices(devices int) bool {
@@ -763,11 +800,23 @@ func validPayTierDevices(devices int) bool {
 	return false
 }
 
-func (s *PayService) createOrderCore(acct, plan, way, network string, devices int) (PayOrder, error) {
+func (s *PayService) createOrderCore(acct, plan, way, network string, devices int, idemKey, fp string) (PayOrder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	s.expireLocked(now)
+
+	// Re-check idempotency under lock to make concurrent duplicate requests atomic.
+	if idemKey != "" {
+		for _, existing := range s.st.Orders {
+			if existing != nil && existing.AccountKey == acct && existing.IdempotencyKey == idemKey {
+				if existing.ReqFingerprint != "" && existing.ReqFingerprint != fp {
+					return PayOrder{}, ErrIdemConflict
+				}
+				return *existing, nil
+			}
+		}
+	}
 
 	days, ok := payPlanDays[plan]
 	if !ok {
@@ -779,6 +828,9 @@ func (s *PayService) createOrderCore(acct, plan, way, network string, devices in
 	}
 	if acct == "" {
 		return PayOrder{}, ErrPayNotFound
+	}
+	if revChecker, ok := s.ent.(interface{ IsAccountRevoked(string) bool }); ok && revChecker.IsAccountRevoked(acct) {
+		return PayOrder{}, ErrAccountRevoked
 	}
 	base, err := s.resolveBasePriceLocked(plan, way, devices)
 	if err != nil {
@@ -856,12 +908,16 @@ func (s *PayService) createOrderCore(acct, plan, way, network string, devices in
 		Way: way, Network: network, Currency: w.Currency,
 		BaseMinor: base, OffsetMinor: offset, TotalMinor: base + offset,
 		PriceVersion: s.st.Settings.Version, Status: PayCreated, CreatedAt: now,
-		ExpiresAt: now.Add(time.Duration(s.st.Settings.WindowMin) * time.Minute),
+		ExpiresAt:      now.Add(time.Duration(s.st.Settings.WindowMin) * time.Minute),
+		IdempotencyKey: idemKey, ReqFingerprint: fp,
 	}
+	prevAuditLen := len(s.st.Audit)
 	s.st.Orders[o.ID] = o
 	s.auditLocked("customer", "create", o.ID, fmt.Sprintf("%s %s %s %s", o.Code, plan, way, PayFormat(way, o.TotalMinor)))
 	if err := s.save(); err != nil {
-		return *o, err
+		delete(s.st.Orders, o.ID)
+		s.st.Audit = s.st.Audit[:prevAuditLen]
+		return PayOrder{}, err
 	}
 	return *o, nil
 }
@@ -1453,7 +1509,71 @@ func (s *PayService) Reject(id, actor, reason string) (PayOrder, error) {
 	return *o, s.save()
 }
 
-// Refund: money goes back the same way the customer paid (done outside, in Bybit or the bank).
+// RefundReview records an owner-reviewed external refund decision (e.g. for a
+// device-tier plan grant where automatic entitlement clawback is unsafe).
+// Requires explicit external confirmation (externalConfirmed=true) and a
+// non-empty external reference and reason before marking the order PayRefunded.
+func (s *PayService) RefundReview(id, actor, reason, externalRef, decision string, externalConfirmed bool) (PayOrder, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reason = strings.TrimSpace(reason)
+	externalRef = strings.TrimSpace(externalRef)
+	if reason == "" {
+		return PayOrder{}, ErrPayNeedReason
+	}
+	o, ok := s.st.Orders[id]
+	if !ok {
+		return PayOrder{}, ErrPayNotFound
+	}
+	if o.Status == PayRefunded {
+		return *o, nil
+	}
+	if o.Status != PayActive && o.Status != PayPartial {
+		return *o, ErrPayBadState
+	}
+	now := s.now()
+	prev := *o
+	prevLedgerLen := len(s.st.Ledger)
+	prevAuditLen := len(s.st.Audit)
+	prevNotifLen := len(s.st.Notifications)
+	if !externalConfirmed {
+		o.RefundStatus = "review_required"
+		o.RefundRef = externalRef
+		o.RejectReason = reason
+		s.auditLocked(actor, "refund-review", o.ID, reason)
+		if err := s.save(); err != nil {
+			*o = prev
+			s.st.Audit = s.st.Audit[:prevAuditLen]
+			return *o, err
+		}
+		return *o, nil
+	}
+	if externalRef == "" {
+		return *o, errors.New("external refund reference required")
+	}
+	if decision != "preserve_entitlement" {
+		return *o, errors.New("unsupported refund decision")
+	}
+	if o.LedgerMinor > 0 {
+		s.ledgerLocked(o, "refund", -o.LedgerMinor, actor, now)
+	}
+	o.Status = PayRefunded
+	o.RefundStatus = "refunded"
+	o.RefundRef = externalRef
+	o.RefundDecision = decision
+	o.RejectReason = reason
+	s.enqueueNotificationLocked(o, "refunded_customer", s.resolveCustomerChatID(o.AccountKey),
+		fmt.Sprintf("Your NEVERDARK payment %s has been refunded (ref: %s).", o.Code, externalRef), now)
+	s.auditLocked(actor, "refund-reviewed", o.ID, fmt.Sprintf("ref=%s decision=%s reason=%s", externalRef, decision, reason))
+	if err := s.save(); err != nil {
+		*o = prev
+		s.st.Ledger = s.st.Ledger[:prevLedgerLen]
+		s.st.Audit = s.st.Audit[:prevAuditLen]
+		s.st.Notifications = s.st.Notifications[:prevNotifLen]
+		return *o, err
+	}
+	return *o, nil
+}
 // Idempotent when called repeatedly; uses ApplyRefundForOrder when available so
 // unrelated paid time is preserved and later plan/tier changes fail closed with
 // ErrRefundNeedsManual.

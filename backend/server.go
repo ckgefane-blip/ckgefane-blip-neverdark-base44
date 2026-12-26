@@ -97,24 +97,33 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/gifts/redeem", s.handleRedeemGift)
 	mux.HandleFunc("/v1/admin/gifts", s.handleAdminCreateGift)
 	mux.HandleFunc("/v1/admin/nodes", s.handleAdminSetNodes)
-	if !envBool("DISABLE_LEGACY_V1_PAYMENTS") {
-		mux.HandleFunc("/v1/payments/providers", s.handlePaymentProviders)
-		mux.HandleFunc("/v1/payments/checkout", s.handleCheckout)
-		mux.HandleFunc("/v1/payments/direct-crypto", s.handleDirectCryptoOrder)
-		mux.HandleFunc("/v1/payments/direct-sbp", s.handleDirectSbpOrder)
-		mux.HandleFunc("/v1/payments/direct-ngn", s.handleDirectNgnOrder)
-		mux.HandleFunc("/v1/payments/mark-paid", s.handleMarkOrderPaid)
-		mux.HandleFunc("/v1/payments/verify-tx", s.handleVerifyTx)
-		mux.HandleFunc("/v1/payments/orders", s.handleOrderStatus)
-		mux.HandleFunc("/v1/admin/orders", s.handleAdminListOrders)
-		mux.HandleFunc("/v1/admin/approve-order", s.handleAdminApproveOrder)
-		mux.HandleFunc("/v1/payments/verify", s.handleVerifyOrder)
-		mux.HandleFunc("/v1/payments/webhook", s.handleWebhook)
-		mux.HandleFunc("/v1/payments/webhook/paystack", s.handlePaystackWebhook)
-		mux.HandleFunc("/v1/payments/webhook/stripe", s.handleStripeWebhook)
-		mux.HandleFunc("/v1/payments/webhook/nowpayments", s.handleNowPaymentsWebhook)
-		mux.HandleFunc("/v1/payments/webhook/yookassa", s.handleYooKassaWebhook)
+	// Code-level retirement of legacy /v1/payments/* mutating routes (410 Gone)
+	// regardless of DISABLE_LEGACY_V1_PAYMENTS. Historical reads stay available.
+	retiredLegacy := func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusGone, map[string]string{
+			"error":   "legacy_payment_retired",
+			"message": "Legacy /v1/payments mutation endpoints are retired. Use /v2/orders.",
+		})
 	}
+	for _, p := range []string{
+		"/v1/payments/checkout",
+		"/v1/payments/direct-crypto",
+		"/v1/payments/direct-sbp",
+		"/v1/payments/direct-ngn",
+		"/v1/payments/mark-paid",
+		"/v1/payments/verify-tx",
+		"/v1/payments/verify",
+		"/v1/payments/webhook",
+		"/v1/payments/webhook/paystack",
+		"/v1/payments/webhook/stripe",
+		"/v1/payments/webhook/nowpayments",
+		"/v1/payments/webhook/yookassa",
+		"/v1/admin/approve-order",
+	} {
+		mux.HandleFunc(p, retiredLegacy)
+	}
+	mux.HandleFunc("/v1/payments/orders", s.handleOrderStatus)
+	mux.HandleFunc("/v1/admin/orders", s.handleAdminListOrders)
 	mux.HandleFunc("/admin", s.handleAdminDashboard)
 	mux.HandleFunc("/v1/nodes", s.handleNodes)
 	mux.HandleFunc("/v1/weather", s.handleWeather)
@@ -247,9 +256,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	// A free trial is given once per device, and at most trialsPerIPPerDay per
 	// address, so clearing app data or scripting new device IDs stops paying out.
 	// Over the cap the account is still created, just without trial days.
-	grantTrial := !s.store.DeviceHadTrial(req.DeviceID) &&
-		(s.trialIPs == nil || s.trialIPs.allow(clientIP(r)))
-	acc := s.store.RegisterAccountWithTrial(req.DeviceID, req.DeviceName, req.Platform, grantTrial)
+	ipSecret := strings.TrimSpace(os.Getenv("TRIAL_IP_HMAC_SECRET"))
+	if ipSecret == "" {
+		ipSecret = s.adminSecret
+	}
+	acc, err := s.store.RegisterAccountWithTrialAndIPErr(req.DeviceID, req.DeviceName, req.Platform, clientIP(r), ipSecret, trialsPerIPPerDay)
+	if err != nil {
+		log.Printf("register account persist failed: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "account_persistence_failed"})
+		return
+	}
 	writeJSON(w, http.StatusCreated, accountPayload(acc))
 }
 

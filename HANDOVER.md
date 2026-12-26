@@ -827,3 +827,48 @@ Implemented the core WU9 defects across backend, Owner Console, App currency gua
 - Retiring remaining legacy `/v1/payments/*` mutating routes at code level (currently gated by `DISABLE_LEGACY_V1_PAYMENTS=true` in production) and updating stale `app/test/pay_blueprint_flow_test.dart`.
 - Persisting per-IP trial abuse limits to disk (hashed IP).
 - Production Passenger hosting limitation (300s idle recycle) remains an operations blocker for long-poll Telegram workers.
+
+## 23. Work Unit 10: V2 Idempotency, Soft Revocation, Owner-Reviewed Refunds, Legacy 410 & Persistent Trial IP Cap (2026-12-26)
+
+Completed the WU10 payment, account-access, and entitlement integrity items across backend and App. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
+
+### Files changed
+- `backend/pay_orders.go`:
+  - Added `IdempotencyKey`, `ReqFingerprint`, `RefundStatus`, `RefundRef`, and `RefundDecision` on `PayOrder`, plus `ErrIdemConflict`.
+  - Added `CreateOrderWithIdempotency()` (account-scoped, re-checked under `s.mu` for concurrency, returns existing order on matching fingerprint, `ErrIdemConflict` on mismatch, rolls back on save failure).
+  - Enforced `IsAccountRevoked()` inside `createOrderCore()` so revoked accounts cannot create orders.
+  - Added `RefundReview()` requiring explicit external refund confirmation, external reference, reason, and `"preserve_entitlement"` decision before marking `PayRefunded` and appending a negative `refund` ledger entry (without confirmation, records `refundStatus="review_required"` and leaves order `PayActive`).
+- `backend/pay_http.go`:
+  - Wired `Idempotency-Key` header in `POST /v2/orders` (`201` created / `200` replayed / `409` conflict).
+  - Mapped `ErrIdemConflict` and `ErrRefundNeedsManual` to HTTP `409` and `ErrAccountRevoked` to HTTP `403`.
+  - Added `POST /v2/admin/orders/{id}/refund-review`.
+- `backend/store.go`:
+  - Added `ErrAccountRevoked`, `IsAccountRevoked()`, and `TrialIPDaily` (keyed-HMAC `"YYYY-MM-DD:<hmac>"`; raw IP never persisted).
+  - Added `RegisterAccountWithTrialAndIPErr()` atomically persisting account, `TrialDevices`, `trial` event, and `TrialIPDaily` with full rollback on failure (and denying trials for empty `deviceID` to match `DeviceHadTrial("")`).
+  - Hardened `GetAccount()`, `RemoveDevice()`, `CreateVoucherErr()`, and `RedeemVoucher()` to enforce `Revoked`, roll back on write failure, and record durable `GrantReceipt` + `EntitlementEvent` (`"voucher:"+code`).
+  - Removed `acc.Revoked = false` from `ApplyPlanGrantForOrderWithDuration()` and blocked revoked accounts in both `ApplyPlanGrantForOrderWithDuration()` and `ApplyDayGrantForOrder()`.
+- `backend/pay_ext.go`:
+  - Converted `revokeAccountBySuffix()` to **soft revocation** (`acc.Revoked = true`, preserves Account record, orders, and receipts; records `revoke` `EntitlementEvent`; idempotent on repeat; rolls back on write failure).
+  - Added `restoreAccountBySuffix()` and `POST /v2/admin/customers/{last4}/restore` (requires explicit owner reason, records `restore` event).
+- `backend/server.go`:
+  - Retired legacy `/v1/payments/*` mutating routes at code level (`410 Gone` regardless of `DISABLE_LEGACY_V1_PAYMENTS`); kept historical read endpoints (`/v1/payments/orders`, `/v1/admin/orders`).
+  - Wired `handleRegister()` to `RegisterAccountWithTrialAndIPErr()` returning HTTP `500` on persistence failure.
+- `backend/subscription.go`: Rejected revoked accounts on `/sub/` subscription URLs.
+- `app/lib/data/pay_api.dart`: Sent `Idempotency-Key` header in `createOrder()`.
+- `app/lib/features/pay/pay_controller.dart`: Persisted pending idempotency signature & key in `FlutterSecureStorage` before calling `POST /v2/orders`; clears key only on success or definitive 4xx rejection (retains on timeout/408/429/5xx).
+- `backend/server_test.go`: Updated legacy `/v1/payments/*` mutation tests to assert `410 Gone` (preserving store-level `CompleteOrderWithTx` replay protection).
+- `backend/work_unit_10_test.go` *(new)*: Added `TestWU10V2OrderIdempotencyAndConcurrency`, `TestWU10SoftRevocationAndEnforcement`, `TestWU10RefundReviewAndLegacyRetirement`, and `TestWU10PersistentTrialIPAndVoucherHardening`.
+
+### Verification results
+- Backend (`backend/`):
+  - `go vet ./...` → **exit `0`**
+  - `go build ./...` → **exit `0`**
+  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 7.049s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.132s`)
+- App (`app/`):
+  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
+  - `CGO_ENABLED=1 go test -race ./...`: unavailable on this host (no `gcc`).
+
+### Remaining follow-ups
+- Legacy test file `app/test/pay_blueprint_flow_test.dart` still holds 3 obsolete Blueprint-mode expectations (`useBlueprint == true`).
+- Owner Console HTML buttons for the new `POST /v2/admin/orders/{id}/refund-review` and `POST /v2/admin/customers/{last4}/restore` endpoints can be added as a small UI follow-up.
+- Production Passenger hosting limitation (300s idle recycle) remains an operations blocker for long-poll Telegram workers.

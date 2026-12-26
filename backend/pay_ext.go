@@ -673,6 +673,26 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			payJSON(w, 405, map[string]string{"error": "method"})
 			return
 		}
+		if parts[1] == "restore" {
+			actor, _ := adminAuth(r)
+			if actor == "" {
+				actor = "owner"
+			}
+			var req struct {
+				Reason string `json:"reason"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Reason) == "" {
+				payJSON(w, 400, map[string]string{"error": "reason_required"})
+				return
+			}
+			status, code := s.store.restoreAccountBySuffix(targetLast4, actor, req.Reason)
+			if status != http.StatusOK {
+				payJSON(w, status, map[string]string{"error": code})
+				return
+			}
+			payJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
 		if parts[1] == "revoke" {
 			var req struct {
 				Confirm string `json:"confirm"`
@@ -754,6 +774,10 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 }
 
 func (s *Store) revokeAccountBySuffix(suffix string) (int, string) {
+	return s.revokeAccountBySuffixWithActor(suffix, "owner", "owner revoked key")
+}
+
+func (s *Store) revokeAccountBySuffixWithActor(suffix, actor, reason string) (int, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -771,10 +795,64 @@ func (s *Store) revokeAccountBySuffix(suffix string) (int, string) {
 		return http.StatusNotFound, "customer_not_found"
 	}
 	account := s.state.Accounts[key]
-	delete(s.state.Accounts, key)
+	if account.Revoked {
+		return http.StatusOK, ""
+	}
+	prev := *account
+	evLen := len(s.state.EntitlementEvents)
+	account.Revoked = true
+	s.state.EntitlementEvents = append(s.state.EntitlementEvents, EntitlementEvent{
+		ID:         payNewID("rev_"),
+		AccountKey: key,
+		Kind:       "revoke",
+		Actor:      actor,
+		Reason:     reason,
+		At:         time.Now().UTC(),
+	})
 	if err := s.persistStateLocked(); err != nil {
-		s.state.Accounts[key] = account
+		*account = prev
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:evLen]
 		return http.StatusInternalServerError, "revoke_persistence_failed"
+	}
+	return http.StatusOK, ""
+}
+
+func (s *Store) restoreAccountBySuffix(suffix, actor, reason string) (int, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var key string
+	for candidate := range s.state.Accounts {
+		if !strings.EqualFold(last4(candidate), suffix) {
+			continue
+		}
+		if key != "" {
+			return http.StatusConflict, "ambiguous_key_suffix"
+		}
+		key = candidate
+	}
+	if key == "" {
+		return http.StatusNotFound, "customer_not_found"
+	}
+	account := s.state.Accounts[key]
+	if !account.Revoked {
+		return http.StatusOK, ""
+	}
+	prev := *account
+	evLen := len(s.state.EntitlementEvents)
+	account.Revoked = false
+	s.state.EntitlementEvents = append(s.state.EntitlementEvents, EntitlementEvent{
+		ID:         payNewID("res_"),
+		AccountKey: key,
+		Kind:       "restore",
+		Actor:      actor,
+		Reason:     reason,
+		At:         time.Now().UTC(),
+	})
+	if err := s.persistStateLocked(); err != nil {
+		*account = prev
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:evLen]
+		return http.StatusInternalServerError, "restore_persistence_failed"
 	}
 	return http.StatusOK, ""
 }
