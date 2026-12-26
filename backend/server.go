@@ -24,31 +24,49 @@ type Server struct {
 	bpSvc       *bpService
 	hookSecret  string
 	trialIPs    *trialIPLimiter
+	payInitErr  error
 }
 
 func NewServer(store *Store) *Server {
 	payPath := "data/payments.json"
 	codesPath := "data/pay_codes.json"
+	bpPath := "data/pay_blueprint.json"
 	if store != nil && store.filePath != "" {
 		dir := filepath.Dir(store.filePath)
 		payPath = filepath.Join(dir, "payments.json")
 		codesPath = filepath.Join(dir, "pay_codes.json")
+		bpPath = filepath.Join(dir, "pay_blueprint.json")
 	}
+	var payInitErr error
 	paySvc, err := NewPayService(payPath, store)
 	if err != nil {
 		paySvc = nil
+		payInitErr = err
+		log.Printf("pay service init failed (fail-closed): %v", err)
 	} else {
-		seedPaySettingsFromEnv(paySvc)
-		if repaired, rerr := paySvc.ReconcileDurableReceipts(); rerr != nil {
-			log.Printf("pay reconcile error on startup: %v", rerr)
-		} else if repaired > 0 {
-			log.Printf("pay reconciled %d order(s) from durable receipts on startup", repaired)
+		if migrated, merr := paySvc.MigrateBlueprintLinks(bpPath); merr != nil {
+			log.Printf("pay link migration failed (fail-closed): %v", merr)
+			paySvc = nil
+			payInitErr = merr
+		} else if migrated > 0 {
+			log.Printf("pay migrated %d Telegram link(s) from blueprint", migrated)
 		}
-		wirePayNotify(paySvc)
+		if paySvc != nil {
+			seedPaySettingsFromEnv(paySvc)
+			if repaired, rerr := paySvc.ReconcileDurableReceipts(); rerr != nil {
+				log.Printf("pay reconcile failed (fail-closed): %v", rerr)
+				paySvc = nil
+				payInitErr = rerr
+			} else if repaired > 0 {
+				log.Printf("pay reconciled %d order(s) from durable receipts on startup", repaired)
+			}
+			wirePayNotify(paySvc)
+		}
 	}
 	return &Server{
 		store:       store,
 		paySvc:      paySvc,
+		payInitErr:  payInitErr,
 		codeStore:   NewPayCodeStore(codesPath),
 		adminSecret: os.Getenv("ADMIN_SECRET"),
 		hookSecret:  os.Getenv("WEBHOOK_SECRET"),
@@ -125,6 +143,27 @@ func (s *Server) Handler() http.Handler {
 			Prefix: "/v2",
 		}).Register(mux)
 		RegisterV2Extensions(mux, s, s.codeStore, roleAuth)
+	} else if s.payInitErr != nil {
+		unavail := func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"error":   "payment_unavailable",
+				"message": "Payment service failed startup reconciliation and is disabled.",
+			})
+		}
+		for _, p := range []string{
+			"/v2/payment-card",
+			"/v2/orders",
+			"/v2/orders/",
+			"/v2/admin/claims",
+			"/v2/admin/orders/",
+			"/v2/admin/unmatched",
+			"/v2/admin/unmatched/",
+			"/v2/admin/settings",
+			"/v2/admin/summary",
+			"/v2/admin/ledger.csv",
+		} {
+			mux.HandleFunc(p, unavail)
+		}
 	}
 	return mux
 }

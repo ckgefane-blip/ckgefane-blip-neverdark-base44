@@ -641,3 +641,37 @@ Implemented the owner-approved core safety foundation for the authoritative `Pay
 - Wire `safeTelegramBot` (`/orders`, `/pending`, `/done`, `/refund`, `/buy` directing to App) and a background outbox dispatcher ticker to `PayService`.
 - Unify App catalog/order endpoints (`GET /v2/payment-card` + retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint order code after soak).
 - Separate owner-approved production operations: deploy hardened binary, set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.
+
+## 18. Work Unit 6: Unified Telegram Payment Integration (2026-12-26)
+
+Implemented the single unified Telegram payment integration routing `@neverdark_vpn_bot` (`safeTelegramBot`) directly through `PayService`, migrating Telegram account linking into `PayService` (`payments.json`), making startup reconciliation fail-closed, and connecting the durable notification outbox worker. **Repository code only** — no production/staging changes, no deployment, no payment flag changes, no `pay_blueprint.json` deletion, no audit compaction, and no real Telegram sends.
+
+### Files changed
+- `backend/main.go`: Fails fast (`log.Fatalf`) if `srv.payInitErr != nil`; passes `srv.paySvc` and `stop` channel into `StartTelegramBotWithPayService(store, srv.paySvc, stop)`.
+- `backend/server.go`: Tracks `payInitErr`; runs `paySvc.MigrateBlueprintLinks(bpPath)` and `paySvc.ReconcileDurableReceipts()` on startup before serving traffic (fail-closed: sets `paySvc = nil` and `payInitErr` on error, returning HTTP `503` on `/v2/*` payment routes if instantiated directly in tests/embedders).
+- `backend/pay_orders.go`:
+  - Added `PayTelegramLink` and `payState.TelegramLinks` (`payments.json`).
+  - Added `FindOrder`, `FindOrderForAccount`, `ListPendingClaims`, `TelegramForAccount`, `AccountForTelegram`, `LinkCode`, `LinkRedeem`, `LinkStatus`, and `MigrateBlueprintLinks` (fail-closed on non-ENOENT read errors, empty/malformed JSON, invalid/nil entries, and conflicting duplicate Telegram IDs; idempotent; never overwrites existing `PayService` links or deletes `pay_blueprint.json`).
+  - Updated `resolveCustomerChatID()` to check `telegramForAccountLocked()` directly under `s.mu` (fixing a self-deadlock when called from locked methods).
+- `backend/pay_blueprint.go`: Repointed `handleBPLinkCode`, `handleBPLinkStatus`, and `handleBPLinkRedeem` to `s.paySvc` when initialized (falling back to `s.bp()` only if `paySvc == nil`). Blueprint payment routes remain intact for later controlled retirement.
+- `backend/telegram_bot_safe.go`:
+  - Added `StartTelegramBotWithPayService(store, paySvc, stop)` and `StartNotificationWorker(stop, interval)` guarded by `sync.Once` to prevent duplicate workers.
+  - Added `sendTextErr()` and `handlePayServiceCommand()` routing active Telegram commands directly through `PayService`:
+    - Customer: `/link` (`paySvc.LinkRedeem`), `/orders` (`paySvc.ListForAccount`), `/buy` & `/plans` (direct to App), `/tx` (`paySvc.FindOrderForAccount` + `paySvc.Claim`), `/paysupport` (existing support flow).
+    - Owner (numeric `TELEGRAM_ADMIN_CHAT_ID`): `/pending` (`paySvc.ListPendingClaims`), `/done` (`paySvc.FindOrder` + `paySvc.Confirm`), `/refund` (`paySvc.FindOrder` + `paySvc.Refund`), `/reply`.
+  - When `b.paySvc != nil`, `handleBlueprintCommand` is bypassed entirely for active Telegram payment commands.
+  - Updated `telegramLinkEnabled()` to read `TELEGRAM_LINK_ENABLED` env directly.
+- `backend/telegram_link_test.go`: Updated `TestTelegramLinkCodeAuthAndIsolation` to redeem via `srv.paySvc.LinkRedeem`.
+- `backend/work_unit_6_test.go` *(new)*: Added `TestWU6FailClosedStartupReconciliation`, `TestWU6LinkMigrationAndFailClosedCases`, `TestWU6UnifiedTelegramCommandsAndAuth`, and `TestWU6NotificationWorkerLifecycleAndDelivery`.
+
+### Verification results (run from `backend/`)
+- `go vet ./...` → **exit `0`**
+- `go build ./...` → **exit `0`**
+- `go test -v -count=1 -timeout 30s -run '^(TestWU6|TestTelegramLink|TestCoreSafety)' ./...` → **exit `0`** (**15/15 PASS**, `3.649s`)
+- `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.481s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.235s`)
+- `CGO_ENABLED=1 go test -race ./... -count=1`: remains blocked on this host (no `gcc` on Windows / WSL).
+
+### Remaining before full unification & production
+- Unify App catalog/order endpoints (`GET /v2/payment-card` carrying tier metadata) and retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint payment order/webhook code after soak.
+- Note on delivery guarantee: Telegram `sendMessage` has no idempotency key; outbox delivers **at-least-once** across restarts with deterministic `<orderID>:<event>` enqueue deduplication.
+- Separate owner-approved production operations: deploy unified binary, run backed-up link migration check (`pay_blueprint.json` preserved), set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.

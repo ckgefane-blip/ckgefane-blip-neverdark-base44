@@ -180,14 +180,23 @@ type PayNotification struct {
 	CreatedAt   time.Time  `json:"createdAt"`
 }
 
+type PayTelegramLink struct {
+	Code       string    `json:"code"`
+	AccountRef string    `json:"account_ref"`
+	TelegramID int64     `json:"telegram_id,omitempty"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Used       bool      `json:"used"`
+}
+
 type payState struct {
-	Orders        map[string]*PayOrder `json:"orders"`
-	Unmatched     []*PayUnmatched      `json:"unmatched"`
-	Ledger        []PayLedgerRow       `json:"ledger"`
-	Audit         []PayAudit           `json:"audit"`
-	HashOwner     map[string]string    `json:"hashOwner"` // tx hash -> order id
-	Notifications []PayNotification    `json:"notifications,omitempty"`
-	Settings      PaySettings          `json:"settings"`
+	Orders        map[string]*PayOrder        `json:"orders"`
+	Unmatched     []*PayUnmatched             `json:"unmatched"`
+	Ledger        []PayLedgerRow              `json:"ledger"`
+	Audit         []PayAudit                  `json:"audit"`
+	HashOwner     map[string]string           `json:"hashOwner"` // tx hash -> order id
+	TelegramLinks map[string]*PayTelegramLink `json:"telegramLinks,omitempty"`
+	Notifications []PayNotification           `json:"notifications,omitempty"`
+	Settings      PaySettings                 `json:"settings"`
 }
 
 func defaultPaySettings() PaySettings {
@@ -210,9 +219,10 @@ func defaultPaySettings() PaySettings {
 
 func newPayState() *payState {
 	return &payState{
-		Orders:    map[string]*PayOrder{},
-		HashOwner: map[string]string{},
-		Settings:  defaultPaySettings(),
+		Orders:        map[string]*PayOrder{},
+		HashOwner:     map[string]string{},
+		TelegramLinks: map[string]*PayTelegramLink{},
+		Settings:      defaultPaySettings(),
 	}
 }
 
@@ -222,6 +232,9 @@ func (st *payState) fix() {
 	}
 	if st.HashOwner == nil {
 		st.HashOwner = map[string]string{}
+	}
+	if st.TelegramLinks == nil {
+		st.TelegramLinks = map[string]*PayTelegramLink{}
 	}
 	if st.Settings.Prices == nil {
 		st.Settings = defaultPaySettings()
@@ -369,6 +382,9 @@ func (s *PayService) resolveAdminChatID() int64 {
 }
 
 func (s *PayService) resolveCustomerChatID(accountKey string) int64 {
+	if id, ok := s.telegramForAccountLocked(accountKey); ok {
+		return id
+	}
 	if s.ChatResolver != nil {
 		return s.ChatResolver(accountKey)
 	}
@@ -889,6 +905,280 @@ func (s *PayService) ListForAccount(acct string) []PayOrder {
 		out = out[:10]
 	}
 	return out
+}
+
+// FindOrder resolves an order by exact ID or human-readable code (case-insensitive).
+func (s *PayService) FindOrder(idOrCode string) (PayOrder, error) {
+	q := strings.TrimSpace(idOrCode)
+	if q == "" {
+		return PayOrder{}, ErrPayNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o, ok := s.st.Orders[q]; ok && o != nil {
+		return *o, nil
+	}
+	for _, o := range s.st.Orders {
+		if o != nil && strings.EqualFold(o.Code, q) {
+			return *o, nil
+		}
+	}
+	return PayOrder{}, ErrPayNotFound
+}
+
+// FindOrderForAccount resolves an order by ID or code strictly owned by acct.
+func (s *PayService) FindOrderForAccount(acct, idOrCode string) (PayOrder, error) {
+	o, err := s.FindOrder(idOrCode)
+	if err != nil {
+		return PayOrder{}, err
+	}
+	if o.AccountKey != acct {
+		return PayOrder{}, ErrPayNotFound
+	}
+	return o, nil
+}
+
+// ListPendingClaims returns claimed, partial, and late-claim orders awaiting owner action.
+func (s *PayService) ListPendingClaims() []PayOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.expireLocked(s.now()) > 0 {
+		_ = s.save()
+	}
+	var out []PayOrder
+	for _, o := range s.st.Orders {
+		if o != nil && (o.Status == PayClaimed || o.Status == PayPartial) {
+			out = append(out, *o)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out
+}
+
+// ---------- authoritative Telegram account linking ----------
+
+func (s *PayService) telegramForAccountLocked(acct string) (int64, bool) {
+	for _, l := range s.st.TelegramLinks {
+		if l != nil && l.Used && l.AccountRef == acct && l.TelegramID != 0 {
+			return l.TelegramID, true
+		}
+	}
+	return 0, false
+}
+
+func (s *PayService) accountForTelegramLocked(tgID int64) (string, bool) {
+	if tgID == 0 {
+		return "", false
+	}
+	for _, l := range s.st.TelegramLinks {
+		if l != nil && l.Used && l.TelegramID == tgID {
+			return l.AccountRef, true
+		}
+	}
+	return "", false
+}
+
+// TelegramForAccount returns the linked Telegram user ID for acct, if any.
+func (s *PayService) TelegramForAccount(acct string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.telegramForAccountLocked(acct)
+}
+
+// AccountForTelegram returns the linked NEVERDARK account key for tgID, if any.
+func (s *PayService) AccountForTelegram(tgID int64) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountForTelegramLocked(tgID)
+}
+
+// LinkCode generates a single-use 8-char hex Telegram link code valid for 10 minutes.
+// Supersedes any previously unused code for the same account.
+func (s *PayService) LinkCode(acct string) (string, error) {
+	acct = strings.TrimSpace(acct)
+	if acct == "" {
+		return "", errors.New("account key required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.TelegramLinks == nil {
+		s.st.TelegramLinks = map[string]*PayTelegramLink{}
+	}
+	if _, already := s.telegramForAccountLocked(acct); already {
+		return "", ErrLinkAlreadyLinked
+	}
+	for c, l := range s.st.TelegramLinks {
+		if l != nil && l.AccountRef == acct && !l.Used {
+			delete(s.st.TelegramLinks, c)
+		}
+	}
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	code := strings.ToUpper(hex.EncodeToString(b))
+	s.st.TelegramLinks[code] = &PayTelegramLink{
+		Code:       code,
+		AccountRef: acct,
+		ExpiresAt:  s.now().UTC().Add(10 * time.Minute),
+	}
+	if err := s.save(); err != nil {
+		delete(s.st.TelegramLinks, code)
+		return "", err
+	}
+	return code, nil
+}
+
+// LinkRedeem consumes code and binds telegramID to its account.
+func (s *PayService) LinkRedeem(code string, telegramID int64) (string, error) {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" || telegramID <= 0 {
+		return "", ErrLinkCodeInvalid
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.TelegramLinks == nil {
+		return "", ErrLinkCodeInvalid
+	}
+	l, ok := s.st.TelegramLinks[code]
+	if !ok || l == nil {
+		return "", ErrLinkCodeInvalid
+	}
+	if l.Used {
+		return "", ErrLinkCodeUsed
+	}
+	if !s.now().UTC().Before(l.ExpiresAt) {
+		return "", ErrLinkCodeExpired
+	}
+	if existingAcct, taken := s.accountForTelegramLocked(telegramID); taken && existingAcct != l.AccountRef {
+		return "", ErrLinkTelegramTaken
+	}
+	if existingTG, linked := s.telegramForAccountLocked(l.AccountRef); linked && existingTG != telegramID {
+		return "", ErrLinkAlreadyLinked
+	}
+	l.Used = true
+	l.TelegramID = telegramID
+	if err := s.save(); err != nil {
+		l.Used = false
+		l.TelegramID = 0
+		return "", err
+	}
+	return l.AccountRef, nil
+}
+
+// LinkStatus reports linked state, Telegram ID, or remaining seconds on a pending code.
+func (s *PayService) LinkStatus(acct string) (linked bool, tgID int64, pendingSec int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id, ok := s.telegramForAccountLocked(acct); ok {
+		return true, id, 0
+	}
+	now := s.now().UTC()
+	for _, l := range s.st.TelegramLinks {
+		if l != nil && l.AccountRef == acct && !l.Used && now.Before(l.ExpiresAt) {
+			rem := int(l.ExpiresAt.Sub(now).Seconds())
+			if rem > pendingSec {
+				pendingSec = rem
+			}
+		}
+	}
+	return false, 0, pendingSec
+}
+
+// MigrateBlueprintLinks imports bpState.Links from pay_blueprint.json into
+// PayService.TelegramLinks. It is fail-closed on read errors, malformed JSON,
+// invalid records, and conflicting duplicate Telegram IDs. It is idempotent and
+// never overwrites existing PayService links or deletes the source file.
+func (s *PayService) MigrateBlueprintLinks(bpPath string) (migrated int, err error) {
+	if strings.TrimSpace(bpPath) == "" {
+		return 0, nil
+	}
+	raw, err := os.ReadFile(bpPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read blueprint links file: %w", err)
+	}
+	if len(strings.TrimSpace(string(raw))) == 0 {
+		return 0, errors.New("blueprint links file is empty")
+	}
+	var src struct {
+		Links map[string]*PayTelegramLink `json:"links"`
+	}
+	if err := json.Unmarshal(raw, &src); err != nil {
+		return 0, fmt.Errorf("decode blueprint links file: %w", err)
+	}
+	if len(src.Links) == 0 {
+		return 0, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.TelegramLinks == nil {
+		s.st.TelegramLinks = map[string]*PayTelegramLink{}
+	}
+
+	// Build map of existing used Telegram IDs -> account for conflict detection.
+	seenTG := map[int64]string{}
+	for _, l := range s.st.TelegramLinks {
+		if l != nil && l.Used && l.TelegramID != 0 {
+			seenTG[l.TelegramID] = l.AccountRef
+		}
+	}
+
+	keys := make([]string, 0, len(src.Links))
+	for k := range src.Links {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	added := map[string]*PayTelegramLink{}
+	for _, k := range keys {
+		l := src.Links[k]
+		if l == nil {
+			return 0, fmt.Errorf("invalid blueprint link entry for key %q: nil", k)
+		}
+		code := strings.ToUpper(strings.TrimSpace(l.Code))
+		if code == "" {
+			code = strings.ToUpper(strings.TrimSpace(k))
+		}
+		acct := strings.TrimSpace(l.AccountRef)
+		if code == "" || acct == "" {
+			return 0, fmt.Errorf("invalid blueprint link entry for key %q: missing code or account_ref", k)
+		}
+		if l.Used && l.TelegramID <= 0 {
+			return 0, fmt.Errorf("invalid used blueprint link %q: missing telegram_id", code)
+		}
+		if l.Used {
+			if prev, exists := seenTG[l.TelegramID]; exists && prev != acct {
+				return 0, fmt.Errorf("%w: telegram_id %d linked to multiple accounts", ErrLinkTelegramTaken, l.TelegramID)
+			}
+			seenTG[l.TelegramID] = acct
+		}
+		// Idempotent: never overwrite existing PayService link.
+		if _, exists := s.st.TelegramLinks[code]; exists {
+			continue
+		}
+		cp := *l
+		cp.Code = code
+		cp.AccountRef = acct
+		added[code] = &cp
+	}
+
+	if len(added) == 0 {
+		return 0, nil
+	}
+	for c, l := range added {
+		s.st.TelegramLinks[c] = l
+	}
+	if err := s.save(); err != nil {
+		for c := range added {
+			delete(s.st.TelegramLinks, c)
+		}
+		return 0, err
+	}
+	return len(added), nil
 }
 
 // ---------- owner actions ----------

@@ -28,6 +28,9 @@ func main() {
 	}
 
 	srv := NewServer(store)
+	if srv.payInitErr != nil {
+		log.Fatalf("payment engine init failed (fail-closed): %v", srv.payInitErr)
+	}
 	stop := make(chan struct{})
 	if srv.paySvc != nil {
 		go srv.paySvc.RunExpiry(stop, time.Minute)
@@ -35,7 +38,7 @@ func main() {
 	globalBybit = newBybitReconcilerFromEnv(srv.paySvc) // BYBIT_ENABLED default off
 	globalBP = srv.bp()                                 // wires ManualActivator to manual owner confirm
 	go globalBP.RunScheduler(stop, 0)                   // Tick no-ops unless PAYMENTS_V2_ENABLED
-	StartTelegramBotIfConfigured(store)
+	StartTelegramBotWithPayService(store, srv.paySvc, stop)
 
 	address := ":" + port
 	if v := strings.TrimSpace(os.Getenv("LISTEN_ADDR")); v != "" {

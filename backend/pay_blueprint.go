@@ -1532,7 +1532,13 @@ func (s *Server) handleBPLinkCode(w http.ResponseWriter, r *http.Request) {
 		bpErr(w, http.StatusTooManyRequests, "RATE_LIMITED")
 		return
 	}
-	code, err := bp.LinkCode(acct)
+	var code string
+	var err error
+	if s.paySvc != nil {
+		code, err = s.paySvc.LinkCode(acct)
+	} else {
+		code, err = bp.LinkCode(acct)
+	}
 	if errors.Is(err, ErrLinkAlreadyLinked) {
 		bpErr(w, http.StatusConflict, "ALREADY_LINKED")
 		return
@@ -1554,7 +1560,14 @@ func (s *Server) handleBPLinkStatus(w http.ResponseWriter, r *http.Request) {
 		bpErr(w, http.StatusUnauthorized, "UNAUTHORIZED")
 		return
 	}
-	linked, tgID, pendingSec := s.bp().LinkStatus(acct)
+	var linked bool
+	var tgID int64
+	var pendingSec int
+	if s.paySvc != nil {
+		linked, tgID, pendingSec = s.paySvc.LinkStatus(acct)
+	} else {
+		linked, tgID, pendingSec = s.bp().LinkStatus(acct)
+	}
 	out := map[string]any{
 		"linked":           linked,
 		"bot_username":     bpBotUsername(),
@@ -1585,7 +1598,13 @@ func (s *Server) handleBPLinkRedeem(w http.ResponseWriter, r *http.Request) {
 		bpErr(w, http.StatusBadRequest, "INVALID_REQUEST")
 		return
 	}
-	acct, err := s.bp().LinkRedeem(in.Code, in.TelegramID)
+	var acct string
+	var err error
+	if s.paySvc != nil {
+		acct, err = s.paySvc.LinkRedeem(in.Code, in.TelegramID)
+	} else {
+		acct, err = s.bp().LinkRedeem(in.Code, in.TelegramID)
+	}
 	if err != nil {
 		bpErr(w, http.StatusBadRequest, "INVALID_REQUEST")
 		return

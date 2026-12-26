@@ -53,7 +53,7 @@ func TestTelegramLinkCodeAuthAndIsolation(t *testing.T) {
 	}
 
 	// Redeeming binds strictly to Customer A, never Customer B.
-	linkedAcct, err := srv.bp().LinkRedeem(created.Code, 7001)
+	linkedAcct, err := srv.paySvc.LinkRedeem(created.Code, 7001)
 	if err != nil || linkedAcct != accA.Key {
 		t.Fatalf("expected code bound to A (%s), got %s err=%v", accA.Key, linkedAcct, err)
 	}
