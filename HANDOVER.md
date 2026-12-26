@@ -1,5 +1,42 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
+## Current state (updated 2026-12-26, Stage 1 in progress, NO code changes)
+
+**Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 = audit only; no code changes are approved.
+
+**Source of truth.** https://api.otsi.cc/ (site content) and https://api.otsi.cc/v3/checkout/catalog (prices). Never use repo prices; never invent or convert values.
+
+**Owner decisions and rules (override the PDF and older docs).**
+1. Sell 1 month only. 6 and 12 months show "coming soon"; never create orders from calculated prices.
+2. RUB only. USD, NGN and Crypto show as unavailable.
+3. SBP is the only payment method, enabled only with real receiving details. Do not advertise USDT, NGN, hosted checkout or Telegram Stars.
+4. Confirmed live prices, 1 month, RUB: Solo (1 device) 149.99; Plus (3) 359.99; Family (5) 524.99; Max (10) 899.99.
+5. Keep the look of `backend/landing_ui.go` (layout, colours, type, components, animations); use live website content inside it.
+6. Never write to `source/` branches or to the old `ckgefane-blip/neverdark` repo. Never commit .env files, keys, tokens, passwords or customer data.
+7. Pushing to the work branch is approved. Merging, deploying, publishing, production changes and real payments/messages are NOT.
+8. Commit and push every change immediately; report branch, commit ID and files. If a push fails, stop and tell the owner.
+
+**Branch.** The owner asked for `base44/payment-fix` (from `source/payment-implementation-001`). In this environment the checked-out and auto-pushed branch is `payment-fix` (origin/payment-fix), at e28ac22 when this section was written. `base44/payment-fix` does NOT exist on GitHub (branches seen: payment-fix, source/fix-payment-logic, source/main, source/muse/*, source/payment-implementation-001). Previous account pushed nothing beyond the source copies.
+
+**IMPORTANT, base mismatch.** `payment-fix` (e28ac22) is NOT the branch the PDF audited. `source/payment-implementation-001` (ba0b8f5) is diverged from it: 39 commits ahead, 10 behind (merge base 833d362). The audit must be done on ba0b8f5. Sandbox `git fetch` fails (no credentials), so that tree is not yet in the working copy. Needs a decision/fix before Stage 1 code checks (see Next step).
+
+**Work done.** Read repo state and branches; wrote this section. Nothing else.
+
+**Tests run.** None yet. Go and Flutter are not installed on the sandbox host; they must run in docker containers. Result: NOT RUN.
+
+**Open issues.**
+- Live catalog shows `enabledMethods: []` - investigation (read-only) not started.
+- Base mismatch above.
+- Stage 1 audit of PDF items 0.1-12 (confirmed / wrong / already fixed / cannot verify, with file:line): NOT STARTED.
+- What serves live `/` and `/apk-meta`: NOT CHECKED.
+
+**Unverified.** Everything about production, live prices (owner-confirmed only), PDF claims, test status.
+
+**Exact next step.** (1) Get ba0b8f5 into the work branch (merge `source/payment-implementation-001` forward, or have the owner confirm the work branch should start from it). (2) Run `go test ./...` in `backend/` and `flutter test` in `app/` inside docker. (3) Audit every PDF item with file:line. (4) curl the live site, `/apk-meta`, `/v3/checkout/catalog` (read-only). (5) Report differences and the plan, then STOP for approval.
+
+Everything below is older history. Where it conflicts with this section (prices, methods, USDT/TRC20/NGN, Stars, 1/3/12 month plans, deployment state) it is OUTDATED.
+
+
 **Last updated:** 2026-12-17 (MSK)
 
 ## Build 2060 and Bybit status
