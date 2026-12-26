@@ -1,15 +1,30 @@
 [Unit]
-Description=NEVERDARK Go Control Plane
-After=network.target
+Description=NEVERDARK Go Control Plane (Single-Instance Backend + Telegram Bot)
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=neverdark
-WorkingDirectory=/opt/neverdark/backend
-ExecStart=/opt/neverdark/backend/neverdark-backend
+User=neverdark-cp
+Group=neverdark-cp
+WorkingDirectory=/var/lib/neverdark-cp
+EnvironmentFile=/etc/neverdark/neverdark.env
+ExecStart=/opt/neverdark-cp/neverdark-backend
 Restart=always
 RestartSec=3
-EnvironmentFile=/opt/neverdark/backend/.env
+KillSignal=SIGTERM
+TimeoutStopSec=15
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/neverdark-cp
+
+# Keep operational logs in journald (never log tokens or Account Keys).
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=neverdark-backend
 
 [Install]
 WantedBy=multi-user.target

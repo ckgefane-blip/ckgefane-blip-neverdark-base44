@@ -39,7 +39,29 @@ class PayApi {
         } catch (_) {}
       }
       final raw = await resp.transform(utf8.decoder).join();
-      final decoded = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+      dynamic decoded = <String, dynamic>{};
+      if (raw.trim().isNotEmpty) {
+        try {
+          decoded = jsonDecode(raw);
+        } on FormatException {
+          if (resp.statusCode >= 400) {
+            throw PayError(
+              statusCode: resp.statusCode,
+              reason: resp.statusCode == 404
+                  ? 'not_found'
+                  : 'http_${resp.statusCode}',
+              message: resp.statusCode == 404
+                  ? 'Endpoint not found on server (404).'
+                  : 'Server error (HTTP ${resp.statusCode}).',
+            );
+          }
+          throw PayError(
+            statusCode: resp.statusCode,
+            reason: 'invalid_response',
+            message: 'Server returned an unexpected response.',
+          );
+        }
+      }
       if (resp.statusCode >= 400) {
         final m = decoded is Map<String, dynamic> ? decoded : const <String, dynamic>{};
         throw PayError(
@@ -200,6 +222,19 @@ class PayApi {
       accountKey: accountKey,
     );
     return BlueprintLinkCode.fromJson(res.body);
+  }
+
+  static Future<TelegramLinkStatus> fetchTelegramLinkStatus(
+    String baseUrl,
+    String accountKey,
+  ) async {
+    final res = await _call(
+      'GET',
+      baseUrl,
+      '/v1/link/status',
+      accountKey: accountKey,
+    );
+    return TelegramLinkStatus.fromJson(res.body);
   }
 
   static Future<PayCardResponse> fetchPaymentCard(

@@ -65,9 +65,11 @@ class MainActivity : FlutterActivity() {
                     updateState = "idle"
                 }
                 else -> {
+                    UpdateCheckReceiver.clearPendingInAppUpdate(context)
                     val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Install failed ($status)"
                     if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
-                        updateState = "idle"
+                        updateState = "cancelled"
+                        updateError = ""
                     } else {
                         updateState = "error"
                         updateError = msg
@@ -103,6 +105,13 @@ class MainActivity : FlutterActivity() {
         check(archive.packageName == packageName) {
             "This update is for a different app."
         }
+        @Suppress("DEPRECATION")
+        val targetBuild = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archive.longVersionCode.toInt()
+        } else {
+            archive.versionCode
+        }
+        val targetVer = archive.versionName.orEmpty()
         if (NeverdarkVpnService.isRunning) {
             try {
                 startService(Intent(this, NeverdarkVpnService::class.java).apply {
@@ -132,8 +141,10 @@ class MainActivity : FlutterActivity() {
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
                 val pi = PendingIntent.getBroadcast(this, sessionId, cbIntent, flags)
+                UpdateCheckReceiver.recordPendingInAppUpdate(this, targetVer, targetBuild)
                 session.commit(pi.intentSender)
             } catch (t: Throwable) {
+                UpdateCheckReceiver.clearPendingInAppUpdate(this)
                 session?.abandon()
                 updateState = "error"
                 updateError = t.localizedMessage ?: "Failed to stage APK"
@@ -542,6 +553,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onResume() {
         super.onResume()
+        UpdateCheckReceiver.clearUpdateCompleteNotification(this)
         if (updateState == "installing") {
             updateState = "idle"
         }

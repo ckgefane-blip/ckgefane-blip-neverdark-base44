@@ -408,3 +408,67 @@ testing against this.
   - `backend/`: `go test -count=1 ./...` — **PASS** (`9.149s`).
   - `app/`: `flutter test --no-pub` — **PASS** (`37/37` tests passing, including new tests in [app/test/pay_blueprint_flow_test.dart](app/test/pay_blueprint_flow_test.dart)); `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`19` pre-existing warnings/SDK infos).
 - **Open for device testing:** TECNO wireless ADB (`192.168.1.64:46075`, `_adb-tls-connect._tcp`) failed TLS handshake with `SSLV3_ALERT_CERTIFICATE_UNKNOWN`; needs one-time `Pair device with pairing code` on the TECNO (or a data USB cable) to install/test an updated release APK live.
+
+---
+
+## 12. Repository-Centred Workflow, Milestones 001–008 & Release `2.0.0+4073` (`2026-12-26`)
+
+### Governance & Controlled-Document Rules (Mandatory)
+- **Protocol:** Read [AI_DEVELOPER_PROTOCOL.md](AI_DEVELOPER_PROTOCOL.md) completely before starting any work. GitHub (`https://github.com/ckgefane-blip/neverdark`) is the single authoritative source of truth. After every completed engineering work unit: verify -> update this existing `HANDOVER.md` -> commit -> push -> verify on GitHub -> report SHA.
+- **Branch:** `payment-implementation-001` (branched from `muse/menu-tree` at `8f995e9ecb89d79ef4b9ff5b90da2b5d6a20e50c`). Do **not** modify `main` (`e28ac22023de0d995418d4301dcca151f94cc8b9`) without explicit owner approval.
+- **Protected controlled documents (do NOT edit without owner approval):** `STATUS.md`, `CLAUDE_BRIEF.md`, `reports/PAYMENTS_AUDIT_AND_MIGRATION.md`, `reports/PAYMENTS_BLUEPRINT_BUILD.md`, `reports/PAYMENTS_PHASE_0*_HANDOVER.md`, and `reports/nexus/*`.
+
+### Completed Work Secured in This Branch
+1. **Payment Implementation 001 — Crash-Safe, Idempotent Fulfilment:**
+   - [backend/store.go](backend/store.go): Added durable `GrantReceipt` (`PersistedState.GrantReceipts`), `ErrGrantConflict`, `computePlanGrant`, `GetGrantReceipt`, and `ApplyPlanGrantForOrder` (atomic account mutation + receipt persistence + rollback on persist failure; backwards compatible with older `state.json` without `grantReceipts`).
+   - [backend/pay_orders.go](backend/pay_orders.go): Added `ErrPayMirrorConflict` and hardened `RecordBlueprintSale(o, receipt, actor)` to validate `PayOrder` and the `PayLedgerRow` against both `bpOrder` and durable `GrantReceipt` (covering A–F matrix cases, duplicate sale-row rejection, and full in-memory rollback on `s.save()` failure).
+   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Added bounded reference-counted `bpOrderLock` (`lockOrder`), serialized `AdminAccept` per canonical order ID with fail-closed rollback on `saveLocked()` error, and wired `bpManualActivate` through `ApplyPlanGrantForOrder` -> `RecordBlueprintSale`.
+   - Tests: [backend/pay_fulfilment_integrity_test.go](backend/pay_fulfilment_integrity_test.go) (**13/13 PASS**).
+2. **Telegram Payment Integration 002:**
+   - [backend/telegram_bot_safe.go](backend/telegram_bot_safe.go): Wired `bot.bp.Alert` to `notifyAdmin`, made `/paysupport` truthful (`cmd_paysupport_unavailable` when `TELEGRAM_ADMIN_CHAT_ID` is unset or send fails), added admin notification on `/tx` proof submission, and added plan/device/expiry/grandfathering details to `/done` confirmations.
+   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Fail-closed rollback on `pay:cancel` persistence failure.
+   - Tests: [backend/telegram_payment_integration_test.go](backend/telegram_payment_integration_test.go) (**2/2 PASS**).
+3. **Operational Readiness 003 & 004 — Hosting Stability, Provisioning & Node Sync:**
+   - [backend/main.go](backend/main.go): Added graceful `SIGINT`/`SIGTERM` shutdown (`signal.NotifyContext` + 10s `http.Server.Shutdown`).
+   - [backend/store.go](backend/store.go) & [backend/subscription.go](backend/subscription.go): Allocated unique per-customer `SubUUID` + `SubToken` atomically inside `ApplyPlanGrantForOrder`; updated `isPayingLocked` to recognize Blueprint-fulfilled plans and exclude `Revoked` accounts; added deterministic `version` digest to `GET /v1/node/clients`.
+   - [backend/node_sync.go](backend/node_sync.go), [backend/server.go](backend/server.go), & [backend/cmd/neverdark-node-sync/main.go](backend/cmd/neverdark-node-sync/main.go): Added `Store.RevokeAccountAccess`, `POST /v1/node/clients/ack`, `GET /v1/admin/node-sync`, idempotent Xray config reconciliation (preserving `flow` and `LEGACY_SHARED_UUID`), atomic write + `.bak` reload rollback, and standalone `neverdark-node-sync` CLI.
+   - Deploy templates: [deploy/neverdark-backend.service](deploy/neverdark-backend.service), [deploy/neverdark-node-sync.service](deploy/neverdark-node-sync.service), [deploy/neverdark-node-sync.timer](deploy/neverdark-node-sync.timer), [deploy/neverdark.env.example](deploy/neverdark.env.example), [deploy/node-sync.env.example](deploy/node-sync.env.example).
+   - Tests: [backend/subscription_provisioning_test.go](backend/subscription_provisioning_test.go) (**2/2 PASS**), [backend/node_sync_test.go](backend/node_sync_test.go) (**PASS**), [backend/cmd/neverdark-node-sync/main_test.go](backend/cmd/neverdark-node-sync/main_test.go) (**3/3 PASS**).
+4. **Operational Readiness 005 — Staging E2E Test & Linux Bundle:**
+   - [backend/staging_e2e_test.go](backend/staging_e2e_test.go) (**14-step customer journey PASS**, `0.22s`).
+   - Built static Linux AMD64 binaries (`CGO_ENABLED=0`) packaged outside Git as `neverdark-staging-005.zip` (`neverdark-backend` SHA-256 `2082748d001b328aaf54c091687ffd4b0b137b00b458991bb1c2904df2d54a74`, `neverdark-node-sync` SHA-256 `04ca0719d8ea3b0acf43740afdca1a55b43f02dc5e8f7c8dcd76f83c8a6556e5`).
+5. **Customer-Facing Telegram Account Linking & App Releases `2.0.0+4072` / `2.0.0+4073`:**
+   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Hardened `LinkCode`/`LinkRedeem`, added `LinkStatus` + `GET /v1/link/status`, rate limit (`5/min`, `429`), `409 ALREADY_LINKED`, `ErrLinkTelegramTaken`, `bot_username` from `TELEGRAM_BOT_USERNAME`. Tests: [backend/telegram_link_test.go](backend/telegram_link_test.go) (**3/3 PASS**).
+   - [app/lib/domain/pay_models.dart](app/lib/domain/pay_models.dart), [app/lib/data/pay_api.dart](app/lib/data/pay_api.dart), [app/lib/features/pay/telegram_link_card.dart](app/lib/features/pay/telegram_link_card.dart), [app/lib/ui/app.dart](app/lib/ui/app.dart): Added `TelegramLinkCard` in **Settings → Account**, fixed `FormatException` on non-JSON `404` responses, and preserved code generation on `404`. Tests: [app/test/telegram_link_card_test.dart](app/test/telegram_link_card_test.dart) (**3/3 PASS**).
+   - Updated [app/pubspec.yaml](app/pubspec.yaml), [backend/release_info.go](backend/release_info.go), [backend/landing_ui.go](backend/landing_ui.go), and [deploy/landing.html](deploy/landing.html) to `2.0.0+4073`.
+6. **Android Post-Update Completion Experience (Local Source Secured Here — NOT Published as `4074`):**
+   - [app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/UpdateCheckReceiver.kt](app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/UpdateCheckReceiver.kt): On `ACTION_MY_PACKAGE_REPLACED`, posts a single high-priority **`NEVERDARK Updated`** notification with **`Open NEVERDARK`** action **only** when a matching in-app update was recorded via `commit()` (respects Android 10–16 BAL restrictions on `targetSdk=36`).
+   - [app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/MainActivity.kt](app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/MainActivity.kt): Records pending update before `session.commit()`, clears on failure/abort, sets `updateState = "cancelled"` on `STATUS_FAILURE_ABORTED`, and clears the post-update notification in `onResume()`.
+   - [app/lib/ui/app.dart](app/lib/ui/app.dart): Displays accurate cancellation message in `_showUpdatePromptSheet`.
+
+### Live Deployment & Staging State (`2026-12-26`)
+- **Live published Android app (all channels verified `HTTP 200 OK`):** **`2.0.0` (build `4073`)** (`com.otsi.neverdark.neverdark_vpn`, cert SHA-256 `7ffbb65dcfc86b62d2d60c75a206f8aa04ae063510e471335ed5bfc5919b54c7`).
+  - Universal APK SHA-256: `14ad2f66e6e7f560f33a7ed3e762d1a4334dcf173b919c0c0117cd9814db187f` (`124,271,358` B)
+  - `arm64-v8a` APK SHA-256: `12f19bbef1de148cb59dc705c1547144fac7b6a899c3002cecaa0918a260fdf7` (`54,314,746` B)
+  - `armeabi-v7a` APK SHA-256: `1a32deef925fec85326460fd34a9e10014669eddbb9e70c320c0f709b658a056` (`50,857,894` B)
+  - Landing page (`https://api.otsi.cc/`): `4073` (`0` stale `4071`/`4072` refs).
+  - Telegram `@neverdark_vpn`: release announcement posted as **message `11`**.
+  - Backups retained on host with `.pre-4073` suffix (`apk-release.pre-4073.json`, `landing.html.pre-4073`, `.neverdark-vpn-*.apk.pre-4073`).
+  - **Note:** Release **`4074`** (with Android post-update completion changes) has **not** been built or published.
+- **Production backend (`api.otsi.cc`):** Still running earlier `9f81423` binary on Spaceship Passenger/`app.cjs` (`PAYMENTS_V2_ENABLED` unset/off, `TELEGRAM_ADMIN_CHAT_ID` unset, `DISABLE_LEGACY_V1_PAYMENTS=true`, `GET /v1/link/status` not deployed yet).
+- **Isolated staging (`gb-01`, `127.0.0.1:18081`):** `neverdark-backend-staging.service` active as `neverdark-cp` polling **`@neverdark_test_bot`** (`id: 9156465301`), `TELEGRAM_ADMIN_CHAT_ID=1712475264`, `PAYMENTS_V2_ENABLED=true`, all live payment providers OFF. Offset persistence verified across restart (`offset=399679190`). Isolated node-sync verified against `/var/lib/neverdark-staging/xray-test.json` (`XRAY_RELOAD_CMD=/bin/true`, `converged: true`). Live `/usr/local/etc/xray/config.json` untouched.
+
+### Verification Summary (Most Recent Runs)
+- `backend/`: `gofmt`, `go vet ./...`, `go build ./...`, `go test ./... -count=1` — **PASS** (`0` failures; includes 001, 002, 003, 004, 005, and Telegram link tests).
+- `backend/cmd/neverdark-node-sync`: `go vet`, `go build`, `go test -count=1 -v` — **3/3 PASS**.
+- `app/`: `flutter test --no-pub` — **40/40 PASS**; `gradlew.bat :app:compileReleaseKotlin --no-daemon` — **`BUILD SUCCESSFUL`** (0 errors/warnings in `MainActivity.kt` and `UpdateCheckReceiver.kt`).
+- **Blocked / not yet executed:** `CGO_ENABLED=1 go test -race ./... -count=1` (Windows host lacks `gcc`; WSL Ubuntu lacks Go/`gcc` and `sudo` needs interactive auth; Docker Desktop stopped).
+
+### Known Limitations, Risks & Next Actions
+1. **Race detector pending:** Run `CGO_ENABLED=1 go test -race ./... -count=1` on a Linux/CGO CI runner or container.
+2. **Legacy `/v2` manual `PayService.Confirm` / `Store.ExtendAccount`:** Still lacks order-ID receipts (separate from Blueprint path).
+3. **Single-process JSON locks:** Deployment requires a single active writer process per JSON store.
+4. **No unlink endpoint yet:** `GET /v1/link/status` returns `unlink_available: false`.
+5. **Android `4074` publication pending approval:** Needs owner approval to bump `app/pubspec.yaml` to `2.0.0+4074` and publish across all distribution channels.
+6. **Production backend & Xray migration pending approval:** Spaceship Passenger recycles `app.cjs` (~5.5 min) with `:18080` bind-collision loops; migrate to `neverdark-backend.service` with `TELEGRAM_ADMIN_CHAT_ID` and `NODE_SYNC_SECRET` set, and deploy `neverdark-node-sync.timer` to `gb-01`/`se-02` keeping `LEGACY_SHARED_UUID` until customers migrate.
+7. **Exact next step for the next developer:** Fetch `origin`, verify `payment-implementation-001` matches this `HANDOVER.md`, and await owner authorization for either (a) publishing Android `2.0.0+4074`, (b) completing live `@neverdark_test_bot` interactive validation (rebuild/redeploy updated staging binary with `GET /v1/link/status`), or (c) running Linux `-race` verification and preparing production cutover.

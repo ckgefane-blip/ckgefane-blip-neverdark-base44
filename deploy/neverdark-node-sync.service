@@ -1,0 +1,14 @@
+[Unit]
+Description=NEVERDARK Xray Node Client Synchronization
+After=network-online.target xray.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/neverdark/node-sync.env
+ExecStart=/opt/neverdark/neverdark-node-sync
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=neverdark-node-sync

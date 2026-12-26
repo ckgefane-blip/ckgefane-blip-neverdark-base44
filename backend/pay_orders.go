@@ -1096,38 +1096,185 @@ func PayWhatToLook(o PayOrder) string {
 	}
 }
 
+// ErrPayMirrorConflict is returned when an existing PayService order or sale
+// ledger entry contradicts the authoritative Blueprint order or GrantReceipt.
+var ErrPayMirrorConflict = errors.New("payment mirror integrity conflict")
+
+func validateMirrorOrderWithReceipt(o *bpOrder, receipt GrantReceipt) error {
+	wantPlan := bpPlanCodeForDevices(o.Devices)
+	if receipt.OrderID != o.ID ||
+		receipt.AccountKey != o.AccountRef ||
+		receipt.PlanCode != wantPlan ||
+		receipt.DeviceLimit != o.Devices ||
+		receipt.ExpiresAt.IsZero() ||
+		receipt.GrantedAt.IsZero() {
+		return fmt.Errorf("%w: blueprint order %s contradicts grant receipt", ErrPayMirrorConflict, o.ID)
+	}
+	return nil
+}
+
+func validateMirrorPayOrder(existing *PayOrder, o *bpOrder, receipt GrantReceipt, wantWay string) error {
+	if existing == nil ||
+		existing.ID != receipt.OrderID ||
+		existing.AccountKey != receipt.AccountKey ||
+		existing.Plan != receipt.PlanCode ||
+		existing.Days != o.PeriodDays ||
+		existing.Way != wantWay ||
+		existing.Currency != o.Currency ||
+		existing.TotalMinor != o.AmountMinor {
+		return fmt.Errorf("%w: order %s metadata mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	if existing.TxHash != o.TxID {
+		return fmt.Errorf("%w: order %s tx mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	if existing.EndsAt == nil || !existing.EndsAt.Equal(receipt.ExpiresAt) {
+		return fmt.Errorf("%w: order %s expiry mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	if existing.ConfirmedAt != nil && !existing.ConfirmedAt.Equal(receipt.GrantedAt) {
+		return fmt.Errorf("%w: order %s grant timestamp mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	return nil
+}
+
+func validateSaleLedgerRow(row PayLedgerRow, o *bpOrder, receipt GrantReceipt, wantWay string) error {
+	if row.OrderID != o.ID ||
+		row.Kind != "sale" ||
+		row.Code != o.Code ||
+		row.Way != wantWay ||
+		row.Currency != o.Currency ||
+		row.ReceivedMinor != o.AmountMinor ||
+		row.AccountLast4 != payLast4(receipt.AccountKey) {
+		return fmt.Errorf("%w: order %s sale ledger row mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	if o.TxID != "" && row.Reference != o.TxID {
+		return fmt.Errorf("%w: order %s sale ledger tx mismatch", ErrPayMirrorConflict, o.ID)
+	}
+	return nil
+}
+
 // RecordBlueprintSale records a verified, owner-confirmed blueprint order in
 // PayService (mirrored order + single sale ledger row) without re-extending
-// the store expiry (already applied by ApplyPlanGrant). Idempotent on retry.
-func (s *PayService) RecordBlueprintSale(o *bpOrder, actor string, endsAt, now time.Time) error {
+// the store expiry (already applied by ApplyPlanGrantForOrder).
+//
+// Validates both the mirrored PayOrder and the sale ledger row against the
+// authoritative Blueprint order and durable GrantReceipt across all states:
+//   - A: active PayOrder + 1 matching sale row -> idempotent nil
+//   - B: active PayOrder + 1 contradictory sale row -> ErrPayMirrorConflict
+//   - C: active PayOrder + 0 sale rows -> validate order, append missing row
+//   - D: non-active PayOrder + 1 sale row (or 0 rows) -> ErrPayMirrorConflict
+//   - E: missing PayOrder + 1 sale row -> validate row, reconstruct order if valid
+//   - F: >1 sale rows -> ErrPayMirrorConflict
+//
+// Rolls back all in-memory mutations if s.save() fails.
+func (s *PayService) RecordBlueprintSale(o *bpOrder, receipt GrantReceipt, actor string) error {
 	if o == nil {
 		return errors.New("order required")
 	}
+	if err := validateMirrorOrderWithReceipt(o, receipt); err != nil {
+		return err
+	}
+	wantWay := bpWayForCurrency(o.Currency)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, ok := s.st.Orders[o.ID]; ok && existing.Status == PayActive {
-		return nil
+	if s.st.Orders == nil {
+		s.st.Orders = make(map[string]*PayOrder)
 	}
+	if s.st.HashOwner == nil {
+		s.st.HashOwner = make(map[string]string)
+	}
+
+	var saleRows []PayLedgerRow
+	for _, row := range s.st.Ledger {
+		if row.OrderID == o.ID && row.Kind == "sale" {
+			saleRows = append(saleRows, row)
+		}
+	}
+	// Case F: duplicate sale ledger rows always fail closed.
+	if len(saleRows) > 1 {
+		return fmt.Errorf("%w: order %s has %d sale ledger rows", ErrPayMirrorConflict, o.ID, len(saleRows))
+	}
+	hasSaleRow := len(saleRows) == 1
+
+	existing, hasOrder := s.st.Orders[o.ID]
+	if hasOrder && existing != nil {
+		// Case D: never overwrite a non-active order (with or without a sale row).
+		if existing.Status != PayActive {
+			return fmt.Errorf("%w: order %s exists with non-active status %s", ErrPayMirrorConflict, o.ID, existing.Status)
+		}
+		if err := validateMirrorPayOrder(existing, o, receipt, wantWay); err != nil {
+			return err
+		}
+		if hasSaleRow {
+			// Case B: contradictory sale row fails closed.
+			if err := validateSaleLedgerRow(saleRows[0], o, receipt, wantWay); err != nil {
+				return err
+			}
+			// Case A: active order + 1 matching sale row -> idempotent success.
+			return nil
+		}
+		// Case C: active matching PayOrder + 0 sale rows -> append missing row below.
+	} else if hasSaleRow {
+		// Case E: no PayOrder + 1 sale row -> validate before reconstructing order.
+		if err := validateSaleLedgerRow(saleRows[0], o, receipt, wantWay); err != nil {
+			return err
+		}
+	}
+
+	// Snapshot in-memory state so a save failure leaves memory consistent with disk.
+	var prevOrderCopy PayOrder
+	if hasOrder && existing != nil {
+		prevOrderCopy = *existing
+	}
+	prevLedgerLen := len(s.st.Ledger)
+	prevAuditLen := len(s.st.Audit)
+	prevHashOwner, hadHashOwner := "", false
 	if o.TxID != "" {
-		if owner, taken := s.st.HashOwner[o.TxID]; taken && owner != o.ID {
+		prevHashOwner, hadHashOwner = s.st.HashOwner[o.TxID]
+		if hadHashOwner && prevHashOwner != o.ID {
 			return ErrPayHashUsed
 		}
 		s.st.HashOwner[o.TxID] = o.ID
 	}
-	t := now
-	e := endsAt
-	po := &PayOrder{
-		ID: o.ID, Code: o.Code, AccountKey: o.AccountRef,
-		Plan: bpPlanCodeForDevices(o.Devices), Days: o.PeriodDays,
-		Way: bpWayForCurrency(o.Currency), Network: o.Method, Currency: o.Currency,
-		BaseMinor: o.AmountMinor, TotalMinor: o.AmountMinor,
-		ReceivedMinor: o.AmountMinor, CreditedDays: o.PeriodDays,
-		Status: PayActive, CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt,
-		ConfirmedBy: actor, ConfirmedAt: &t, EndsAt: &e,
-		TxHash: o.TxID, ClaimNote: "blueprint order " + o.Code,
+
+	t := receipt.GrantedAt
+	e := receipt.ExpiresAt
+	po := existing
+	if !hasOrder || po == nil {
+		po = &PayOrder{
+			ID: receipt.OrderID, Code: o.Code, AccountKey: receipt.AccountKey,
+			Plan: receipt.PlanCode, Days: o.PeriodDays,
+			Way: wantWay, Network: o.Method, Currency: o.Currency,
+			BaseMinor: o.AmountMinor, TotalMinor: o.AmountMinor,
+			ReceivedMinor: o.AmountMinor, CreditedDays: o.PeriodDays,
+			Status: PayActive, CreatedAt: o.CreatedAt, ExpiresAt: o.ExpiresAt,
+			ConfirmedBy: actor, ConfirmedAt: &t, EndsAt: &e,
+			TxHash: o.TxID, ClaimNote: "blueprint order " + o.Code,
+		}
+		s.st.Orders[o.ID] = po
 	}
-	s.st.Orders[o.ID] = po
-	s.ledgerLocked(po, "sale", o.AmountMinor, actor, now)
+	if !hasSaleRow {
+		s.ledgerLocked(po, "sale", o.AmountMinor, actor, receipt.GrantedAt)
+	}
 	s.auditLocked(actor, "confirm", o.ID, fmt.Sprintf("%s %s %s blueprint-grant", o.Code, po.Plan, po.Currency))
-	return s.save()
+
+	if err := s.save(); err != nil {
+		if hasOrder && existing != nil {
+			*existing = prevOrderCopy
+			s.st.Orders[o.ID] = existing
+		} else {
+			delete(s.st.Orders, o.ID)
+		}
+		s.st.Ledger = s.st.Ledger[:prevLedgerLen]
+		s.st.Audit = s.st.Audit[:prevAuditLen]
+		if o.TxID != "" {
+			if hadHashOwner {
+				s.st.HashOwner[o.TxID] = prevHashOwner
+			} else {
+				delete(s.st.HashOwner, o.TxID)
+			}
+		}
+		return err
+	}
+	return nil
 }

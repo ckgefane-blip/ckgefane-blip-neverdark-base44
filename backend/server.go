@@ -68,6 +68,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/accounts/subscription", s.handleAccountSubscription)
 	mux.HandleFunc("/sub/", s.handleSubscription)
 	mux.HandleFunc("/v1/node/clients", s.handleNodeClients)
+	mux.HandleFunc("/v1/node/clients/ack", s.handleNodeClientsAck)
+	mux.HandleFunc("/v1/admin/node-sync", s.handleAdminNodeSyncStatus)
 	mux.HandleFunc("/v1/gifts/redeem", s.handleRedeemGift)
 	mux.HandleFunc("/v1/admin/gifts", s.handleAdminCreateGift)
 	mux.HandleFunc("/v1/admin/nodes", s.handleAdminSetNodes)

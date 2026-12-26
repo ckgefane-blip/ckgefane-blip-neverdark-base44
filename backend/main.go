@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -25,7 +29,6 @@ func main() {
 
 	srv := NewServer(store)
 	stop := make(chan struct{})
-	defer close(stop)
 	if srv.paySvc != nil {
 		go srv.paySvc.RunExpiry(stop, time.Minute)
 	}
@@ -33,12 +36,45 @@ func main() {
 	globalBP = srv.bp()                                 // wires ManualActivator to manual owner confirm
 	go globalBP.RunScheduler(stop, 0)                   // Tick no-ops unless PAYMENTS_V2_ENABLED
 	StartTelegramBotIfConfigured(store)
-	log.Printf("NEVERDARK Control Plane listening on :%s (data=%s)", port, dataPath)
+
 	address := ":" + port
 	if v := strings.TrimSpace(os.Getenv("LISTEN_ADDR")); v != "" {
 		address = v
 	} else if envBool("ND_CHECKOUT_SANDBOX") {
 		address = "127.0.0.1:" + port
 	}
-	log.Fatal(http.ListenAndServe(address, srv.Handler()))
+
+	httpSrv := &http.Server{
+		Addr:    address,
+		Handler: srv.Handler(),
+	}
+
+	sigCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Printf("NEVERDARK Control Plane listening on %s (data=%s)", address, dataPath)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		close(stop)
+		if err != nil {
+			log.Fatalf("server failed: %v", err)
+		}
+	case <-sigCtx.Done():
+		log.Printf("NEVERDARK Control Plane shutting down gracefully...")
+		close(stop)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := httpSrv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("graceful shutdown error: %v", err)
+		}
+		log.Printf("NEVERDARK Control Plane stopped")
+	}
 }

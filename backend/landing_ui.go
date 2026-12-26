@@ -691,12 +691,12 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
         Install the app on your device and paste your Account Key (or create one inside the app) to connect in seconds.
       </p>
       <div class="dl-buttons">
-        <a id="apkDownloadBtn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39" class="dl-btn" download>
+        <a id="apkDownloadBtn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-4073" class="dl-btn" download>
           <span style="font-size:26px">🤖</span>
           <div>
             <small id="apkMeta" data-i18n="dl_android_sub">For Android · APK</small>
             <strong data-i18n="dl_android_btn">Download APK</strong>
-            <small id="apkVer" style="display:block;opacity:.75">v2.0.0 (build 39)</small>
+            <small id="apkVer" style="display:block;opacity:.75">v2.0.0 (build 4073)</small>
           </div>
         </a>
         <a class="dl-btn" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-payment-preview-2.0.0-36.apk" download>Payment preview APK (build 36)</a>
@@ -843,7 +843,7 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     <div class="box-info">
       <div><strong>Control Plane:</strong> <span class="mono">https://api.otsi.cc</span></div>
       <div style="margin-top:6px"><strong>Telegram Support:</strong> <span class="mono">@neverdark_pay_bot</span></div>
-      <div style="margin-top:6px"><strong>Direct APK:</strong> <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
+      <div style="margin-top:6px"><strong>Direct APK:</strong> <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-4073" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
     </div>
   </div>
 </div>

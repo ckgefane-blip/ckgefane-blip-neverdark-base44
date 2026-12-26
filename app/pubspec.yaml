@@ -4,7 +4,7 @@ publish_to: none
 # The shipped build is 2.0.0+39 (see backend/release_info.go); keep this in
 # step with it on every release, or the app's own update check will keep
 # telling users on the latest build that an update is available.
-version: 2.0.0+55
+version: 2.0.0+4073
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:

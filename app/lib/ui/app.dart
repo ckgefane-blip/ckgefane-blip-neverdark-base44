@@ -15,6 +15,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import '../features/pay/checkout_plan_screen.dart';
 import '../features/pay/pay_controller.dart';
+import '../features/pay/telegram_link_card.dart';
 import '../platform/android_vpn_bridge.dart';
 import '../services/app_update.dart';
 import '../services/control_plane_client.dart';
@@ -1594,6 +1595,7 @@ class _NeverdarkAppState extends State<NeverdarkApp>
               final installing = _updateDownloadState == 'installing';
               final starting = _updateDownloadState == 'starting';
               final needPerm = _updateDownloadState == 'permission_required';
+              final cancelled = _updateDownloadState == 'cancelled';
               final hasErr = _updateDownloadState == 'error';
               String body = 'NEVERDARK $label is ready to download.';
               String primaryLabel = 'Update';
@@ -1611,6 +1613,10 @@ class _NeverdarkAppState extends State<NeverdarkApp>
                 primaryLabel = 'Opening installer…';
               } else if (starting) {
                 primaryLabel = 'Checking permission…';
+              } else if (cancelled) {
+                body =
+                    'Installation was cancelled. Tap Update whenever you are ready to install $label.';
+                primaryLabel = 'Update';
               } else if (needPerm) {
                 body = 'Android needs permission for NEVERDARK to install '
                     'updates. In Settings, turn on “Allow from this source” '
@@ -2888,6 +2894,20 @@ class _NeverdarkAppState extends State<NeverdarkApp>
           ),
         ),
         const SizedBox(height: 14),
+        if (activeKey.isNotEmpty) ...[
+          TelegramLinkCard(
+            baseUrl: _controlPlaneUrl,
+            accountKey: activeKey,
+            cardColor: c.surface,
+            borderColor: c.border,
+            accentColor: c.accent,
+            textPrimary: c.textPrimary,
+            textSecondary: c.textSecondary,
+            textMuted: c.textMuted,
+            textOnAccent: c.textOnAccent,
+          ),
+          const SizedBox(height: 14),
+        ],
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [

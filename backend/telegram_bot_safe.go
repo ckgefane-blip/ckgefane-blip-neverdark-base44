@@ -162,6 +162,15 @@ func StartSafeTelegramBotIfConfigured(store *Store) {
 		statePath = filepath.Join(filepath.Dir(store.filePath), "telegram_bot_state.json")
 	}
 	bot := newSafeTelegramBot(token, strings.TrimSpace(os.Getenv("TELEGRAM_ADMIN_CHAT_ID")), statePath)
+	if bot.bp != nil && bot.bp.Alert == nil {
+		bot.bp.Alert = func(kind, orderCode string) {
+			if orderCode != "" {
+				bot.notifyAdmin(fmt.Sprintf("PAYMENT ALERT [%s]: order %s\nUse /pending to review.", kind, orderCode))
+				return
+			}
+			bot.notifyAdmin(fmt.Sprintf("PAYMENT ALERT [%s]\nUse /pending to review.", kind))
+		}
+	}
 	safeBotStartOnce.Do(func() {
 		go bot.runLoop()
 	})
@@ -442,9 +451,12 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 			return "cmd_paysupport_prompt"
 		}
 		redacted := redactAccountKeys(arg)
-		b.forwardSupport(userID, redacted)
-		b.sendText(chatID, "Support request received. We will reply here.")
-		return "cmd_paysupport_sent"
+		if b.forwardSupport(userID, redacted) {
+			b.sendText(chatID, "Support request received. We will reply here.")
+			return "cmd_paysupport_sent"
+		}
+		b.sendText(chatID, "Support messaging is temporarily unavailable. Please try again later.")
+		return "cmd_paysupport_unavailable"
 	default:
 		if containsAccountKey(rawText) {
 			b.sendText(chatID, "For your security, do not send your Account Key in Telegram chat. Use /start or /paysupport if you need help.")
@@ -469,16 +481,23 @@ func parseBotCommand(text string) (string, string) {
 	return cmd, rest
 }
 
-func (b *safeTelegramBot) forwardSupport(userID int64, safeMessage string) {
-	if b.adminChatID == "" {
-		return
+func (b *safeTelegramBot) notifyAdmin(message string) bool {
+	if strings.TrimSpace(b.adminChatID) == "" {
+		return false
 	}
-	adminID, err := strconv.ParseInt(b.adminChatID, 10, 64)
-	if err != nil || adminID == 0 {
-		return
+	adminID, err := strconv.ParseInt(strings.TrimSpace(b.adminChatID), 10, 64)
+	if err != nil || adminID <= 0 {
+		return false
 	}
-	msg := fmt.Sprintf("SUPPORT from user %d:\n%s", userID, safeMessage)
-	b.sendText(adminID, msg)
+	return b.postJSON("sendMessage", map[string]any{
+		"chat_id": adminID,
+		"text":    sanitizeBotText(message, b.token),
+	}) == nil
+}
+
+func (b *safeTelegramBot) forwardSupport(userID int64, safeMessage string) bool {
+	msg := fmt.Sprintf("SUPPORT from user %d:\n%s\nReply with: /reply %d <message>", userID, safeMessage, userID)
+	return b.notifyAdmin(msg)
 }
 
 func (b *safeTelegramBot) sendText(chatID int64, text string) {
@@ -634,7 +653,10 @@ func (b *safeTelegramBot) handleBlueprintCommand(chatID, userID int64, cmd, arg 
 				ord.State = st
 			}
 		}
-		b.sendText(chatID, fmt.Sprintf("Order %s updated (%s). Status: %s", ord.Code, ord.TxID, ord.State))
+		b.sendText(chatID, fmt.Sprintf("Order %s updated (%s). Status: %s\nWaiting for owner verification.", ord.Code, ord.TxID, ord.State))
+		b.notifyAdmin(fmt.Sprintf("PAYMENT PROOF SUBMITTED\nOrder: %s (%s)\nAccount: ...%s\nPlan: %s (%d dev) · %s %s\nTX: %s\nStatus: %s\nApprove with: /done %s",
+			ord.Code, ord.ID, payLast4(ord.AccountRef), bpPlanCodeForDevices(ord.Devices), ord.Devices,
+			bpFormatMinor(ord.AmountMinor, bpScale(ord.Currency)), ord.Currency, ord.TxID, ord.State, ord.Code))
 		return "bp_tx_ok"
 	case "/pending":
 		if !b.isAdminUser(userID) {
@@ -676,9 +698,17 @@ func (b *safeTelegramBot) handleBlueprintCommand(chatID, userID int64, cmd, arg 
 			b.sendText(chatID, "Cannot activate "+target+": "+err.Error())
 			return "bp_done_err"
 		}
-		b.sendText(chatID, fmt.Sprintf("Order %s activated (%s, %d devices).", ord.Code, bpPlanCodeForDevices(ord.Devices), ord.Devices))
+		planName := bpPlanCodeForDevices(ord.Devices)
+		expiryLine := ""
+		if ord.Grant != nil && !ord.Grant.ExpiresAt.IsZero() {
+			expiryLine = "\nExpires: " + ord.Grant.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
+			if ord.Grant.GrandfatherUntil != nil && !ord.Grant.GrandfatherUntil.IsZero() {
+				expiryLine += "\nExisting devices keep working until: " + ord.Grant.GrandfatherUntil.UTC().Format("2006-01-02 15:04 UTC")
+			}
+		}
+		b.sendText(chatID, fmt.Sprintf("Order %s activated (%s, %d devices).%s", ord.Code, planName, ord.Devices, expiryLine))
 		if tgID, ok := b.bp.TelegramForAccount(ord.AccountRef); ok {
-			b.sendText(tgID, fmt.Sprintf("Your NEVERDARK %s plan (%s) is now active!", bpPlanCodeForDevices(ord.Devices), ord.Code))
+			b.sendText(tgID, fmt.Sprintf("Your NEVERDARK %s plan (%d devices, order %s) is now active!%s", planName, ord.Devices, ord.Code, expiryLine))
 		}
 		return "bp_done_ok"
 	case "/refund":

@@ -25,9 +25,87 @@ class UpdateCheckReceiver : BroadcastReceiver() {
         private const val PREFS_NAME = "nd_update_prefs"
         private const val CHANNEL_ID = "neverdark_updates"
         private const val NOTIF_ID = 4102
+        private const val NOTIF_COMPLETE_ID = 4103
+        private const val PREF_PENDING_BUILD = "pendingInAppUpdateBuild"
+        private const val PREF_PENDING_VER = "pendingInAppUpdateVersion"
 
         private fun prefs(context: Context) =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        fun recordPendingInAppUpdate(context: Context, version: String, build: Int) {
+            if (build <= 0) return
+            // Use commit() so the target build is durably flushed before Android
+            // kills this process during PackageInstaller self-replacement.
+            prefs(context).edit()
+                .putString(PREF_PENDING_VER, version)
+                .putInt(PREF_PENDING_BUILD, build)
+                .commit()
+        }
+
+        fun clearPendingInAppUpdate(context: Context) {
+            prefs(context).edit()
+                .remove(PREF_PENDING_VER)
+                .remove(PREF_PENDING_BUILD)
+                .apply()
+        }
+
+        fun clearUpdateCompleteNotification(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_COMPLETE_ID)
+        }
+
+        private fun showUpdateCompleteNotification(
+            context: Context,
+            version: String,
+            build: Int,
+        ) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (!nm.areNotificationsEnabled()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "App Updates",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Notifications when a new NEVERDARK version is available or installed"
+                }
+                nm.createNotificationChannel(channel)
+                if (nm.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) return
+            }
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("updateCompleted", true)
+            }
+            val openPending = PendingIntent.getActivity(
+                context,
+                NOTIF_COMPLETE_ID + 1,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val label = if (version.isNotBlank() && build > 0) {
+                "Version $version (build $build) is installed."
+            } else {
+                "Your update is installed."
+            }
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("NEVERDARK Updated")
+                .setContentText("$label Tap to open NEVERDARK.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(openPending)
+                .addAction(0, "Open NEVERDARK", openPending)
+                .build()
+
+            nm.notify(NOTIF_COMPLETE_ID, notification)
+        }
 
         fun shouldRequestPermission(context: Context, userEnabled: Boolean): Boolean {
             val prefs = prefs(context)
@@ -153,7 +231,32 @@ class UpdateCheckReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 schedule(context, reset = true)
                 if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                    context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+                    context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+                    val p = prefs(context)
+                    val targetBuild = p.getInt(PREF_PENDING_BUILD, 0)
+                    if (targetBuild > 0) {
+                        val targetVer = p.getString(PREF_PENDING_VER, "").orEmpty()
+                        clearPendingInAppUpdate(context)
+                        try {
+                            @Suppress("DEPRECATION")
+                            val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+                            @Suppress("DEPRECATION")
+                            val curBuild = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                installed.longVersionCode.toInt()
+                            } else {
+                                installed.versionCode
+                            }
+                            if (curBuild >= targetBuild) {
+                                showUpdateCompleteNotification(
+                                    context,
+                                    installed.versionName ?: targetVer,
+                                    curBuild,
+                                )
+                            }
+                        } catch (_: Throwable) {
+                            // Never crash receiver after package replace
+                        }
+                    }
                 }
                 return
             }

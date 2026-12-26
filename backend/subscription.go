@@ -46,10 +46,20 @@ func newUUID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
-// isPayingLocked: the account has at least one paid order and time left.
+// isPayingLocked: the account has time left and either an active legacy order,
+// a paid plan device limit (set by ApplyPlanGrant / ApplyPlanGrantForOrder),
+// or a durable GrantReceipt.
 func (s *Store) isPayingLocked(acc *Account, now time.Time) bool {
-	if acc == nil || !acc.ExpiresAt.After(now) {
+	if acc == nil || acc.Revoked || !acc.ExpiresAt.After(now) {
 		return false
+	}
+	if acc.PaidDeviceLimit > 0 {
+		return true
+	}
+	for _, r := range s.state.GrantReceipts {
+		if r != nil && r.AccountKey == acc.Key {
+			return true
+		}
 	}
 	for _, o := range s.state.Orders {
 		if o.AccountKey == acc.Key && o.Status == "active" {
@@ -244,5 +254,9 @@ func (s *Server) handleNodeClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"uuids": s.store.ActiveSubUUIDs(time.Now().UTC())})
+	uuids := s.store.ActiveSubUUIDs(time.Now().UTC())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uuids":   uuids,
+		"version": clientListVersion(uuids),
+	})
 }

@@ -26,11 +26,12 @@ type Account struct {
 	GrandfatherUntil time.Time `json:"grandfatherUntil,omitempty"`
 	GrandfatherLimit int       `json:"grandfatherLimit,omitempty"`
 	Key              string    `json:"key"`
-	PlanCode        string    `json:"planCode"`
-	ExpiresAt       time.Time `json:"expiresAt"`
-	TrialClaimed    bool      `json:"trialClaimed"`
-	Devices         []Device  `json:"devices"`
-	CreatedAt       time.Time `json:"createdAt"`
+	PlanCode         string    `json:"planCode"`
+	ExpiresAt        time.Time `json:"expiresAt"`
+	TrialClaimed     bool      `json:"trialClaimed"`
+	Revoked          bool      `json:"revoked,omitempty"`
+	Devices          []Device  `json:"devices"`
+	CreatedAt        time.Time `json:"createdAt"`
 	// Subscription link for other clients (Happ, V2RayTun, Hiddify). SubUUID
 	// is this customer's own key on the exit nodes, so it stops working when
 	// the account expires and can be replaced without touching anyone else.
@@ -77,11 +78,26 @@ type WeatherReport struct {
 	ReportedAt  time.Time `json:"reportedAt"`
 }
 
+type GrantReceipt struct {
+	OrderID          string    `json:"orderId"`
+	AccountKey       string    `json:"accountKey"`
+	PlanCode         string    `json:"planCode"`
+	DeviceLimit      int       `json:"deviceLimit"`
+	PreviousExpiry   time.Time `json:"previousExpiry"`
+	ExpiresAt        time.Time `json:"expiresAt"`
+	GrandfatherUntil time.Time `json:"grandfatherUntil,omitempty"`
+	GrandfatherLimit int       `json:"grandfatherLimit,omitempty"`
+	GrantedAt        time.Time `json:"grantedAt"`
+}
+
+var ErrGrantConflict = errors.New("grant order id conflict")
+
 type PersistedState struct {
 	CheckoutOrders map[string]*checkoutOrder `json:"checkoutOrders,omitempty"`
 	Accounts       map[string]*Account       `json:"accounts"`
 	Vouchers       map[string]*GiftVoucher   `json:"vouchers"`
 	Orders         map[string]*Order         `json:"orders"`
+	GrantReceipts  map[string]*GrantReceipt  `json:"grantReceipts,omitempty"`
 	UsedTxHashes   map[string]string         `json:"usedTxHashes"`
 	Nodes          []ExitNode                `json:"nodes"`
 	Weather        []WeatherReport           `json:"weather"`
@@ -100,10 +116,11 @@ func NewStore(filePath string) (*Store, error) {
 	s := &Store{
 		filePath: filePath,
 		state: PersistedState{
-			Accounts:     make(map[string]*Account),
-			Vouchers:     make(map[string]*GiftVoucher),
-			Orders:       make(map[string]*Order),
-			UsedTxHashes: make(map[string]string),
+			Accounts:      make(map[string]*Account),
+			Vouchers:      make(map[string]*GiftVoucher),
+			Orders:        make(map[string]*Order),
+			GrantReceipts: make(map[string]*GrantReceipt),
+			UsedTxHashes:  make(map[string]string),
 		},
 	}
 	if filePath != "" {
@@ -120,6 +137,9 @@ func NewStore(filePath string) (*Store, error) {
 			}
 			if s.state.Orders == nil {
 				s.state.Orders = make(map[string]*Order)
+			}
+			if s.state.GrantReceipts == nil {
+				s.state.GrantReceipts = make(map[string]*GrantReceipt)
 			}
 			if s.state.UsedTxHashes == nil {
 				s.state.UsedTxHashes = make(map[string]string)
@@ -486,27 +506,22 @@ func (s *Store) AggregateWeather() map[string]WeatherReport {
 	return latest
 }
 
-// ApplyPlanGrant applies a paid subscription plan with §4.3 remaining-value
-// conversion and downgrade grandfathering atomically under the store lock.
-func (s *Store) ApplyPlanGrant(key string, devices int, planCode string, now time.Time) (previousExpiry, expiresAt, grandfatherUntil time.Time, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	acc, ok := s.state.Accounts[strings.TrimSpace(key)]
-	if !ok {
-		return time.Time{}, time.Time{}, time.Time{}, errors.New("account key not found")
+// computePlanGrant calculates the new expiry and downgrade grandfathering
+// under §4.3 without mutating the account or persisting state.
+func computePlanGrant(acc *Account, devices int, planCode string, now time.Time) (prevExpiry, newExpiry, gfUntil time.Time, gfLimit int, resolvedPlan string, err error) {
+	if devices <= 0 {
+		return time.Time{}, time.Time{}, time.Time{}, 0, "", errors.New("device limit must be positive")
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
 	} else {
 		now = now.UTC()
 	}
-	prevAcc := *acc
-	prevExpiry := acc.ExpiresAt
+	prevExpiry = acc.ExpiresAt
 	oldDevices := 0
 	if acc.PaidDeviceLimit > 0 && acc.ExpiresAt.After(now) {
 		oldDevices = acc.PaidDeviceLimit
 	}
-	var newExpiry time.Time
 	switch {
 	case !acc.ExpiresAt.After(now):
 		newExpiry = now.Add(30 * 24 * time.Hour)
@@ -516,26 +531,151 @@ func (s *Store) ApplyPlanGrant(key string, devices int, planCode string, now tim
 		remDays := acc.ExpiresAt.Sub(now).Hours() / 24.0
 		totalDays, convErr := bpPlanChangeDays(oldDevices, devices, remDays)
 		if convErr != nil {
-			return time.Time{}, time.Time{}, time.Time{}, convErr
+			return time.Time{}, time.Time{}, time.Time{}, 0, "", convErr
 		}
 		mins := math.Round(totalDays * 24 * 60)
 		newExpiry = now.Add(time.Duration(mins) * time.Minute)
 	}
 	newExpiry = newExpiry.UTC().Round(time.Minute)
 
-	var gfUntil time.Time
 	if oldDevices > 0 && devices < oldDevices && prevExpiry.After(now) {
 		gfUntil = prevExpiry
-		acc.GrandfatherUntil = prevExpiry
-		acc.GrandfatherLimit = oldDevices
+		gfLimit = oldDevices
+	}
+	resolvedPlan = strings.TrimSpace(planCode)
+	if resolvedPlan == "" {
+		resolvedPlan = bpPlanCodeForDevices(devices)
+	}
+	return prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, nil
+}
+
+// GetGrantReceipt returns the durable receipt for an order ID, if recorded.
+func (s *Store) GetGrantReceipt(orderID string) (GrantReceipt, bool) {
+	orderID = strings.TrimSpace(orderID)
+	if orderID == "" {
+		return GrantReceipt{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.GrantReceipts == nil {
+		return GrantReceipt{}, false
+	}
+	r, ok := s.state.GrantReceipts[orderID]
+	if !ok || r == nil {
+		return GrantReceipt{}, false
+	}
+	return *r, true
+}
+
+// ApplyPlanGrantForOrder applies a paid subscription plan with §4.3
+// remaining-value conversion and downgrade grandfathering and records a durable
+// GrantReceipt keyed by orderID in the same atomic persistence operation.
+//
+// If orderID has already been granted with matching account/plan/device limit,
+// the original receipt is returned unchanged with reused=true. If orderID is
+// reused with conflicting details, ErrGrantConflict is returned.
+func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCode string, now time.Time) (receipt GrantReceipt, reused bool, err error) {
+	orderID = strings.TrimSpace(orderID)
+	key = strings.TrimSpace(key)
+	if orderID == "" {
+		return GrantReceipt{}, false, errors.New("order id required")
+	}
+	if key == "" {
+		return GrantReceipt{}, false, errors.New("account key required")
+	}
+	resolvedPlan := strings.TrimSpace(planCode)
+	if resolvedPlan == "" {
+		resolvedPlan = bpPlanCodeForDevices(devices)
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.GrantReceipts == nil {
+		s.state.GrantReceipts = make(map[string]*GrantReceipt)
+	}
+	if existing, ok := s.state.GrantReceipts[orderID]; ok && existing != nil {
+		if existing.AccountKey != key || existing.DeviceLimit != devices || existing.PlanCode != resolvedPlan {
+			return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantConflict, orderID)
+		}
+		return *existing, true, nil
+	}
+
+	acc, ok := s.state.Accounts[key]
+	if !ok {
+		return GrantReceipt{}, false, errors.New("account key not found")
+	}
+	prevAcc := *acc
+	prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, err := computePlanGrant(acc, devices, resolvedPlan, now)
+	if err != nil {
+		return GrantReceipt{}, false, err
+	}
+
+	if !gfUntil.IsZero() {
+		acc.GrandfatherUntil = gfUntil
+		acc.GrandfatherLimit = gfLimit
 	} else {
 		acc.GrandfatherUntil = time.Time{}
 		acc.GrandfatherLimit = 0
 	}
-	if planCode == "" {
-		planCode = bpPlanCodeForDevices(devices)
+	acc.PlanCode = resolvedPlan
+	acc.PaidDeviceLimit = devices
+	acc.ExpiresAt = newExpiry
+	acc.Revoked = false
+	if acc.SubUUID == "" {
+		acc.SubUUID = newUUID()
 	}
-	acc.PlanCode = planCode
+	if acc.SubToken == "" {
+		acc.SubToken = newSubToken()
+	}
+
+	rec := &GrantReceipt{
+		OrderID:          orderID,
+		AccountKey:       key,
+		PlanCode:         resolvedPlan,
+		DeviceLimit:      devices,
+		PreviousExpiry:   prevExpiry,
+		ExpiresAt:        newExpiry,
+		GrandfatherUntil: gfUntil,
+		GrandfatherLimit: gfLimit,
+		GrantedAt:        now,
+	}
+	s.state.GrantReceipts[orderID] = rec
+
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		delete(s.state.GrantReceipts, orderID)
+		return GrantReceipt{}, false, err
+	}
+	return *rec, false, nil
+}
+
+// ApplyPlanGrant applies a paid subscription plan with §4.3 remaining-value
+// conversion and downgrade grandfathering atomically under the store lock.
+func (s *Store) ApplyPlanGrant(key string, devices int, planCode string, now time.Time) (previousExpiry, expiresAt, grandfatherUntil time.Time, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.state.Accounts[strings.TrimSpace(key)]
+	if !ok {
+		return time.Time{}, time.Time{}, time.Time{}, errors.New("account key not found")
+	}
+	prevAcc := *acc
+	prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, err := computePlanGrant(acc, devices, planCode, now)
+	if err != nil {
+		return time.Time{}, time.Time{}, time.Time{}, err
+	}
+	if !gfUntil.IsZero() {
+		acc.GrandfatherUntil = gfUntil
+		acc.GrandfatherLimit = gfLimit
+	} else {
+		acc.GrandfatherUntil = time.Time{}
+		acc.GrandfatherLimit = 0
+	}
+	acc.PlanCode = resolvedPlan
 	acc.PaidDeviceLimit = devices
 	acc.ExpiresAt = newExpiry
 

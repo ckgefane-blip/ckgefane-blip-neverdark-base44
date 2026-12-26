@@ -218,19 +218,55 @@ class BlueprintCatalog {
 class BlueprintLinkCode {
   final String code;
   final int expiresInSeconds;
+  final String botUsername;
   final DateTime createdAt;
 
   const BlueprintLinkCode({
     required this.code,
     required this.expiresInSeconds,
+    this.botUsername = 'neverdark_vpn_bot',
     required this.createdAt,
   });
 
   factory BlueprintLinkCode.fromJson(Map<String, dynamic> json) {
+    final rawBot = ((json['bot_username'] as String?) ?? 'neverdark_vpn_bot')
+        .replaceFirst(RegExp(r'^@'), '')
+        .trim();
     return BlueprintLinkCode(
       code: (json['code'] as String?) ?? '',
       expiresInSeconds: (json['expires_in_seconds'] as num?)?.toInt() ?? 600,
+      botUsername: rawBot.isEmpty ? 'neverdark_vpn_bot' : rawBot,
       createdAt: DateTime.now(),
+    );
+  }
+}
+
+class TelegramLinkStatus {
+  final bool linked;
+  final int? telegramId;
+  final String botUsername;
+  final bool unlinkAvailable;
+  final int pendingExpiresInSeconds;
+
+  const TelegramLinkStatus({
+    required this.linked,
+    this.telegramId,
+    this.botUsername = 'neverdark_vpn_bot',
+    this.unlinkAvailable = false,
+    this.pendingExpiresInSeconds = 0,
+  });
+
+  factory TelegramLinkStatus.fromJson(Map<String, dynamic> json) {
+    final rawBot = ((json['bot_username'] as String?) ?? 'neverdark_vpn_bot')
+        .replaceFirst(RegExp(r'^@'), '')
+        .trim();
+    return TelegramLinkStatus(
+      linked: json['linked'] == true,
+      telegramId: (json['telegram_id'] as num?)?.toInt(),
+      botUsername: rawBot.isEmpty ? 'neverdark_vpn_bot' : rawBot,
+      unlinkAvailable: json['unlink_available'] == true,
+      pendingExpiresInSeconds:
+          (json['pending_expires_in_seconds'] as num?)?.toInt() ?? 0,
     );
   }
 }

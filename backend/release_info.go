@@ -10,9 +10,9 @@ import (
 
 // Fallback release values when apk-release.json is absent.
 const (
-	androidAPKVersion    = "2.0.0+39"
-	androidAPKLabel      = "v2.0.0 (build 39)"
-	androidAPKURL        = "https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-39"
+	androidAPKVersion    = "2.0.0+4073"
+	androidAPKLabel      = "v2.0.0 (build 4073)"
+	androidAPKURL        = "https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-4073"
 	androidAPKMinVersion = ""
 )
 
