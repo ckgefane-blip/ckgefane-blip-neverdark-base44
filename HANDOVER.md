@@ -549,3 +549,36 @@ Per owner-approved **Option A**, Telegram account linking (`/link CODE`) was dec
 - Processes: 1 `lsnode:/home/sfbhenfezi/otsi-vpn/` (`PID 2967739`) + 1 `/home/sfbhenfezi/otsi-vpn/neverdark-backend` (`PID 2988968`); `RECENT_409_COUNT=0` in `passenger.log`.
 - `state.json` size preserved (`23,621` B).
 - **Exact next action:** Owner performs live end-to-end Telegram linking test from the NEVERDARK app (`Settings -> Account -> Link Telegram`) against `@neverdark_vpn_bot`. No linking code was generated on the owner's account during deployment.
+
+## 15. Work Unit 1: Real Production Payment Journey Audit (2026-12-26)
+
+Read-only audit establishing the actual customer payment journey, production payment state, `TestSignedPolicyCarriesAppUpdate` diagnosis, and next Android release scope. No production files, flags, providers, records, or APKs were modified.
+
+### Actual production payment status (three stacks)
+1. **Legacy `/v1/payments/*` (`backend/server.go:76-92`):** **DISABLED** in production (`DISABLE_LEGACY_V1_PAYMENTS=true`; `GET /v1/payments/providers` → `404`). Includes USD hosted checkout.
+2. **Blueprint `/v1/catalog`, `/v1/orders`, `/v1/webhooks/{provider}` (`backend/pay_blueprint.go:1323-1337`):** **DISABLED** in production (`PAYMENTS_V2_ENABLED` unset/false; all provider flags unset/false). `GET /v1/catalog` → `200` with `payments_v2_enabled: false` and all 4 currencies (`NGN`, `RUB`, `USD`, `USDT`) `enabled: false, methods: []`.
+3. **Owner-confirmed `/v2/*` manual payments (`backend/pay_orders.go`, `backend/pay_http.go`, `backend/pay_ext.go`):** **LIVE AND OPERATIONAL.** Verified read-only against production `~/private_vpn/neverdark-data/payments.json` (masked booleans only, no secrets/PII):
+   - `waysOn`: `sbp: true`, `usdt: true`, `ngn: false`.
+   - `details` populated: `sbp` (`bank`/`phone`/`recipient` all true), `usdt` (`bybit_uid` true), `ngn` (`bank`/`account_name`/`account_number` all true, switched off in `waysOn`).
+   - `dailyCapOrders`: `{"sbp": 15}`; `windowMin`: `60`; `claimedHoldHours`: `72`; `version`: `10751`.
+   - Historical orders: `28` total (`void`: 19, `expired`: 6, `rejected`: 1, **`active`: 2** — both `sbp:active`); `ledger`: `2`.
+
+### Working customer payment journey (must be preserved)
+- `CheckoutPlanScreen` (`app/lib/features/pay/checkout_plan_screen.dart`) → `PayController` (`app/lib/features/pay/pay_controller.dart`) → `PayApi` (`app/lib/data/pay_api.dart`).
+- On load: calls `GET /v3/checkout/catalog` (`200`, `tiers` 1/3/5/10 devices, RUB `14999`/`35999`/`52499`/`89999`), `GET /v1/catalog` (`payments_v2_enabled: false` keeps `controller.useBlueprint == false`), and `GET /v2/payment-card` (`401` unauth; authenticated returns `waysOn` + receiving details + prices).
+- Customer creates order via `POST /v2/orders` (unique amount slot, 60-min window, rate-locked), pays externally (SBP or USDT Bybit UID), taps **I paid** (`POST /v2/orders/{id}/claim`), and app polls `GET /v2/orders/{id}` (and on resume via `didChangeAppLifecycleState`).
+- Owner manually confirms in Owner Console (`GET /v2/admin/claims`, `POST /v2/admin/orders/{id}/confirm` — **note:** `TELEGRAM_ADMIN_CHAT_ID` is unset in production, so claimed orders do not send Telegram alerts to the owner).
+- On confirm, backend marks order `active`, writes ledger row, and activates/extends the customer account; app detects `PayStatus.active` and invokes `onActivated`.
+- **Can a real customer pay today?** **Yes, via manual SBP or USDT (Bybit UID)** with manual owner confirmation in the Owner Console. **No** for NGN (`waysOn.ngn=false`), USD hosted checkout (`DISABLE_LEGACY_V1_PAYMENTS=true`), or Blueprint automated providers (`PAYMENTS_V2_ENABLED=false`).
+
+### `TestSignedPolicyCarriesAppUpdate` diagnosis
+- **Stale test expectation (NOT a production regression).**
+- `backend/release_info.go:13` updated fallback `androidAPKVersion` from `2.0.0+39` to `2.0.0+4073` in commit `11729fc` when aligning repo refs with the live `4073` release.
+- `backend/control_plane_v1_test.go:78` still asserts `latestAppBuild == 39` (from commit `cf9dc5a`).
+
+### Next Android release scope (preserve + unblocked)
+- Live published APK: `2.0.0+4073` (`app/pubspec.yaml` still at `2.0.0+4073`).
+- Local/GitHub changes ready for the next release (`4074`, **not yet published**): Android post-update completion (`UpdateCheckReceiver.kt`, `MainActivity.kt`, `app/lib/ui/app.dart`).
+- Must preserve: `/v2` manual payment flow (`CheckoutPlanScreen`, `PayController`, `PayApi`) and Telegram account linking (`GET /v1/link/status` now live on prod via `4ec13cc`).
+- Notable risks/blockers: `TELEGRAM_ADMIN_CHAT_ID` unset (no Telegram claim alerts), Passenger 300s idle recycles, `payments.json` size (`15.9` MB with `28` orders / `PRICES_VERSION: 10751`), and stale `control_plane_v1_test.go:78` expectation.
+- **Next smallest implementation unit:** Update the stale test expectation in `backend/control_plane_v1_test.go:78` (or derive expected build/version from `androidAPKVersion`) so `go test ./... -count=1` returns green, OR proceed with owner-approved `2.0.0+4074` Android release packaging.
