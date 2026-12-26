@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -17,77 +18,73 @@ import (
 	"time"
 )
 
-// seedPaySettingsFromEnv copies launch receiver env vars into /v2 PaySettings on first boot.
+// seedPaySettingsFromEnv bootstraps missing /v2 PaySettings fields from env
+// vars on first boot only. Owner-managed runtime settings are never overwritten.
 func seedPaySettingsFromEnv(svc *PayService) {
 	if svc == nil {
 		return
 	}
-	svc.mu.Lock()
-	cur := svc.st.Settings
-	svc.mu.Unlock()
 	cfg := LoadDirectCryptoConfig()
-	next := cur
-	if next.Prices == nil {
-		next.Prices = map[string]map[string]int64{}
-	}
-	if next.WaysOn == nil {
-		next.WaysOn = map[string]bool{}
-	}
-	if next.DailyCapOrders == nil {
-		next.DailyCapOrders = map[string]int{}
-	}
-	if next.Details == nil {
-		next.Details = map[string]map[string]string{}
-	}
-
-	if len(next.Prices) == 0 {
-		next.Prices["1m"] = map[string]int64{"usdt": 3000000, "sbp": 28000, "ngn": 4750}
-		next.Prices["3m"] = map[string]int64{"usdt": 8000000, "sbp": 75000, "ngn": 12500}
-		next.Prices["12m"] = map[string]int64{"usdt": 24000000, "sbp": 225000, "ngn": 38000}
-	}
-
-	if next.Details["usdt"] != nil {
-		delete(next.Details["usdt"], "trc20_address") // TRC20 removed 2026-12-03
-	}
-	if cfg.BybitUID != "" {
-		if next.Details["usdt"] == nil {
-			next.Details["usdt"] = map[string]string{}
+	_ = svc.UpdateSettings("system", func(p *PaySettings) {
+		if p.Prices == nil {
+			p.Prices = map[string]map[string]int64{}
 		}
-		next.Details["usdt"]["bybit_uid"] = cfg.BybitUID
-		next.WaysOn["usdt"] = true
-	}
-	if cfg.SBPPhone != "" {
-		next.Details["sbp"] = map[string]string{
-			"phone":     cfg.SBPPhone,
-			"bank":      cfg.SBPBank,
-			"recipient": cfg.SBPRecipient,
+		if p.WaysOn == nil {
+			p.WaysOn = map[string]bool{}
 		}
-		next.WaysOn["sbp"] = true
-		if next.DailyCapOrders["sbp"] == 0 {
-			next.DailyCapOrders["sbp"] = 15
+		if p.DailyCapOrders == nil {
+			p.DailyCapOrders = map[string]int{}
 		}
-	}
-	if cfg.NGNAccountNo != "" {
-		next.Details["ngn"] = map[string]string{
-			"bank":           cfg.NGNBankName,
-			"account_number": cfg.NGNAccountNo,
-			"account_name":   cfg.NGNAccountNm,
+		if p.Details == nil {
+			p.Details = map[string]map[string]string{}
 		}
-		next.WaysOn["ngn"] = true
-	}
-	if next.WindowMin < 10 {
-		next.WindowMin = 60
-	}
-	if next.ExtendMin <= 0 {
-		next.ExtendMin = 30
-	}
-	if next.ClaimedHoldHours <= 0 {
-		next.ClaimedHoldHours = 72
-	}
-	if next.TZ == "" {
-		next.TZ = "UTC"
-	}
-	_ = svc.UpdateSettings("system", func(p *PaySettings) { *p = next })
+		if len(p.Prices) == 0 {
+			p.Prices["1m"] = map[string]int64{"usdt": 3000000, "sbp": 28000, "ngn": 4750}
+			p.Prices["3m"] = map[string]int64{"usdt": 8000000, "sbp": 75000, "ngn": 12500}
+			p.Prices["12m"] = map[string]int64{"usdt": 24000000, "sbp": 225000, "ngn": 38000}
+		}
+		if p.Details["usdt"] != nil {
+			delete(p.Details["usdt"], "trc20_address") // TRC20 removed 2026-12-03
+		}
+		if cfg.BybitUID != "" && strings.TrimSpace(p.Details["usdt"]["bybit_uid"]) == "" {
+			if p.Details["usdt"] == nil {
+				p.Details["usdt"] = map[string]string{}
+			}
+			p.Details["usdt"]["bybit_uid"] = cfg.BybitUID
+			p.WaysOn["usdt"] = true
+		}
+		if cfg.SBPPhone != "" && strings.TrimSpace(p.Details["sbp"]["phone"]) == "" {
+			p.Details["sbp"] = map[string]string{
+				"phone":     cfg.SBPPhone,
+				"bank":      cfg.SBPBank,
+				"recipient": cfg.SBPRecipient,
+			}
+			p.WaysOn["sbp"] = true
+			if p.DailyCapOrders["sbp"] == 0 {
+				p.DailyCapOrders["sbp"] = 15
+			}
+		}
+		if cfg.NGNAccountNo != "" && strings.TrimSpace(p.Details["ngn"]["account_number"]) == "" {
+			p.Details["ngn"] = map[string]string{
+				"bank":           cfg.NGNBankName,
+				"account_number": cfg.NGNAccountNo,
+				"account_name":   cfg.NGNAccountNm,
+			}
+			p.WaysOn["ngn"] = true
+		}
+		if p.WindowMin < 10 {
+			p.WindowMin = 60
+		}
+		if p.ExtendMin <= 0 {
+			p.ExtendMin = 30
+		}
+		if p.ClaimedHoldHours <= 0 {
+			p.ClaimedHoldHours = 72
+		}
+		if p.TZ == "" {
+			p.TZ = "UTC"
+		}
+	})
 }
 
 func (s *Server) handleAdminListOrders(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +130,7 @@ func wirePayNotify(svc *PayService) {
 		token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
 		chatID := strings.TrimSpace(os.Getenv("TELEGRAM_ADMIN_CHAT_ID"))
 		if token == "" || chatID == "" {
+			log.Printf("pay claim alert skipped: telegram token or TELEGRAM_ADMIN_CHAT_ID unset (order=%s)", o.Code)
 			return
 		}
 		text := fmt.Sprintf(
@@ -140,10 +138,15 @@ func wirePayNotify(svc *PayService) {
 			o.Code, o.Plan, o.Way, PayFormat(o.Way, o.TotalMinor), o.Currency, o.ClaimNote, last4(o.AccountKey),
 		)
 		go func() {
-			_, _ = http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", url.Values{
+			resp, err := http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", url.Values{
 				"chat_id": {chatID},
 				"text":    {text},
 			})
+			if err != nil {
+				log.Printf("pay claim alert send error (order=%s): %v", o.Code, err)
+				return
+			}
+			_ = resp.Body.Close()
 		}()
 	}
 }

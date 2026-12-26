@@ -79,18 +79,27 @@ type WeatherReport struct {
 }
 
 type GrantReceipt struct {
-	OrderID          string    `json:"orderId"`
-	AccountKey       string    `json:"accountKey"`
-	PlanCode         string    `json:"planCode"`
-	DeviceLimit      int       `json:"deviceLimit"`
-	PreviousExpiry   time.Time `json:"previousExpiry"`
-	ExpiresAt        time.Time `json:"expiresAt"`
-	GrandfatherUntil time.Time `json:"grandfatherUntil,omitempty"`
-	GrandfatherLimit int       `json:"grandfatherLimit,omitempty"`
-	GrantedAt        time.Time `json:"grantedAt"`
+	OrderID          string     `json:"orderId"`
+	Kind             string     `json:"kind,omitempty"` // "plan" (default) | "days"
+	AccountKey       string     `json:"accountKey"`
+	PlanCode         string     `json:"planCode,omitempty"`
+	DeviceLimit      int        `json:"deviceLimit,omitempty"`
+	Days             int        `json:"days,omitempty"`
+	PreviousExpiry   time.Time  `json:"previousExpiry"`
+	ExpiresAt        time.Time  `json:"expiresAt"`
+	GrandfatherUntil time.Time  `json:"grandfatherUntil,omitempty"`
+	GrandfatherLimit int        `json:"grandfatherLimit,omitempty"`
+	GrantedAt        time.Time  `json:"grantedAt"`
+	RefundedAt       *time.Time `json:"refundedAt,omitempty"`
+	RefundActor      string     `json:"refundActor,omitempty"`
+	RefundReason     string     `json:"refundReason,omitempty"`
 }
 
-var ErrGrantConflict = errors.New("grant order id conflict")
+var (
+	ErrGrantConflict     = errors.New("grant order id conflict")
+	ErrGrantNotFound     = errors.New("grant receipt not found")
+	ErrRefundNeedsManual = errors.New("refund requires manual owner adjustment")
+)
 
 type PersistedState struct {
 	CheckoutOrders map[string]*checkoutOrder `json:"checkoutOrders,omitempty"`
@@ -686,6 +695,152 @@ func (s *Store) ApplyPlanGrant(key string, devices int, planCode string, now tim
 	return prevExpiry, newExpiry, gfUntil, nil
 }
 
+// ApplyDayGrantForOrder extends an account by a fixed number of days and
+// records a durable GrantReceipt keyed by orderID in the same atomic
+// persistence operation. Repeated calls with matching orderID/account/days
+// return the existing receipt with reused=true without extending again.
+// Conflicting reuse fails closed with ErrGrantConflict.
+func (s *Store) ApplyDayGrantForOrder(orderID, key string, days int, now time.Time) (receipt GrantReceipt, reused bool, err error) {
+	orderID = strings.TrimSpace(orderID)
+	key = strings.TrimSpace(key)
+	if orderID == "" {
+		return GrantReceipt{}, false, errors.New("order id required")
+	}
+	if key == "" {
+		return GrantReceipt{}, false, errors.New("account key required")
+	}
+	if days <= 0 {
+		return GrantReceipt{}, false, errors.New("days must be positive")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.GrantReceipts == nil {
+		s.state.GrantReceipts = make(map[string]*GrantReceipt)
+	}
+	if existing, ok := s.state.GrantReceipts[orderID]; ok && existing != nil {
+		kind := existing.Kind
+		if kind == "" {
+			kind = "plan"
+		}
+		if kind != "days" || existing.AccountKey != key || existing.Days != days {
+			return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantConflict, orderID)
+		}
+		return *existing, true, nil
+	}
+
+	acc, ok := s.state.Accounts[key]
+	if !ok {
+		return GrantReceipt{}, false, errors.New("account key not found")
+	}
+	prevAcc := *acc
+	prevExpiry := acc.ExpiresAt
+	base := acc.ExpiresAt
+	if base.Before(now) {
+		base = now
+	}
+	newExpiry := base.AddDate(0, 0, days)
+	acc.ExpiresAt = newExpiry
+
+	rec := &GrantReceipt{
+		OrderID:        orderID,
+		Kind:           "days",
+		AccountKey:     key,
+		Days:           days,
+		PreviousExpiry: prevExpiry,
+		ExpiresAt:      newExpiry,
+		GrantedAt:      now,
+	}
+	s.state.GrantReceipts[orderID] = rec
+
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		delete(s.state.GrantReceipts, orderID)
+		return GrantReceipt{}, false, err
+	}
+	return *rec, false, nil
+}
+
+// ApplyRefundForOrder performs a durable, idempotent compensating refund for a
+// day-based grant receipt. If a subsequent non-refunded plan/tier grant exists
+// for the account (making automatic day subtraction unsafe), it fails closed
+// with ErrRefundNeedsManual. Subsequent pure day-based grants are preserved.
+func (s *Store) ApplyRefundForOrder(orderID, key, actor, reason string, now time.Time) (receipt GrantReceipt, reused bool, err error) {
+	orderID = strings.TrimSpace(orderID)
+	key = strings.TrimSpace(key)
+	if orderID == "" {
+		return GrantReceipt{}, false, errors.New("order id required")
+	}
+	if key == "" {
+		return GrantReceipt{}, false, errors.New("account key required")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.GrantReceipts == nil {
+		return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantNotFound, orderID)
+	}
+	rec, ok := s.state.GrantReceipts[orderID]
+	if !ok || rec == nil {
+		return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantNotFound, orderID)
+	}
+	if rec.AccountKey != key {
+		return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantConflict, orderID)
+	}
+	if rec.RefundedAt != nil {
+		return *rec, true, nil
+	}
+	if rec.Kind != "days" || rec.Days <= 0 {
+		return GrantReceipt{}, false, fmt.Errorf("%w: order %s is a plan grant", ErrRefundNeedsManual, orderID)
+	}
+	for otherID, other := range s.state.GrantReceipts {
+		if other == nil || otherID == orderID || other.AccountKey != key || other.RefundedAt != nil {
+			continue
+		}
+		otherKind := other.Kind
+		if otherKind == "" {
+			otherKind = "plan"
+		}
+		if otherKind != "days" && !other.GrantedAt.Before(rec.GrantedAt) {
+			return GrantReceipt{}, false, fmt.Errorf("%w: later plan grant %s exists", ErrRefundNeedsManual, otherID)
+		}
+	}
+
+	acc, ok := s.state.Accounts[key]
+	if !ok {
+		return GrantReceipt{}, false, errors.New("account key not found")
+	}
+	prevAcc := *acc
+	prevRec := *rec
+
+	next := acc.ExpiresAt.AddDate(0, 0, -rec.Days)
+	if next.Before(now) {
+		next = now
+	}
+	acc.ExpiresAt = next
+	t := now
+	rec.RefundedAt = &t
+	rec.RefundActor = actor
+	rec.RefundReason = reason
+
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		*rec = prevRec
+		return GrantReceipt{}, false, err
+	}
+	return *rec, false, nil
+}
+
 // ExtendAccount adds days from the later of now or the account's current ExpiresAt.
 func (s *Store) ExtendAccount(key string, days int, now time.Time) (time.Time, error) {
 	s.mu.Lock()
@@ -694,12 +849,16 @@ func (s *Store) ExtendAccount(key string, days int, now time.Time) (time.Time, e
 	if !ok {
 		return time.Time{}, errors.New("account key not found")
 	}
+	prevAcc := *acc
 	base := acc.ExpiresAt
 	if base.Before(now) {
 		base = now
 	}
 	acc.ExpiresAt = base.AddDate(0, 0, days)
-	s.saveLocked()
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		return time.Time{}, err
+	}
 	return acc.ExpiresAt, nil
 }
 
@@ -711,11 +870,15 @@ func (s *Store) ReduceAccount(key string, days int, now time.Time) error {
 	if !ok {
 		return errors.New("account key not found")
 	}
+	prevAcc := *acc
 	next := acc.ExpiresAt.AddDate(0, 0, -days)
 	if next.Before(now) {
 		next = now
 	}
 	acc.ExpiresAt = next
-	s.saveLocked()
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		return err
+	}
 	return nil
 }

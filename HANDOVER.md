@@ -605,3 +605,39 @@ Read-only audit establishing the actual customer payment journey, production pay
 
 ### Exact next action
 - Work Unit 2 is **verified passing**. Ready for owner decision on next unit (e.g., owner live `/link` test on `@neverdark_vpn_bot`, setting `TELEGRAM_ADMIN_CHAT_ID` for claim alerts, or `2.0.0+4074` Android release packaging).
+
+## 17. Work Unit 5: Unified Payment Engine — Core Safety (2026-12-26)
+
+Implemented the owner-approved core safety foundation for the authoritative `PayService` (`/v2`) + `Store` (`state.json`) payment engine. **Repository code only** — no production/staging changes, no deployment, no payment flag changes, no audit compaction executed, no real Telegram sends.
+
+### Files changed
+- `backend/store.go`:
+  - Extended `GrantReceipt` with backward-compatible fields (`Kind`, `Days`, `RefundedAt`, `RefundActor`, `RefundReason`) and added `ErrGrantNotFound` and `ErrRefundNeedsManual`.
+  - Added `ApplyDayGrantForOrder(orderID, key, days, now)` — atomically persists day-based entitlement extension and durable receipt in `state.json` via `persistStateLocked()`, rolls back in-memory on write failure, returns existing receipt on matching retry, and fails closed with `ErrGrantConflict` on mismatched details.
+  - Added `ApplyRefundForOrder(orderID, key, actor, reason, now)` — idempotent compensating refund persisted atomically with `RefundedAt`; preserves unrelated subsequent day-based purchases; fails closed with `ErrRefundNeedsManual` if a subsequent non-refunded plan/tier grant exists (or if the refunded receipt itself is a plan grant); rolls back in-memory on write failure.
+  - Updated `ExtendAccount()` and `ReduceAccount()` to call `persistStateLocked()` and roll back on error (previously called `saveLocked()` and discarded errors).
+- `backend/pay_orders.go`:
+  - Added `PayDurableEntitler` interface (implemented by `*Store`) and wired `confirmLocked()`, `ConfirmPartial(..., creditDays=true)`, and `Refund()` to durable grant/refund receipts with P1 partial-payment semantics (`creditDays=true` closes as `PayActive`; `creditDays=false` stays `PayPartial` with no receipt until full `Confirm()`).
+  - Added `ReconcileDurableReceipts()` to detect durable `state.json` grant or refund receipts whose `payments.json` ledger/status/outbox update did not complete and repair them without re-granting or re-reversing. Safe to run repeatedly; never invents a grant or refund without a receipt.
+  - Added durable `PayNotification` outbox inside `payments.json` (`<orderID>:<event>` deterministic ID deduplication, `claim_admin` / `active_customer` / `rejected_customer` / `refunded_customer`, `DispatchNotifications()` with bounded exponential backoff up to 10 attempts, visible logging when `chat_id` is missing). Wired into `Claim()`, `confirmLocked()`, `ConfirmPartial()`, `Reject()`, `Refund()`, and `ReconcileDurableReceipts()`.
+  - Added canonical no-op check in `UpdateSettings()` (ignoring `Version`): identical effective settings produce **0 version bumps, 0 audit entries, and 0 disk writes**.
+- `backend/pay_ext.go`:
+  - Updated `seedPaySettingsFromEnv()` to bootstrap **missing/empty** receiver details only (never overwrites owner-managed runtime settings).
+  - Updated `wirePayNotify()` to log visibly when `TELEGRAM_ADMIN_CHAT_ID`/token is unset or HTTP delivery fails.
+- `backend/server.go`:
+  - Calls `paySvc.ReconcileDurableReceipts()` on startup before accepting traffic.
+- `backend/pay_core_safety_test.go`:
+  - Added 7 test functions covering all 20 required scenarios (day grants, duplicate/conflict, failed `state.json` write rollback, grant crash recovery, duplicate `Confirm()`, P1 partial credit + non-crediting partial, refunds preserving unrelated purchases, refund after plan change → `ErrRefundNeedsManual`, refund crash recovery, failed refund rollback, settings no-op + bootstrap-only, genuine settings change, notification dedup + retry backoff).
+
+### Verification results (run from `backend/`)
+- `go vet ./...` → **exit `0`**
+- `go build ./...` → **exit `0`**
+- `go test -v -count=1 -run '^TestCoreSafety' ./...` → **exit `0`** (`7/7 PASS`, `2.663s`)
+- `go test ./... -count=1` → **exit `0`** (`ok github.com/otsi/neverdark/backend 5.802s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.218s`)
+- `CGO_ENABLED=1 go test -race ./... -count=1`: remains blocked on this host (no `gcc` on Windows / WSL).
+
+### Remaining before full unification (Stage B & C)
+- Migrate `bpState.Links` (`pay_blueprint.json`) into `PayService` with fail-closed JSON loading.
+- Wire `safeTelegramBot` (`/orders`, `/pending`, `/done`, `/refund`, `/buy` directing to App) and a background outbox dispatcher ticker to `PayService`.
+- Unify App catalog/order endpoints (`GET /v2/payment-card` + retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint order code after soak).
+- Separate owner-approved production operations: deploy hardened binary, set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.

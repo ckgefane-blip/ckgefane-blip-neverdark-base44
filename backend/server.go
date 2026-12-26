@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -38,6 +39,11 @@ func NewServer(store *Store) *Server {
 		paySvc = nil
 	} else {
 		seedPaySettingsFromEnv(paySvc)
+		if repaired, rerr := paySvc.ReconcileDurableReceipts(); rerr != nil {
+			log.Printf("pay reconcile error on startup: %v", rerr)
+		} else if repaired > 0 {
+			log.Printf("pay reconciled %d order(s) from durable receipts on startup", repaired)
+		}
 		wirePayNotify(paySvc)
 	}
 	return &Server{
