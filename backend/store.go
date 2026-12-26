@@ -516,10 +516,21 @@ func (s *Store) AggregateWeather() map[string]WeatherReport {
 }
 
 // computePlanGrant calculates the new expiry and downgrade grandfathering
-// under §4.3 without mutating the account or persisting state.
+// under §4.3 for a standard 30-day Blueprint plan without mutating state.
 func computePlanGrant(acc *Account, devices int, planCode string, now time.Time) (prevExpiry, newExpiry, gfUntil time.Time, gfLimit int, resolvedPlan string, err error) {
+	return computePlanGrantWithDuration(acc, devices, planCode, 30, now)
+}
+
+// computePlanGrantWithDuration generalizes §4.3 plan-grant calculation to an
+// explicit durationDays (e.g. 30, 90, 365, or proportional partial-credit days).
+// Active trial time (PaidDeviceLimit == 0) is preserved without paid-tier
+// value conversion; expired accounts start at now.
+func computePlanGrantWithDuration(acc *Account, devices int, planCode string, durationDays int, now time.Time) (prevExpiry, newExpiry, gfUntil time.Time, gfLimit int, resolvedPlan string, err error) {
 	if devices <= 0 {
 		return time.Time{}, time.Time{}, time.Time{}, 0, "", errors.New("device limit must be positive")
+	}
+	if durationDays <= 0 {
+		return time.Time{}, time.Time{}, time.Time{}, 0, "", errors.New("duration days must be positive")
 	}
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -531,14 +542,15 @@ func computePlanGrant(acc *Account, devices int, planCode string, now time.Time)
 	if acc.PaidDeviceLimit > 0 && acc.ExpiresAt.After(now) {
 		oldDevices = acc.PaidDeviceLimit
 	}
+	dur := time.Duration(durationDays) * 24 * time.Hour
 	switch {
 	case !acc.ExpiresAt.After(now):
-		newExpiry = now.Add(30 * 24 * time.Hour)
+		newExpiry = now.Add(dur)
 	case oldDevices == 0 || oldDevices == devices:
-		newExpiry = acc.ExpiresAt.Add(30 * 24 * time.Hour)
+		newExpiry = acc.ExpiresAt.Add(dur)
 	default:
 		remDays := acc.ExpiresAt.Sub(now).Hours() / 24.0
-		totalDays, convErr := bpPlanChangeDays(oldDevices, devices, remDays)
+		totalDays, convErr := bpPlanChangeDaysWithDuration(oldDevices, devices, remDays, durationDays)
 		if convErr != nil {
 			return time.Time{}, time.Time{}, time.Time{}, 0, "", convErr
 		}
@@ -576,14 +588,18 @@ func (s *Store) GetGrantReceipt(orderID string) (GrantReceipt, bool) {
 	return *r, true
 }
 
-// ApplyPlanGrantForOrder applies a paid subscription plan with §4.3
-// remaining-value conversion and downgrade grandfathering and records a durable
-// GrantReceipt keyed by orderID in the same atomic persistence operation.
-//
-// If orderID has already been granted with matching account/plan/device limit,
-// the original receipt is returned unchanged with reused=true. If orderID is
-// reused with conflicting details, ErrGrantConflict is returned.
+// ApplyPlanGrantForOrder preserves the original 30-day Blueprint plan grant.
 func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCode string, now time.Time) (receipt GrantReceipt, reused bool, err error) {
+	return s.ApplyPlanGrantForOrderWithDuration(orderID, key, devices, planCode, 30, now)
+}
+
+// ApplyPlanGrantForOrderWithDuration applies a paid subscription plan with
+// duration-aware §4.3 remaining-value conversion and downgrade grandfathering,
+// recording a durable GrantReceipt keyed by orderID in the same atomic write.
+//
+// Historical receipts with empty Kind are treated as "plan" (30 days when
+// Days == 0). Conflicting reuse fails closed with ErrGrantConflict.
+func (s *Store) ApplyPlanGrantForOrderWithDuration(orderID, key string, devices int, planCode string, durationDays int, now time.Time) (receipt GrantReceipt, reused bool, err error) {
 	orderID = strings.TrimSpace(orderID)
 	key = strings.TrimSpace(key)
 	if orderID == "" {
@@ -591,6 +607,9 @@ func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCod
 	}
 	if key == "" {
 		return GrantReceipt{}, false, errors.New("account key required")
+	}
+	if durationDays <= 0 {
+		return GrantReceipt{}, false, errors.New("duration days must be positive")
 	}
 	resolvedPlan := strings.TrimSpace(planCode)
 	if resolvedPlan == "" {
@@ -608,7 +627,15 @@ func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCod
 		s.state.GrantReceipts = make(map[string]*GrantReceipt)
 	}
 	if existing, ok := s.state.GrantReceipts[orderID]; ok && existing != nil {
-		if existing.AccountKey != key || existing.DeviceLimit != devices || existing.PlanCode != resolvedPlan {
+		kind := existing.Kind
+		if kind == "" {
+			kind = "plan"
+		}
+		existingDays := existing.Days
+		if existingDays == 0 && kind == "plan" {
+			existingDays = 30
+		}
+		if kind != "plan" || existing.AccountKey != key || existing.DeviceLimit != devices || existing.PlanCode != resolvedPlan || existingDays != durationDays {
 			return GrantReceipt{}, false, fmt.Errorf("%w: order %s", ErrGrantConflict, orderID)
 		}
 		return *existing, true, nil
@@ -619,7 +646,7 @@ func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCod
 		return GrantReceipt{}, false, errors.New("account key not found")
 	}
 	prevAcc := *acc
-	prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, err := computePlanGrant(acc, devices, resolvedPlan, now)
+	prevExpiry, newExpiry, gfUntil, gfLimit, resolvedPlan, err := computePlanGrantWithDuration(acc, devices, resolvedPlan, durationDays, now)
 	if err != nil {
 		return GrantReceipt{}, false, err
 	}
@@ -644,9 +671,11 @@ func (s *Store) ApplyPlanGrantForOrder(orderID, key string, devices int, planCod
 
 	rec := &GrantReceipt{
 		OrderID:          orderID,
+		Kind:             "plan",
 		AccountKey:       key,
 		PlanCode:         resolvedPlan,
 		DeviceLimit:      devices,
+		Days:             durationDays,
 		PreviousExpiry:   prevExpiry,
 		ExpiresAt:        newExpiry,
 		GrandfatherUntil: gfUntil,

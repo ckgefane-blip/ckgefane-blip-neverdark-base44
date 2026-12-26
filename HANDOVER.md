@@ -746,3 +746,37 @@ Unified the active App payment journey onto `PayService` (`/v2/payment-card`, `/
 1. Confirm exact authoritative `TierPrices` table for `(1, 3, 5, 10 devices) × (1m, 3m, 12m) × (sbp, usdt, ngn)` before enabling device-tier orders in production.
 2. Confirm whether confirming a `PayOrder` with `Devices > 0` should also update `Account.PaidDeviceLimit` (and apply §4.3 downgrade grandfathering) or remain duration-only until Blueprint plan grants are merged.
 3. Confirm whether to retire/remove the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.
+
+## 21. Unified Device-Tier Entitlement Fulfilment & Owner Adjustment Persistence (2026-12-26)
+
+Completed the entitlement side of the unified device-tier payment journey, preserved the default 72-hour trial across trial-to-paid transitions, and fixed ignored persistence errors on Owner Console adjustment endpoints. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
+
+### Root cause
+1. `PayService.confirmLocked()` and `ConfirmPartial(..., creditDays=true)` called `ApplyDayGrantForOrder()` even when `o.Devices > 0`, extending expiry without setting `Account.PaidDeviceLimit`, `Account.PlanCode`, or downgrade grandfathering.
+2. `computePlanGrant()` / `bpPlanChangeDays()` hardcoded `30` days instead of supporting `1m` (`30`), `3m` (`90`), `12m` (`365`), and proportional partial-credit durations.
+3. `POST /v2/admin/customers/{last4}/adjust` (add/reduce days) and `reset-devices` discarded `ExtendAccount` / `ReduceAccount` / `saveLocked()` persistence errors and returned HTTP `200 OK` regardless.
+
+### Changes made
+- `backend/pay_blueprint.go`: Added `bpPlanChangeDaysWithDuration(oldDevices, newDevices, remainingDays, durationDays)`; `bpPlanChangeDays()` delegates with `30` (Blueprint 30-day behaviour preserved).
+- `backend/store.go`:
+  - Added `computePlanGrantWithDuration(acc, devices, planCode, durationDays, now)`: preserves active trial time (`PaidDeviceLimit == 0`) without §4.3 paid-tier value conversion; starts expired accounts from `now`; extends same-tier renewals by `durationDays`; applies §4.3 `bpRUBMinor` conversion + downgrade grandfathering for tier changes. `computePlanGrant()` delegates with `30`.
+  - Added `ApplyPlanGrantForOrderWithDuration(orderID, key, devices, planCode, durationDays, now)` persisting `Kind: "plan"` and `Days: durationDays` atomically in `GrantReceipt`. Enforces strict `ErrGrantConflict` on mismatched `AccountKey`, `DeviceLimit`, `PlanCode`, or `Days` (historical empty-`Kind` / zero-`Days` plan receipts remain treated as `"plan"` / `30`). `ApplyPlanGrantForOrder()` delegates with `30`.
+- `backend/pay_orders.go`:
+  - Added `ApplyPlanGrantForOrderWithDuration` to `PayDurableEntitler`.
+  - Wired `confirmLocked()` and `ConfirmPartial(..., creditDays=true)` to call `ApplyPlanGrantForOrderWithDuration(o.ID, o.AccountKey, o.Devices, bpPlanCodeForDevices(o.Devices), days, now)` when `o.Devices > 0`; `Devices == 0` retains `ApplyDayGrantForOrder()`.
+  - Updated `ReconcileDurableReceipts()` to validate and recover both `"days"` and `"plan"` receipts (account, kind, device limit, plan code, duration) without re-granting; fails closed on mismatches.
+  - Refunds on plan/tier grants fail closed with `ErrRefundNeedsManual` (leaving order `PayActive`).
+- `backend/pay_ext.go`: Checked and returned HTTP `500 persist_failed` on persistence errors in `/v2/admin/customers/{last4}/adjust` (add/reduce) and `reset-devices` (with in-memory rollback).
+- `backend/work_unit_8_test.go` *(new)*: Added `TestWU8DeviceTierGrantsDurationsAndRenewal`, `TestWU8TrialPreservationAndConversion`, `TestWU8UpgradeDowngradeGrandfatheringAndRefundGuard`, and `TestWU8PartialCreditCrashRecoveryAndLegacyCompat`.
+
+### Verification results (run from `backend/`)
+- `go vet ./...` → **exit `0`**
+- `go build ./...` → **exit `0`**
+- `go test -v -count=1 -timeout 30s -run '^TestWU8' ./...` → **exit `0`** (`4/4 PASS`, `2.429s`)
+- `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.913s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.214s`)
+
+### Still requiring owner approval / separate operations
+1. Authoritative `TierPrices` values for `(1, 3, 5, 10 devices) × (1m, 3m, 12m) × (sbp, usdt, ngn)`.
+2. Deployment of unified backend binary, setting `TELEGRAM_ADMIN_CHAT_ID`, publishing Android `2.0.0+4074+` across all update channels, and backed-up archival of duplicate `system` audit entries in production `payments.json`.
+3. Owner decision on retiring the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.
+4. Note: `POST /v2/admin/customers/{last4}/adjust` updates expiry directly (preserving existing Owner Console contract) and does not create payment ledger rows; owner day-adjustment receipt/audit tracking and reconciling the deployed `+7d` Owner Console UI vs source `+/- Days` control remain separate follow-up items.

@@ -100,12 +100,16 @@ func bpFormatMinor(minor int64, scale int) string {
 // column. Returns total days from now on the new plan (remaining converted
 // plus the new 30-day period), rounded to the nearest minute.
 func bpPlanChangeDays(oldDevices, newDevices int, remainingDays float64) (float64, error) {
+	return bpPlanChangeDaysWithDuration(oldDevices, newDevices, remainingDays, 30)
+}
+
+func bpPlanChangeDaysWithDuration(oldDevices, newDevices int, remainingDays float64, durationDays int) (float64, error) {
 	oldP, ok1 := bpRUBMinor[oldDevices]
 	newP, ok2 := bpRUBMinor[newDevices]
-	if !ok1 || !ok2 || remainingDays < 0 {
+	if !ok1 || !ok2 || remainingDays < 0 || durationDays <= 0 {
 		return 0, errors.New("unknown plan")
 	}
-	total := remainingDays*float64(oldP)/float64(newP) + 30
+	total := remainingDays*float64(oldP)/float64(newP) + float64(durationDays)
 	return math.Round(total*24*60) / (24 * 60), nil
 }
 

@@ -611,17 +611,28 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 				return
 			}
 			now := time.Now().UTC()
+			var err error
 			if req.Days >= 0 {
-				_, _ = s.store.ExtendAccount(fullKey, req.Days, now)
+				_, err = s.store.ExtendAccount(fullKey, req.Days, now)
 			} else {
-				_ = s.store.ReduceAccount(fullKey, -req.Days, now)
+				err = s.store.ReduceAccount(fullKey, -req.Days, now)
+			}
+			if err != nil {
+				payJSON(w, 500, map[string]string{"error": "persist_failed"})
+				return
 			}
 			payJSON(w, 200, map[string]any{"ok": true})
 		case "reset-devices":
 			s.store.mu.Lock()
 			if acc, ok := s.store.state.Accounts[fullKey]; ok {
+				prevDevices := acc.Devices
 				acc.Devices = nil
-				s.store.saveLocked()
+				if err := s.store.persistStateLocked(); err != nil {
+					acc.Devices = prevDevices
+					s.store.mu.Unlock()
+					payJSON(w, 500, map[string]string{"error": "persist_failed"})
+					return
+				}
 			}
 			s.store.mu.Unlock()
 			payJSON(w, 200, map[string]any{"ok": true})

@@ -267,6 +267,7 @@ type PayEntitler interface {
 // (state.json / payments.json) persistence boundary.
 type PayDurableEntitler interface {
 	ApplyDayGrantForOrder(orderID, accountKey string, days int, now time.Time) (GrantReceipt, bool, error)
+	ApplyPlanGrantForOrderWithDuration(orderID, accountKey string, devices int, planCode string, durationDays int, now time.Time) (GrantReceipt, bool, error)
 	ApplyRefundForOrder(orderID, accountKey, actor, reason string, now time.Time) (GrantReceipt, bool, error)
 	GetGrantReceipt(orderID string) (GrantReceipt, bool)
 }
@@ -510,6 +511,21 @@ func (s *PayService) ReconcileDurableReceipts() (repaired int, err error) {
 			log.Printf("pay reconcile conflict: order %s account mismatch", o.ID)
 			continue
 		}
+		recKind := rec.Kind
+		if recKind == "" {
+			recKind = "plan"
+		}
+		if o.Devices > 0 {
+			expectedPlan := bpPlanCodeForDevices(o.Devices)
+			if recKind != "plan" || rec.DeviceLimit != o.Devices || rec.PlanCode != expectedPlan {
+				log.Printf("pay reconcile conflict: order %s tier/plan mismatch (kind=%s dev=%d plan=%s vs order dev=%d plan=%s)",
+					o.ID, recKind, rec.DeviceLimit, rec.PlanCode, o.Devices, expectedPlan)
+				continue
+			}
+		} else if recKind != "days" {
+			log.Printf("pay reconcile conflict: order %s day-order matched non-day receipt kind=%s", o.ID, recKind)
+			continue
+		}
 		if rec.RefundedAt != nil {
 			if o.Status != PayRefunded {
 				if o.LedgerMinor > 0 {
@@ -539,7 +555,11 @@ func (s *PayService) ReconcileDurableReceipts() (repaired int, err error) {
 				o.ReceivedMinor = target
 			}
 			o.ShortfallMinor = 0
-			o.CreditedDays = rec.Days
+			recDays := rec.Days
+			if recDays == 0 && recKind == "plan" {
+				recDays = 30
+			}
+			o.CreditedDays = recDays
 			o.Status = PayActive
 			if o.ConfirmedBy == "" {
 				o.ConfirmedBy = "reconciler"
@@ -552,7 +572,7 @@ func (s *PayService) ReconcileDurableReceipts() (repaired int, err error) {
 			o.EndsAt = &e
 			s.enqueueNotificationLocked(o, "active_customer", s.resolveCustomerChatID(o.AccountKey),
 				fmt.Sprintf("Payment confirmed for order %s. Access extended until %s.", o.Code, e.UTC().Format("2006-01-02")), now)
-			s.auditLocked("reconciler", "reconcile-grant", o.ID, fmt.Sprintf("%s days=%d", o.Code, rec.Days))
+			s.auditLocked("reconciler", "reconcile-grant", o.ID, fmt.Sprintf("%s days=%d", o.Code, recDays))
 			repaired++
 			changed = true
 		}
@@ -1279,12 +1299,20 @@ func (s *PayService) confirmLocked(o *PayOrder, actor string, received int64, no
 	var end time.Time
 	var err error
 	if durable, ok := s.ent.(PayDurableEntitler); ok {
-		rec, _, derr := durable.ApplyDayGrantForOrder(o.ID, o.AccountKey, days, now)
+		var rec GrantReceipt
+		var derr error
+		if o.Devices > 0 {
+			rec, _, derr = durable.ApplyPlanGrantForOrderWithDuration(o.ID, o.AccountKey, o.Devices, bpPlanCodeForDevices(o.Devices), days, now)
+		} else {
+			rec, _, derr = durable.ApplyDayGrantForOrder(o.ID, o.AccountKey, days, now)
+		}
 		if derr != nil {
 			return *o, derr
 		}
 		end = rec.ExpiresAt
-		days = rec.Days
+		if rec.Days > 0 {
+			days = rec.Days
+		}
 	} else {
 		end, err = s.ent.ExtendAccount(o.AccountKey, days, now)
 		if err != nil {
@@ -1358,12 +1386,20 @@ func (s *PayService) ConfirmPartial(id, actor string, receivedMinor int64, credi
 		var end time.Time
 		var err error
 		if durable, ok := s.ent.(PayDurableEntitler); ok {
-			rec, _, derr := durable.ApplyDayGrantForOrder(o.ID, o.AccountKey, days, now)
+			var rec GrantReceipt
+			var derr error
+			if o.Devices > 0 {
+				rec, _, derr = durable.ApplyPlanGrantForOrderWithDuration(o.ID, o.AccountKey, o.Devices, bpPlanCodeForDevices(o.Devices), days, now)
+			} else {
+				rec, _, derr = durable.ApplyDayGrantForOrder(o.ID, o.AccountKey, days, now)
+			}
 			if derr != nil {
 				return *o, derr
 			}
 			end = rec.ExpiresAt
-			days = rec.Days
+			if rec.Days > 0 {
+				days = rec.Days
+			}
 		} else {
 			end, err = s.ent.ExtendAccount(o.AccountKey, days, now)
 			if err != nil {
