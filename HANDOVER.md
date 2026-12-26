@@ -472,3 +472,28 @@ testing against this.
 5. **Android `4074` publication pending approval:** Needs owner approval to bump `app/pubspec.yaml` to `2.0.0+4074` and publish across all distribution channels.
 6. **Production backend & Xray migration pending approval:** Spaceship Passenger recycles `app.cjs` (~5.5 min) with `:18080` bind-collision loops; migrate to `neverdark-backend.service` with `TELEGRAM_ADMIN_CHAT_ID` and `NODE_SYNC_SECRET` set, and deploy `neverdark-node-sync.timer` to `gb-01`/`se-02` keeping `LEGACY_SHARED_UUID` until customers migrate.
 7. **Exact next step for the next developer:** Fetch `origin`, verify `payment-implementation-001` matches this `HANDOVER.md`, and await owner authorization for either (a) publishing Android `2.0.0+4074`, (b) completing live `@neverdark_test_bot` interactive validation (rebuild/redeploy updated staging binary with `GET /v1/link/status`), or (c) running Linux `-race` verification and preparing production cutover.
+
+---
+
+## 13. Telegram Linking Isolated Staging Validation (`2026-12-26`)
+
+- **Source commit built & deployed to staging only:** `11729fc9829b7a8eb3a1b0f6931427b5886a7eb5` (`payment-implementation-001`).
+- **Staging binary (`gb-01` `/opt/neverdark-staging/neverdark-backend`):** Linux AMD64 (`CGO_ENABLED=0`), `12,707,845` bytes, SHA-256 `ca0e136be735e7b4176bdbd59ae76fede70e77091de8bc82c1f20624cdc6a83e` (previous binary backed up to `/opt/neverdark-staging/neverdark-backend.pre-11729fc`).
+- **Staging environment preserved (`/etc/neverdark/staging.env`):** `LISTEN_ADDR=127.0.0.1:18081` (loopback only), `TELEGRAM_BOT_USERNAME=neverdark_test_bot`, `TELEGRAM_ADMIN_CHAT_ID=1712475264`, `PAYMENTS_V2_ENABLED=true`, `DISABLE_LEGACY_V1_PAYMENTS=true`, `TELEGRAM_STARS_TEST_ENABLED=false`, all live payment providers unset/OFF.
+- **Live staging HTTP validation (dedicated throwaway account `...TSPJ`, no secrets printed):**
+  - `GET /health` -> `200 {"ok":true,"service":"neverdark-control-plane","time":"2026-12-26T09:29:15.238626825Z"}`
+  - Unauthenticated `GET /v1/link/status` -> `401 {"error":"UNAUTHORIZED"}`
+  - Unauthenticated `POST /v1/link/code` -> `401 {"error":"UNAUTHORIZED"}`
+  - Initial `GET /v1/link/status` -> `200 {"bot_username":"neverdark_test_bot","linked":false,"unlink_available":false}`
+  - First `POST /v1/link/code` -> `201` (8-char code, `expires_in_seconds: 600`, `bot_username: "neverdark_test_bot"`)
+  - Pending `GET /v1/link/status` -> `200 {"bot_username":"neverdark_test_bot","linked":false,"pending_expires_in_seconds":599,"unlink_available":false}`
+  - Regenerated `POST /v1/link/code` -> `201` (new code supersedes previous; verified on disk in `pay_blueprint.json`: `c1_present: False, c2_present: True`)
+  - Rate limit (separate throwaway account `stg-link-rl-01`, 6 rapid calls) -> `[201, 201, 201, 201, 201, 429]`
+- **Telegram bot offset persistence across binary upgrade:** Journal confirmed clean graceful shutdown and restart resuming from `offset=399679192` (prior real owner updates `399679190` `bp_buy_unlinked` and `399679191` `bp_link_invalid` preserved).
+- **Local backend tests (`go test -count=1 -v -run TestTelegramLink .`):** **3/3 PASS** (`4.645s`, exit `0`).
+  - `TestTelegramLinkCodeAuthAndIsolation` (0.17s)
+  - `TestTelegramLinkRedeemSecurityAndConcurrency` (0.15s)
+  - `TestTelegramLinkRateLimit` (0.15s)
+- **Production untouched:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
+- **Pending interactive owner step:** Redeem an active staging link code (`FF229E86` generated `09:29:15Z`, 10-min TTL) in **`@neverdark_test_bot`** to verify live end-to-end Telegram linking (`GET /v1/link/status` -> `linked: true`, duplicate/reuse rejection).
+- **Exact next step after owner test:** Review staging evidence and decide whether to authorize deploying the updated backend to `api.otsi.cc` (or VPS cutover) and/or publishing Android `2.0.0+4074`.
