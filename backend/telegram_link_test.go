@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -188,5 +189,129 @@ func TestTelegramLinkRateLimit(t *testing.T) {
 	_ = r.Body.Close()
 	if r.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("expected 429 RATE_LIMITED on 6th request, got %d", r.StatusCode)
+	}
+}
+
+func TestTelegramLinkFeatureFlagDecoupling(t *testing.T) {
+	// Default when unset: both TelegramLinkEnabled and MasterEnabled are false.
+	t.Setenv("TELEGRAM_LINK_ENABLED", "")
+	t.Setenv("PAYMENTS_V2_ENABLED", "")
+	t.Setenv("LAVA_ENABLED", "")
+	t.Setenv("BYBIT_ENABLED", "")
+	t.Setenv("CRYPTOBOT_ENABLED", "")
+	t.Setenv("NGN_PROVIDER_ENABLED", "")
+	t.Setenv("TELEGRAM_STARS_TEST_ENABLED", "")
+
+	defCfg := bpLoadConfig()
+	if defCfg.TelegramLinkEnabled || defCfg.MasterEnabled {
+		t.Fatalf("expected defaults false, got TelegramLinkEnabled=%v MasterEnabled=%v", defCfg.TelegramLinkEnabled, defCfg.MasterEnabled)
+	}
+
+	srv, _, acc := newFulfilmentTestEnv(t)
+	t.Setenv("TELEGRAM_LINK_ENABLED", "")
+	t.Setenv("PAYMENTS_V2_ENABLED", "")
+	t.Setenv("LAVA_ENABLED", "")
+	t.Setenv("BYBIT_ENABLED", "")
+	t.Setenv("CRYPTOBOT_ENABLED", "")
+	t.Setenv("NGN_PROVIDER_ENABLED", "")
+	t.Setenv("TELEGRAM_STARS_TEST_ENABLED", "")
+	srv.bp().cfg = bpLoadConfig()
+	if srv.bp().cfg.TelegramLinkEnabled || srv.bp().cfg.MasterEnabled {
+		t.Fatalf("expected defaults false, got TelegramLinkEnabled=%v MasterEnabled=%v", srv.bp().cfg.TelegramLinkEnabled, srv.bp().cfg.MasterEnabled)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	code, err := srv.bp().LinkCode(acc.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bot, sent, mu := newMockTelegramBot(t, srv, "999999")
+
+	// When TELEGRAM_LINK_ENABLED=false, /link is disabled and does not redeem.
+	if kind := bot.handleUpdate(makeTGTextUpdate(1, 5001, "/link "+code)); kind != "unknown_message" {
+		t.Fatalf("expected /link disabled (unknown_message), got %q", kind)
+	}
+	if _, ok := srv.bp().AccountForTelegram(5001); ok {
+		t.Fatal("expected account NOT linked when TELEGRAM_LINK_ENABLED=false")
+	}
+
+	// Enable ONLY TELEGRAM_LINK_ENABLED; keep PAYMENTS_V2_ENABLED=false.
+	srv.bp().cfg.TelegramLinkEnabled = true
+	if srv.bp().cfg.MasterEnabled {
+		t.Fatal("expected MasterEnabled to remain false")
+	}
+
+	// /pair and all Blueprint payment commands must remain disabled.
+	disabledCmds := []string{
+		"/pair " + code,
+		"/buy",
+		"/plans",
+		"/orders",
+		"/tx ND-12345 hash",
+		"/pending",
+		"/done ND-12345",
+		"/refund ND-12345",
+		"/reply 5001 hello",
+	}
+	for i, text := range disabledCmds {
+		kind := bot.handleUpdate(makeTGTextUpdate(int64(10+i), 999999, text))
+		if kind != "unknown_message" {
+			t.Fatalf("expected %q disabled (unknown_message), got %q", text, kind)
+		}
+	}
+	if kind := bot.handleUpdate(makeTGCallbackUpdate(30, 5001, "pay:plan:1")); kind != "callback_ignored" {
+		t.Fatalf("expected pay:* callback ignored, got %q", kind)
+	}
+
+	// /link works independently when TELEGRAM_LINK_ENABLED=true.
+	if kind := bot.handleUpdate(makeTGTextUpdate(40, 5001, "/link "+code)); kind != "bp_link_ok" {
+		t.Fatalf("expected bp_link_ok, got %q", kind)
+	}
+	if gotAcct, ok := srv.bp().AccountForTelegram(5001); !ok || gotAcct != acc.Key {
+		t.Fatalf("expected telegram 5001 linked to %s, got %s ok=%v", acc.Key, gotAcct, ok)
+	}
+	mu.Lock()
+	reply := lastMessageFor(*sent, 5001)
+	mu.Unlock()
+	if strings.Contains(reply, "/buy") || strings.Contains(reply, "/orders") {
+		t.Fatalf("expected link reply without payment commands when PAYMENTS_V2_ENABLED=false, got %q", reply)
+	}
+
+	// GET /v1/catalog must NOT switch into Blueprint mode.
+	catResp, err := http.Get(ts.URL + "/v1/catalog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer catResp.Body.Close()
+	var cat struct {
+		PaymentsV2Enabled bool `json:"payments_v2_enabled"`
+	}
+	if err := json.NewDecoder(catResp.Body).Decode(&cat); err != nil {
+		t.Fatal(err)
+	}
+	if cat.PaymentsV2Enabled {
+		t.Fatal("expected /v1/catalog payments_v2_enabled=false")
+	}
+
+	// POST /v1/orders remains blocked when PAYMENTS_V2_ENABLED=false.
+	ordReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/orders", bytes.NewReader([]byte(`{"plan":"solo","currency":"RUB","method":"sbp"}`)))
+	ordReq.Header.Set("X-Account-Key", acc.Key)
+	ordReq.Header.Set("Content-Type", "application/json")
+	ordResp, err := ts.Client().Do(ordReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = ordResp.Body.Close()
+	if ordResp.StatusCode < 400 {
+		t.Fatalf("expected POST /v1/orders blocked when PAYMENTS_V2_ENABLED=false, got HTTP %d", ordResp.StatusCode)
+	}
+
+	// No payment provider becomes active.
+	for _, m := range []string{"card", "sbp", "bybit_uid", "cryptobot", "ngn_card", "ngn_transfer", "stars"} {
+		if bpMethodEnabled(m) {
+			t.Fatalf("expected payment method %q disabled", m)
+		}
 	}
 }

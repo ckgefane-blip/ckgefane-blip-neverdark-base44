@@ -112,8 +112,9 @@ func bpPlanChangeDays(oldDevices, newDevices int, remainingDays float64) (float6
 // ---- switches (blueprint 14.3) ----
 
 type bpConfig struct {
-	MasterEnabled bool
-	OrderTTL      time.Duration
+	MasterEnabled       bool
+	TelegramLinkEnabled bool
+	OrderTTL            time.Duration
 }
 
 func bpLoadConfig() bpConfig {
@@ -121,7 +122,11 @@ func bpLoadConfig() bpConfig {
 	if v, err := strconv.Atoi(os.Getenv("PAY_ORDER_TTL_MINUTES")); err == nil && v > 0 {
 		ttl = v
 	}
-	return bpConfig{MasterEnabled: envBool("PAYMENTS_V2_ENABLED"), OrderTTL: time.Duration(ttl) * time.Minute}
+	return bpConfig{
+		MasterEnabled:       envBool("PAYMENTS_V2_ENABLED"),
+		TelegramLinkEnabled: envBool("TELEGRAM_LINK_ENABLED"),
+		OrderTTL:            time.Duration(ttl) * time.Minute,
+	}
 }
 
 // bpMethodEnabled: every provider flag defaults OFF.

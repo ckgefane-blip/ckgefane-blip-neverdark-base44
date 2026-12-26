@@ -508,3 +508,44 @@ testing against this.
   - Reuse check note: `BOT_SERVICE_SECRET` is unset in staging because the in-process bot poller calls `LinkRedeem` directly rather than over HTTP `POST /v1/link/redeem`; `ErrLinkCodeUsed` reuse rejection is verified by `TestTelegramLinkRedeemSecurityAndConcurrency`.
 - **Production isolation confirmed:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
 - **Exact next action:** Await owner approval before any production backend deployment (to bring `GET /v1/link/status` live on `api.otsi.cc` and decide on `PAYMENTS_V2_ENABLED` / VPS migration) or Android `2.0.0+4074` publication.
+
+## 14. Production Telegram Linking Decoupling & Deployment (2026-12-26)
+
+Per owner-approved **Option A**, Telegram account linking (`/link CODE`) was decoupled from `PAYMENTS_V2_ENABLED` behind a dedicated `TELEGRAM_LINK_ENABLED` flag (default `false`) and deployed to production (`api.otsi.cc`) for `@neverdark_vpn_bot` with **all payment systems remaining disabled**.
+
+### Code changes
+- `backend/pay_blueprint.go`: Added `TelegramLinkEnabled bool` to `bpConfig`, loaded via `envBool("TELEGRAM_LINK_ENABLED")` (default `false`).
+- `backend/telegram_bot_safe.go`: Added `telegramLinkEnabled()` and `handleLinkCommand()`. Routed `/link` independently when `TELEGRAM_LINK_ENABLED=true`. When `PAYMENTS_V2_ENABLED=false`, `/link` confirmation text omits `/buy` and `/orders` and directs the user back to the app. `/pair`, `/buy`, `/plans`, `/orders`, `/tx`, `/pending`, `/done`, `/refund`, `/reply`, `pay:*` callbacks, and `RunScheduler` remain strictly gated behind `PAYMENTS_V2_ENABLED`.
+- `backend/telegram_link_test.go`: Added `TestTelegramLinkFeatureFlagDecoupling` verifying default `false`, `/link` disabled when `false`, `/link` enabled independently when `true`, `/pair` and all Blueprint payment commands/callbacks remaining disabled, `/v1/catalog` returning `payments_v2_enabled: false`, `POST /v1/orders` blocked, and all payment providers disabled.
+- `deploy/neverdark.env.example`: Documented `TELEGRAM_LINK_ENABLED=false`.
+
+### Verification tests (local, before deploy)
+- `gofmt -l pay_blueprint.go telegram_bot_safe.go telegram_link_test.go`: clean.
+- `go vet ./...`: exit `0`.
+- `go test -v -run "TestTelegramLink|TestTelegramPaymentIntegration002" ./... -count=1`: **5/5 PASS** (`TestTelegramLinkCodeAuthAndIsolation`, `TestTelegramLinkRedeemSecurityAndConcurrency`, `TestTelegramLinkRateLimit`, `TestTelegramLinkFeatureFlagDecoupling`, `TestTelegramPaymentIntegration002EndToEnd`).
+- `go test ./... -count=1`: **pre-existing unrelated failure** — `TestSignedPolicyCarriesAppUpdate` (`control_plane_v1_test.go:78`: `latestAppBuild = 4073, want 39`, left untouched out of scope). `backend/cmd/neverdark-node-sync` PASS.
+
+### Production deployment (`server27.shared.spaceship.host`)
+- **Binary:** `/home/sfbhenfezi/otsi-vpn/neverdark-backend` (`12,708,711` B, SHA-256 `52d76c349a51429959547eb7dbcf7ed5f2f4eeba945f3f166bb561d795f993e5`).
+- **Backups (`BACKUP_TS=20261226T095841Z`):**
+  - `~/otsi-vpn/neverdark-backend.bak-20261226T095841Z` (`8,720,544` B, `c4ed0d17...`)
+  - `~/private_vpn/neverdark.env.bak-20261226T095841Z` (`456` B)
+  - `~/private_vpn/neverdark-data/state.json.bak-20261226T095841Z` (`23,621` B)
+- **Rollback:**
+  `cp -p ~/otsi-vpn/neverdark-backend.bak-20261226T095841Z ~/otsi-vpn/neverdark-backend && cp -p ~/private_vpn/neverdark.env.bak-20261226T095841Z ~/private_vpn/neverdark.env && touch ~/otsi-vpn/tmp/restart.txt`
+- **Production env flags (secrets masked):**
+  - `TELEGRAM_BOT_USERNAME=neverdark_vpn_bot`
+  - `TELEGRAM_LINK_ENABLED=true`
+  - `DISABLE_LEGACY_V1_PAYMENTS=true`
+  - `PAYMENTS_V2_ENABLED`, `TELEGRAM_ADMIN_CHAT_ID`, `LAVA_ENABLED`, `BYBIT_ENABLED`, `CRYPTOBOT_ENABLED`, `NGN_PROVIDER_ENABLED`, `TELEGRAM_STARS_TEST_ENABLED`: all unset/disabled.
+
+### Live production verification
+- `GET https://api.otsi.cc/health` → `200 {"ok":true,"service":"neverdark-control-plane","time":"2026-12-26T10:00:56.924615226Z"}`
+- `GET https://api.otsi.cc/v1/catalog` → `200` (`payments_v2_enabled: false`; `NGN`, `RUB`, `USD`, `USDT` all `enabled: false, methods: []`)
+- `GET https://api.otsi.cc/v1/link/status` (unauth) → `401 {"error":"UNAUTHORIZED"}` (previously `404` on `9f81423`)
+- `POST https://api.otsi.cc/v1/link/code` (unauth) → `401 {"error":"UNAUTHORIZED"}`
+- `POST https://api.otsi.cc/v1/orders` (unauth) → `401 {"error":"UNAUTHORIZED"}`
+- Telegram `getMe`: `ok=True`, `username=neverdark_vpn_bot`, `id=9047954072`, `is_bot=True`.
+- Processes: 1 `lsnode:/home/sfbhenfezi/otsi-vpn/` (`PID 2967739`) + 1 `/home/sfbhenfezi/otsi-vpn/neverdark-backend` (`PID 2988968`); `RECENT_409_COUNT=0` in `passenger.log`.
+- `state.json` size preserved (`23,621` B).
+- **Exact next action:** Owner performs live end-to-end Telegram linking test from the NEVERDARK app (`Settings -> Account -> Link Telegram`) against `@neverdark_vpn_bot`. No linking code was generated on the owner's account during deployment.

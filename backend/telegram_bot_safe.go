@@ -426,6 +426,9 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 	}
 
 	cmd, arg := parseBotCommand(rawText)
+	if cmd == "/link" && b.telegramLinkEnabled() {
+		return b.handleLinkCommand(chatID, userID, arg)
+	}
 	if b.bp != nil && b.bp.cfg.MasterEnabled {
 		if kind := b.handleBlueprintCommand(chatID, userID, cmd, arg); kind != "" {
 			return kind
@@ -580,19 +583,31 @@ func (b *safeTelegramBot) isAdminUser(userID int64) bool {
 	return err == nil && adminID != 0 && adminID == userID
 }
 
+func (b *safeTelegramBot) telegramLinkEnabled() bool {
+	return b.bp != nil && b.bp.cfg.TelegramLinkEnabled
+}
+
+func (b *safeTelegramBot) handleLinkCommand(chatID, userID int64, arg string) string {
+	if arg == "" {
+		b.sendText(chatID, "Send /link <code> using the 8-character code from NEVERDARK Settings -> Account.")
+		return "bp_link_help"
+	}
+	if _, err := b.bp.LinkRedeem(arg, userID); err != nil {
+		b.sendText(chatID, "Link code is invalid or expired. Generate a new one in the app.")
+		return "bp_link_invalid"
+	}
+	if b.bp.cfg.MasterEnabled {
+		b.sendText(chatID, "Account linked! Send /buy to view 30-day plans or /orders to check your orders.")
+	} else {
+		b.sendText(chatID, "Account linked! Return to the NEVERDARK app to confirm your linked status.")
+	}
+	return "bp_link_ok"
+}
+
 func (b *safeTelegramBot) handleBlueprintCommand(chatID, userID int64, cmd, arg string) string {
 	switch cmd {
 	case "/link", "/pair":
-		if arg == "" {
-			b.sendText(chatID, "Send /link <code> using the 8-character code from NEVERDARK Settings -> Account.")
-			return "bp_link_help"
-		}
-		if _, err := b.bp.LinkRedeem(arg, userID); err != nil {
-			b.sendText(chatID, "Link code is invalid or expired. Generate a new one in the app.")
-			return "bp_link_invalid"
-		}
-		b.sendText(chatID, "Account linked! Send /buy to view 30-day plans or /orders to check your orders.")
-		return "bp_link_ok"
+		return b.handleLinkCommand(chatID, userID, arg)
 	case "/buy", "/plans":
 		if _, linked := b.bp.AccountForTelegram(userID); !linked {
 			b.sendText(chatID, "Pair your account first: generate a Link Code in the NEVERDARK app and send /link <code>.")
