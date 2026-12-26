@@ -675,3 +675,40 @@ Implemented the single unified Telegram payment integration routing `@neverdark_
 - Unify App catalog/order endpoints (`GET /v2/payment-card` carrying tier metadata) and retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint payment order/webhook code after soak.
 - Note on delivery guarantee: Telegram `sendMessage` has no idempotency key; outbox delivers **at-least-once** across restarts with deterministic `<orderID>:<event>` enqueue deduplication.
 - Separate owner-approved production operations: deploy unified binary, run backed-up link migration check (`pay_blueprint.json` preserved), set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.
+
+## 19. Work Unit 7: Unified App Payment Journey (2026-12-26)
+
+Unified the active App payment journey onto `PayService` (`/v2/payment-card`, `/v2/orders*`, `/v1/link/*`). **Repository code only** — no deployment, no production/staging changes, no payment flag changes, no price changes, and no deletion of `pay_blueprint.json` or compatibility shims.
+
+### Backend changes
+- `backend/pay_orders.go`: Added `Devices int` (`json:"devices,omitempty"`) to `PayOrder` and `PayOrderView` (backward-compatible). Added `CreateOrderForProduct(acct, plan, way, network, devices)` validating `devices` is `0` or a known tier (`1, 3, 5, 10`) and snapshotting `devices` + backend-computed price immutably into `PayOrder` (client-supplied prices ignored). `CreateOrder()` delegates with `devices=0`.
+- `backend/pay_http.go`: Extended `GET /v2/payment-card` to return `tiers` (`checkoutCatalog`), `minorUnitDigits`, and `version` alongside enabled `ways`/`networks`. Extended `POST /v2/orders` to accept optional `devices`.
+- `backend/checkout_catalog.go`: Made `GET /v3/checkout/catalog` a read-only compatibility shim deriving `enabledMethods` from `s.paySvc.Settings().WaysOn` (preserves `sandbox` behaviour).
+- `backend/pay_blueprint.go`: Retired `POST /v1/orders` with HTTP `410 Gone` (`ORDER_ENDPOINT_RETIRED`) when `s.paySvc != nil && !s.bp().cfg.MasterEnabled`.
+- `backend/work_unit_7_test.go` *(new)*: Added `TestWU7UnifiedCatalogAndOrderSnapshot`.
+
+### App changes
+- `app/lib/data/pay_api.dart`: Extended `createOrder()` with optional `devices`.
+- `app/lib/domain/pay_models.dart`: Added `tiers` and `minorUnitDigits` parsing to `PayCardResponse`.
+- `app/lib/features/pay/pay_controller.dart`: Unified `useBlueprint => false`; routed `loadPaymentCard()`, `restoreOpenOrderIfAny()`, `refreshOrders()`, `createOrderForTier()`, and `claimCryptoTx()` exclusively through `/v2/payment-card` and `/v2/orders*`.
+- `app/lib/features/pay/checkout_plan_screen.dart`: Migrated `_load()` from `ControlPlaneClient.fetchCheckoutCatalog` to `PayApi.fetchPaymentCard` and `_recoverOrder()` from `ControlPlaneClient.latestCheckoutOrder` to `controller.restoreOpenOrderIfAny()`.
+- `app/test/unified_payment_flow_test.dart` *(new)*: Tests unified `/v2/payment-card`, `POST /v2/orders` (with `devices`), `GET /v2/orders`, `GET /v2/orders/{id}`, `POST /v2/orders/{id}/claim`, and `CheckoutPlanScreen` tier rendering.
+
+### Post-migration caller check
+- `Select-String -Path app\lib\features\**\*.dart -Pattern '/v1/catalog|/v1/orders|/v1/payments/|/v3/checkout/'` returned **0 matches**.
+- Dormant helper methods remain in `pay_api.dart` and `control_plane_client.dart` only for rollback safety / compatibility until the next Android release (`2.0.0+4074+`) ships.
+
+### Verification results
+- Backend (`backend/`):
+  - `go vet ./...` → **exit `0`**
+  - `go build ./...` → **exit `0`**
+  - `go test -v -count=1 -timeout 30s -run '^TestWU7' ./...` → **exit `0`** (`PASS`, `0.13s`)
+  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok backend 6.223s`, `ok cmd/neverdark-node-sync 2.192s`)
+- App (`app/`):
+  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**)
+  - Known expected failures in legacy test file `app/test/pay_blueprint_flow_test.dart` (3 tests assert `ctrl.useBlueprint == true` against the retired Blueprint `/v1/catalog` + `/v1/orders` flow, left unweakened for owner review).
+
+### Minimum unified App build & remaining before deployment
+- Current published live APK remains `2.0.0+4073`; the unified App changes require publishing `2.0.0+4074+`.
+- Compatibility shims `GET /v3/checkout/catalog` and `GET /v1/catalog` stay active until installed `4073` users upgrade.
+- Separate owner-approved production actions: deploy unified backend binary, verify link migration, set `TELEGRAM_ADMIN_CHAT_ID`, publish Android `2.0.0+4074+`, and archive historical `system` audit churn in `payments.json`.

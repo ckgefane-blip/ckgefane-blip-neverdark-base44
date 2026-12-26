@@ -85,6 +85,7 @@ type PayOrder struct {
 	Code           string     `json:"code"`
 	AccountKey     string     `json:"accountKey"`
 	Plan           string     `json:"plan"`
+	Devices        int        `json:"devices,omitempty"`
 	Days           int        `json:"days"`
 	Way            string     `json:"way"`
 	Network        string     `json:"network,omitempty"`
@@ -687,7 +688,47 @@ func (s *PayService) RunExpiry(stop <-chan struct{}, every time.Duration) {
 
 // ---------- customer actions ----------
 
+// CreateOrder creates a day-based manual payment order (backward-compatible).
 func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, error) {
+	return s.CreateOrderForProduct(acct, plan, way, network, 0)
+}
+
+// CreateOrderForProduct creates an order with an immutable backend-computed
+// product/price snapshot. Client-supplied prices are never accepted.
+// devices may be 0 (legacy duration-only) or a known tier (1, 3, 5, 10).
+func (s *PayService) CreateOrderForProduct(acct, plan, way, network string, devices int) (PayOrder, error) {
+	if devices != 0 && !validPayTierDevices(devices) {
+		return PayOrder{}, ErrPayBadPlan
+	}
+	o, err := s.createOrderCore(acct, plan, way, network)
+	if err != nil {
+		return PayOrder{}, err
+	}
+	if devices > 0 {
+		s.mu.Lock()
+		if stored := s.st.Orders[o.ID]; stored != nil {
+			stored.Devices = devices
+			o.Devices = devices
+			err = s.save()
+		}
+		s.mu.Unlock()
+		if err != nil {
+			return PayOrder{}, err
+		}
+	}
+	return o, nil
+}
+
+func validPayTierDevices(devices int) bool {
+	for _, t := range checkoutCatalog {
+		if t.Devices == devices {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *PayService) createOrderCore(acct, plan, way, network string) (PayOrder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -1647,6 +1688,7 @@ type PayOrderView struct {
 	ID              string            `json:"id"`
 	Code            string            `json:"code"`
 	Plan            string            `json:"plan"`
+	Devices         int               `json:"devices,omitempty"`
 	Way             string            `json:"way"`
 	Network         string            `json:"network,omitempty"`
 	Currency        string            `json:"currency"`
@@ -1667,7 +1709,7 @@ func (s *PayService) View(o PayOrder) PayOrderView {
 	defer s.mu.Unlock()
 	now := s.now()
 	v := PayOrderView{
-		ID: o.ID, Code: o.Code, Plan: o.Plan, Way: o.Way, Network: o.Network, Currency: o.Currency,
+		ID: o.ID, Code: o.Code, Plan: o.Plan, Devices: o.Devices, Way: o.Way, Network: o.Network, Currency: o.Currency,
 		Status: o.Status, Amount: PayFormat(o.Way, o.TotalMinor), AmountMinor: o.TotalMinor,
 		ExpiresAt: o.ExpiresAt, RejectReason: o.RejectReason, EndsAt: o.EndsAt, Notice: payNotice,
 		CanExtend: o.Status == PayCreated && !o.Extended && now.Before(o.ExpiresAt) && !now.Add(15*time.Minute).Before(o.ExpiresAt),

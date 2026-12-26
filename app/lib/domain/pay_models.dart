@@ -74,11 +74,15 @@ class PayCardResponse {
   final Map<String, Map<String, String>>
       prices; // plan -> way -> formatted base string
   final Map<String, List<String>> networks; // usdt -> ["bybit_uid"]
+  final List<Map<String, dynamic>> tiers;
+  final Map<String, int> minorUnitDigits;
 
   const PayCardResponse({
     required this.waysOn,
     required this.prices,
     required this.networks,
+    this.tiers = const [],
+    this.minorUnitDigits = const {'RUB': 2, 'USDT': 6, 'NGN': 0},
   });
 
   factory PayCardResponse.fromJson(Map<String, dynamic> json) {
@@ -126,7 +130,29 @@ class PayCardResponse {
             (entry.value as List).map((e) => e.toString()).toList();
       }
     }
-    return PayCardResponse(waysOn: ways, prices: pricesOut, networks: netsOut);
+    final tiersOut = <Map<String, dynamic>>[];
+    if (json['tiers'] is List) {
+      for (final item in (json['tiers'] as List)) {
+        if (item is Map) {
+          tiersOut.add(Map<String, dynamic>.from(item));
+        }
+      }
+    }
+    final digitsOut = <String, int>{'RUB': 2, 'USDT': 6, 'NGN': 0};
+    if (json['minorUnitDigits'] is Map) {
+      for (final e in (json['minorUnitDigits'] as Map).entries) {
+        if (e.value is int) {
+          digitsOut[e.key.toString()] = e.value as int;
+        }
+      }
+    }
+    return PayCardResponse(
+      waysOn: ways,
+      prices: pricesOut,
+      networks: netsOut,
+      tiers: tiersOut,
+      minorUnitDigits: digitsOut,
+    );
   }
 }
 

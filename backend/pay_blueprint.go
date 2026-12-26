@@ -1409,6 +1409,10 @@ func bpOrderJSON(o *bpOrder) map[string]any {
 }
 
 func (s *Server) handleBPCreateOrder(w http.ResponseWriter, r *http.Request) {
+	if s.paySvc != nil && !s.bp().cfg.MasterEnabled {
+		bpErr(w, http.StatusGone, "ORDER_ENDPOINT_RETIRED")
+		return
+	}
 	acct, ok := s.bpAccount(r)
 	if !ok {
 		bpErr(w, http.StatusUnauthorized, "UNAUTHORIZED")

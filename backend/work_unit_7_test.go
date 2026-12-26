@@ -1,0 +1,119 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
+	srv, accA, accB, _, _ := newWU6Env(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Unified GET /v2/payment-card returns enabled ways + tiers + minorUnitDigits.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v2/payment-card", nil)
+	req.Header.Set("X-Account-Key", accA.Key)
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card struct {
+		Ways  map[string]any   `json:"ways"`
+		Tiers []checkoutTier   `json:"tiers"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&card); err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || len(card.Tiers) != 4 {
+		t.Fatalf("expected 200 with 4 tiers, got %d tiers=%d", resp.StatusCode, len(card.Tiers))
+	}
+	if _, ok := card.Ways["usdt"]; !ok {
+		t.Fatal("expected enabled usdt way in unified catalog")
+	}
+	if _, ok := card.Ways["ngn"]; ok {
+		t.Fatal("disabled ngn way must not be offered")
+	}
+
+	// 4. Invalid device limit rejected.
+	badBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 99})
+	badReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(badBody))
+	badReq.Header.Set("X-Account-Key", accA.Key)
+	badResp, _ := ts.Client().Do(badReq)
+	_ = badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid devices, got %d", badResp.StatusCode)
+	}
+
+	// 5 & 6. Client-supplied price cannot override backend price; devices & price are snapshotted.
+	ordBody, _ := json.Marshal(map[string]any{
+		"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 3,
+		"amountMinor": 1, "totalMinor": 1, "price": 1,
+	})
+	ordReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(ordBody))
+	ordReq.Header.Set("X-Account-Key", accA.Key)
+	ordResp, err := ts.Client().Do(ordReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ord PayOrderView
+	_ = json.NewDecoder(ordResp.Body).Decode(&ord)
+	_ = ordResp.Body.Close()
+	if ordResp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 order created, got %d", ordResp.StatusCode)
+	}
+	if ord.Devices != 3 || ord.AmountMinor < 3000000 {
+		t.Fatalf("unexpected order snapshot: %+v", ord)
+	}
+
+	// 9 & 10. Account B cannot read or claim Account A's order.
+	getB, _ := http.NewRequest(http.MethodGet, ts.URL+"/v2/orders/"+ord.ID, nil)
+	getB.Header.Set("X-Account-Key", accB.Key)
+	rGetB, _ := ts.Client().Do(getB)
+	_ = rGetB.Body.Close()
+	if rGetB.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 when B reads A's order, got %d", rGetB.StatusCode)
+	}
+	claimB, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders/"+ord.ID+"/claim", bytes.NewReader([]byte(`{"note":"STEAL-123"}`)))
+	claimB.Header.Set("X-Account-Key", accB.Key)
+	rClaimB, _ := ts.Client().Do(claimB)
+	_ = rClaimB.Body.Close()
+	if rClaimB.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 when B claims A's order, got %d", rClaimB.StatusCode)
+	}
+
+	// 11. Settings price change affects only new orders.
+	origAmt := ord.AmountMinor
+	if err := srv.paySvc.UpdateSettings("owner", func(p *PaySettings) {
+		p.Prices["1m"]["usdt"] = 5000000
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkA, _ := srv.paySvc.Get(ord.ID, accA.Key)
+	if checkA.TotalMinor != origAmt {
+		t.Fatalf("settings change mutated existing order: got %d want %d", checkA.TotalMinor, origAmt)
+	}
+
+	// 12. Compatibility /v3/checkout/catalog is read-only and backed by PayService.
+	catResp, _ := http.Get(ts.URL + "/v3/checkout/catalog")
+	var compat struct {
+		EnabledMethods []string `json:"enabledMethods"`
+	}
+	_ = json.NewDecoder(catResp.Body).Decode(&compat)
+	_ = catResp.Body.Close()
+	if catResp.StatusCode != http.StatusOK || len(compat.EnabledMethods) != 1 || compat.EnabledMethods[0] != "usdt" {
+		t.Fatalf("expected compat catalog enabledMethods=[usdt], got %d %+v", catResp.StatusCode, compat.EnabledMethods)
+	}
+
+	// 13. Retired Blueprint POST /v1/orders returns 410 Gone when PAYMENTS_V2_ENABLED=false.
+	bpReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/orders", bytes.NewReader([]byte(`{"devices":1,"currency":"RUB","method":"sbp"}`)))
+	bpReq.Header.Set("X-Account-Key", accA.Key)
+	bpResp, _ := ts.Client().Do(bpReq)
+	_ = bpResp.Body.Close()
+	if bpResp.StatusCode != http.StatusGone {
+		t.Fatalf("expected 410 Gone for retired POST /v1/orders, got %d", bpResp.StatusCode)
+	}
+}

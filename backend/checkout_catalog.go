@@ -22,6 +22,17 @@ func (s *Server) handleCheckoutCatalog(w http.ResponseWriter, r *http.Request) {
 	sandbox := s.checkoutSandbox(r)
 	if sandbox {
 		methods = []string{"RUB"}
+	} else if s.paySvc != nil {
+		st := s.paySvc.Settings()
+		if st.WaysOn["sbp"] {
+			methods = append(methods, "sbp")
+		}
+		if st.WaysOn["usdt"] {
+			methods = append(methods, "usdt")
+		}
+		if st.WaysOn["ngn"] {
+			methods = append(methods, "ngn")
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":         checkoutPriceVersion,

@@ -256,6 +256,7 @@ class PayApi {
     required String plan,
     required String way,
     String network = '',
+    int devices = 0,
   }) async {
     final res = await _call(
       'POST',
@@ -266,6 +267,7 @@ class PayApi {
         'plan': plan,
         'way': way,
         if (network.isNotEmpty) 'network': network,
+        if (devices > 0) 'devices': devices,
       },
     );
     return PayOrderView.fromJson(res.body, serverClockOffset: res.clockOffset);

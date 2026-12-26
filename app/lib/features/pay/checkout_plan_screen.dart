@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/pay_api.dart';
 import '../../domain/pay_models.dart';
 import '../../platform/android_vpn_bridge.dart';
 import '../../services/control_plane_client.dart';
@@ -154,12 +155,10 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     }
   }
 
-  Future<void> _recoverOrder() => _updateOrder(
-        () => ControlPlaneClient.latestCheckoutOrder(
-          widget.baseUrl,
-          widget.accountKey,
-        ),
-      );
+  Future<void> _recoverOrder() async {
+    if (widget.accountKey.isEmpty) return;
+    await widget.controller.restoreOpenOrderIfAny();
+  }
 
   Future<void> _updateOrder(
     Future<Map<String, dynamic>> Function() request,
@@ -213,23 +212,17 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   };
 
   Future<List<_Tier>> _load() async {
-    final result = await ControlPlaneClient.fetchCheckoutCatalog(widget.baseUrl)
-        .timeout(const Duration(seconds: 12));
-    final rows = result['tiers'];
-    _sandbox = result['sandbox'] == true;
-    final digits = result['minorUnitDigits'];
-    if (digits is Map) {
-      _minorUnitDigits = {
-        for (final e in digits.entries)
-          if (e.value is int) e.key.toString(): e.value as int,
-      };
+    final card = await PayApi.fetchPaymentCard(
+      widget.baseUrl,
+      widget.accountKey,
+    ).timeout(const Duration(seconds: 12));
+    _sandbox = false;
+    if (card.minorUnitDigits.isNotEmpty) {
+      _minorUnitDigits = Map<String, int>.from(card.minorUnitDigits);
     }
-    if (result['_ok'] != true || rows is! List) {
-      throw const FormatException('Catalogue unavailable');
-    }
+    final rows = card.tiers;
     final tiers = <_Tier>[];
     for (final row in rows) {
-      if (row is! Map) continue;
       final devices = row['devices'];
       final pricesRaw = row['prices'];
       if (devices is int && devices > 0 && pricesRaw is Map) {

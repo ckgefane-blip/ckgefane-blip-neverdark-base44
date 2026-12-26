@@ -189,11 +189,14 @@ func (h *PayHTTP) paymentCard(w http.ResponseWriter, r *http.Request) {
 	}
 	out["ways"] = ways
 	out["networks"] = networks
+	out["tiers"] = checkoutCatalog
+	out["minorUnitDigits"] = map[string]int{"RUB": 2, "USDT": 6, "NGN": 0}
+	out["version"] = checkoutPriceVersion
 	out["notice"] = payNotice
 	payJSON(w, 200, out)
 }
 
-// POST /orders {plan, way, network}   GET /orders -> my last 10 orders
+// POST /orders {plan, way, network, devices?}   GET /orders -> my last 10 orders
 func (h *PayHTTP) orders(w http.ResponseWriter, r *http.Request) {
 	acct, ok := h.acct(w, r)
 	if !ok {
@@ -201,11 +204,16 @@ func (h *PayHTTP) orders(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPost:
-		var in struct{ Plan, Way, Network string }
+		var in struct {
+			Plan    string `json:"plan"`
+			Way     string `json:"way"`
+			Network string `json:"network"`
+			Devices int    `json:"devices"`
+		}
 		if !payBody(w, r, &in) {
 			return
 		}
-		o, err := h.Svc.CreateOrder(acct, in.Plan, in.Way, in.Network)
+		o, err := h.Svc.CreateOrderForProduct(acct, in.Plan, in.Way, in.Network, in.Devices)
 		if err != nil {
 			payErr(w, err)
 			return
