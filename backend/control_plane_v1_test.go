@@ -71,17 +71,22 @@ func TestSignedPolicyCarriesAppUpdate(t *testing.T) {
 	if !ok {
 		t.Fatal("policy has no appUpdate block")
 	}
-	if got, _ := update["latestAppVersion"].(string); got != "2.0.0" {
-		t.Errorf("latestAppVersion = %q, want %q", got, "2.0.0")
+	// Derive expectations from the same release source used by the policy
+	// handler. This covers both compiled fallback values and apk-release.json
+	// overrides without hardcoding a particular published build into the test.
+	wantVersion, wantBuild, wantAPKURL, wantMinVersion, _ := loadAPKReleaseInfo()
+
+	if got, _ := update["latestAppVersion"].(string); got != wantVersion {
+		t.Errorf("latestAppVersion = %q, want %q", got, wantVersion)
 	}
-	if got, _ := update["latestAppBuild"].(float64); got != 39 {
-		t.Errorf("latestAppBuild = %v, want 39", got)
+	if got, _ := update["latestAppBuild"].(float64); got != float64(wantBuild) {
+		t.Errorf("latestAppBuild = %v, want %d", got, wantBuild)
 	}
-	if got, _ := update["apkUrl"].(string); got != androidAPKURL {
-		t.Errorf("apkUrl = %q, want %q", got, androidAPKURL)
+	if got, _ := update["apkUrl"].(string); got != wantAPKURL {
+		t.Errorf("apkUrl = %q, want %q", got, wantAPKURL)
 	}
-	if got, _ := update["minAppVersion"].(string); got != "" {
-		t.Errorf("minAppVersion = %q, want empty (no forced update)", got)
+	if got, _ := update["minAppVersion"].(string); got != wantMinVersion {
+		t.Errorf("minAppVersion = %q, want %q", got, wantMinVersion)
 	}
 	notes, ok := update["releaseNotes"].([]any)
 	if !ok || len(notes) == 0 {
