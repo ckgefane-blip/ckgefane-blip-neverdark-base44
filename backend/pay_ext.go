@@ -123,31 +123,12 @@ func wirePayNotify(svc *PayService) {
 	if svc == nil {
 		return
 	}
-	svc.Notify = func(event string, o PayOrder) {
-		if event != "claim" {
-			return
-		}
-		token := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-		chatID := strings.TrimSpace(os.Getenv("TELEGRAM_ADMIN_CHAT_ID"))
-		if token == "" || chatID == "" {
-			log.Printf("pay claim alert skipped: telegram token or TELEGRAM_ADMIN_CHAT_ID unset (order=%s)", o.Code)
-			return
-		}
-		text := fmt.Sprintf(
-			"PAYMENT CLAIM — %s (%s)\nWay: %s\nExpected: %s %s\nNote: %s\nKey: ...%s",
-			o.Code, o.Plan, o.Way, PayFormat(o.Way, o.TotalMinor), o.Currency, o.ClaimNote, last4(o.AccountKey),
-		)
-		go func() {
-			resp, err := http.PostForm("https://api.telegram.org/bot"+token+"/sendMessage", url.Values{
-				"chat_id": {chatID},
-				"text":    {text},
-			})
-			if err != nil {
-				log.Printf("pay claim alert send error (order=%s): %v", o.Code, err)
-				return
-			}
-			_ = resp.Body.Close()
-		}()
+	// Claim, activation, rejection, and refund notifications are now delivered
+	// exclusively through the durable PayNotification outbox inside payments.json
+	// (no duplicate direct Telegram sends). Log a visible startup warning if
+	// TELEGRAM_ADMIN_CHAT_ID is unset or invalid.
+	if raw := strings.TrimSpace(os.Getenv("TELEGRAM_ADMIN_CHAT_ID")); raw == "" {
+		log.Printf("pay notify warning: TELEGRAM_ADMIN_CHAT_ID is unset; admin claim alerts will wait in outbox")
 	}
 }
 
@@ -177,6 +158,7 @@ type PayCodeStore struct {
 	path     string
 	codes    []*PayCodeRecord
 	failures map[string][]time.Time // ip/account -> timestamps
+	LoadErr  error
 }
 
 func NewPayCodeStore(path string) *PayCodeStore {
@@ -185,21 +167,53 @@ func NewPayCodeStore(path string) *PayCodeStore {
 		failures: map[string][]time.Time{},
 	}
 	if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
-		_ = json.Unmarshal(b, &cs.codes)
+		if uerr := json.Unmarshal(b, &cs.codes); uerr != nil {
+			cs.LoadErr = fmt.Errorf("pay codes file is corrupt: %w", uerr)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		cs.LoadErr = fmt.Errorf("read pay codes file: %w", err)
 	}
 	return cs
 }
 
-func (cs *PayCodeStore) saveLocked() {
+func (cs *PayCodeStore) saveLocked() error {
 	if cs.path == "" {
-		return
+		return nil
 	}
-	_ = os.MkdirAll(filepath.Dir(cs.path), 0o755)
-	b, _ := json.MarshalIndent(cs.codes, "", "  ")
-	tmp := cs.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err == nil {
-		_ = os.Rename(tmp, cs.path)
+	if err := os.MkdirAll(filepath.Dir(cs.path), 0o755); err != nil {
+		return err
 	}
+	b, err := json.MarshalIndent(cs.codes, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(cs.path), ".pay-codes-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, cs.path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func hashCode(raw string) string {
@@ -222,8 +236,16 @@ func generateHumanCode() string {
 }
 
 func (cs *PayCodeStore) CreateBatch(kind string, days int, count int) []string {
+	out, _ := cs.CreateBatchErr(kind, days, count)
+	return out
+}
+
+func (cs *PayCodeStore) CreateBatchErr(kind string, days int, count int) ([]string, error) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	if kind != "trial" && kind != "gift" && kind != "reseller" {
+		return nil, fmt.Errorf("invalid code kind: %q", kind)
+	}
 	if count < 1 {
 		count = 1
 	}
@@ -233,6 +255,10 @@ func (cs *PayCodeStore) CreateBatch(kind string, days int, count int) []string {
 	if days < 1 {
 		days = 3
 	}
+	if days > 3650 {
+		return nil, fmt.Errorf("days out of range: %d", days)
+	}
+	prevLen := len(cs.codes)
 	out := make([]string, 0, count)
 	now := time.Now().UTC()
 	for i := 0; i < count; i++ {
@@ -248,8 +274,11 @@ func (cs *PayCodeStore) CreateBatch(kind string, days int, count int) []string {
 		})
 		out = append(out, raw)
 	}
-	cs.saveLocked()
-	return out
+	if err := cs.saveLocked(); err != nil {
+		cs.codes = cs.codes[:prevLen]
+		return nil, err
+	}
+	return out, nil
 }
 
 func (cs *PayCodeStore) List() []*PayCodeRecord {
@@ -268,7 +297,10 @@ func (cs *PayCodeStore) Void(id string) bool {
 		if c.ID == id && c.UsedAt == nil && c.VoidedAt == nil {
 			now := time.Now().UTC()
 			c.VoidedAt = &now
-			cs.saveLocked()
+			if err := cs.saveLocked(); err != nil {
+				c.VoidedAt = nil
+				return false
+			}
 			return true
 		}
 	}
@@ -300,14 +332,19 @@ func (cs *PayCodeStore) Redeem(limiterKey, accountKey, raw string, st *Store) (i
 			if c.UsedAt != nil {
 				return 0, time.Time{}, "code_used"
 			}
-			endsAt, err := st.ExtendAccount(accountKey, c.Days, now)
+			// Durable idempotent grant keyed by code ID prevents double-grant
+			// if the process crashes between state.json and pay_codes.json writes.
+			rec, _, err := st.ApplyDayGrantForOrder("code:"+c.ID, accountKey, c.Days, now)
 			if err != nil {
 				return 0, time.Time{}, "account_not_found"
 			}
 			c.UsedAt = &now
 			c.UsedLast4 = last4(accountKey)
-			cs.saveLocked()
-			return c.Days, endsAt, ""
+			if err := cs.saveLocked(); err != nil {
+				log.Printf("pay code save error after durable grant (code=%s): %v", c.ID, err)
+				return 0, time.Time{}, "persist_failed"
+			}
+			return c.Days, rec.ExpiresAt, ""
 		}
 	}
 	cs.failures[limiterKey] = append(cs.failures[limiterKey], now)
@@ -538,13 +575,19 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			if q != "" && !strings.Contains(strings.ToUpper(l4), q) {
 				continue
 			}
+			allowance := acc.PaidDeviceLimit
+			if allowance <= 0 {
+				allowance = 1
+			}
 			out = append(out, map[string]any{
-				"last4":         l4,
-				"planCode":      acc.PlanCode,
-				"expiresAt":     acc.ExpiresAt,
-				"daysRemaining": daysRemaining(acc.ExpiresAt),
-				"devicesCount":  len(acc.Devices),
-				"createdAt":     acc.CreatedAt,
+				"last4":           l4,
+				"planCode":        acc.PlanCode,
+				"expiresAt":       acc.ExpiresAt,
+				"daysRemaining":   daysRemaining(acc.ExpiresAt),
+				"devicesCount":    len(acc.Devices),
+				"deviceAllowance": allowance,
+				"revoked":         acc.Revoked,
+				"createdAt":       acc.CreatedAt,
 			})
 		}
 		s.store.mu.Unlock()
@@ -559,17 +602,77 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			payJSON(w, 401, map[string]string{"error": "unauthorized"})
 			return
 		}
-		if r.Method != http.MethodPost {
-			payJSON(w, 405, map[string]string{"error": "method"})
-			return
-		}
 		rest := strings.TrimPrefix(r.URL.Path, "/v2/admin/customers/")
 		parts := strings.Split(rest, "/")
-		if len(parts) != 2 {
+		if len(parts) < 1 || len(parts) > 2 {
 			payJSON(w, 404, map[string]string{"error": "not_found"})
 			return
 		}
 		targetLast4 := strings.ToUpper(strings.TrimSpace(parts[0]))
+		var matches []string
+		s.store.mu.Lock()
+		for k := range s.store.state.Accounts {
+			if strings.ToUpper(last4(k)) == targetLast4 {
+				matches = append(matches, k)
+			}
+		}
+		s.store.mu.Unlock()
+		if len(matches) == 0 {
+			payJSON(w, 404, map[string]string{"error": "customer_not_found"})
+			return
+		}
+		if len(matches) > 1 {
+			payJSON(w, 409, map[string]string{"error": "ambiguous_suffix", "message": "Multiple accounts match this suffix."})
+			return
+		}
+		fullKey := matches[0]
+
+		// GET /v2/admin/customers/{last4} -> safe customer detail (no full account key)
+		if len(parts) == 1 {
+			if r.Method != http.MethodGet {
+				payJSON(w, 405, map[string]string{"error": "method"})
+				return
+			}
+			s.store.mu.Lock()
+			acc := s.store.state.Accounts[fullKey]
+			allowance := acc.PaidDeviceLimit
+			if allowance <= 0 {
+				allowance = 1
+			}
+			status := "Expired"
+			if acc.Revoked {
+				status = "Revoked"
+			} else if acc.ExpiresAt.After(time.Now().UTC()) {
+				status = "Active"
+			}
+			var evs []EntitlementEvent
+			for _, ev := range s.store.state.EntitlementEvents {
+				if ev.AccountKey == fullKey {
+					ev.AccountKey = "..." + targetLast4
+					evs = append(evs, ev)
+				}
+			}
+			resp := map[string]any{
+				"last4":             targetLast4,
+				"planCode":          acc.PlanCode,
+				"status":            status,
+				"expiresAt":         acc.ExpiresAt,
+				"daysRemaining":     daysRemaining(acc.ExpiresAt),
+				"devicesCount":      len(acc.Devices),
+				"deviceAllowance":   allowance,
+				"trialClaimed":      acc.TrialClaimed,
+				"revoked":           acc.Revoked,
+				"entitlementEvents": evs,
+			}
+			s.store.mu.Unlock()
+			payJSON(w, 200, resp)
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			payJSON(w, 405, map[string]string{"error": "method"})
+			return
+		}
 		if parts[1] == "revoke" {
 			var req struct {
 				Confirm string `json:"confirm"`
@@ -586,49 +689,57 @@ func RegisterV2Extensions(mux *http.ServeMux, s *Server, codes *PayCodeStore, ad
 			payJSON(w, 200, map[string]bool{"ok": true})
 			return
 		}
-		var fullKey string
-		s.store.mu.Lock()
-		for k := range s.store.state.Accounts {
-			if strings.ToUpper(last4(k)) == targetLast4 {
-				fullKey = k
-				break
-			}
-		}
-		s.store.mu.Unlock()
-		if fullKey == "" {
-			payJSON(w, 404, map[string]string{"error": "customer_not_found"})
-			return
-		}
 
 		switch parts[1] {
 		case "adjust":
 			var req struct {
-				Days   int    `json:"days"`
-				Reason string `json:"reason"`
+				Days           int    `json:"days"`
+				Reason         string `json:"reason"`
+				IdempotencyKey string `json:"idempotencyKey"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Reason) == "" {
 				payJSON(w, 400, map[string]string{"error": "reason_required"})
 				return
 			}
-			now := time.Now().UTC()
-			var err error
-			if req.Days >= 0 {
-				_, err = s.store.ExtendAccount(fullKey, req.Days, now)
-			} else {
-				err = s.store.ReduceAccount(fullKey, -req.Days, now)
+			evID := strings.TrimSpace(req.IdempotencyKey)
+			if evID == "" {
+				evID = payNewID("adj_")
 			}
+			actor, _ := adminAuth(r)
+			if actor == "" {
+				actor = "owner"
+			}
+			ev, reused, err := s.store.ApplyAdjustmentForEvent(evID, fullKey, req.Days, actor, req.Reason, time.Now().UTC())
 			if err != nil {
-				payJSON(w, 500, map[string]string{"error": "persist_failed"})
+				if strings.Contains(err.Error(), "conflict") {
+					payJSON(w, 409, map[string]string{"error": "conflict", "message": err.Error()})
+					return
+				}
+				payJSON(w, 400, map[string]string{"error": "adjust_failed", "message": err.Error()})
 				return
 			}
-			payJSON(w, 200, map[string]any{"ok": true})
+			payJSON(w, 200, map[string]any{"ok": true, "reused": reused, "eventId": ev.ID, "expiresAt": ev.ExpiresAt})
 		case "reset-devices":
+			actor, _ := adminAuth(r)
+			if actor == "" {
+				actor = "owner"
+			}
 			s.store.mu.Lock()
 			if acc, ok := s.store.state.Accounts[fullKey]; ok {
 				prevDevices := acc.Devices
+				evLen := len(s.store.state.EntitlementEvents)
 				acc.Devices = nil
+				s.store.state.EntitlementEvents = append(s.store.state.EntitlementEvents, EntitlementEvent{
+					ID:         payNewID("rst_"),
+					AccountKey: fullKey,
+					Kind:       "reset_devices",
+					Actor:      actor,
+					Reason:     "owner reset devices",
+					At:         time.Now().UTC(),
+				})
 				if err := s.store.persistStateLocked(); err != nil {
 					acc.Devices = prevDevices
+					s.store.state.EntitlementEvents = s.store.state.EntitlementEvents[:evLen]
 					s.store.mu.Unlock()
 					payJSON(w, 500, map[string]string{"error": "persist_failed"})
 					return

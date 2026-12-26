@@ -338,7 +338,7 @@ func (h *PayHTTP) adminClaims(w http.ResponseWriter, r *http.Request) {
 	for _, o := range h.Svc.Pending() {
 		out = append(out, h.adminView(o))
 	}
-	payJSON(w, 200, out)
+	payJSON(w, 200, map[string]interface{}{"claims": out})
 }
 
 // GET /admin/orders/{id} · POST /admin/orders/{id}/confirm|confirm-partial|reject|refund
@@ -412,7 +412,7 @@ func (h *PayHTTP) adminUnmatched(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		payJSON(w, 200, h.Svc.ListUnmatched())
+		payJSON(w, 200, map[string]interface{}{"unmatched": h.Svc.ListUnmatched()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -482,6 +482,21 @@ func (h *PayHTTP) adminSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		err := h.Svc.UpdateSettings(actor, func(c *PaySettings) {
 			c.Prices, c.WaysOn, c.DailyCapOrders, c.Details = in.Prices, in.WaysOn, in.DailyCapOrders, in.Details
+			if in.TierPrices != nil {
+				copied := make(map[int]map[string]map[string]int64, len(in.TierPrices))
+				for dev, byPlan := range in.TierPrices {
+					pm := make(map[string]map[string]int64, len(byPlan))
+					for plan, byWay := range byPlan {
+						wm := make(map[string]int64, len(byWay))
+						for way, val := range byWay {
+							wm[way] = val
+						}
+						pm[plan] = wm
+					}
+					copied[dev] = pm
+				}
+				c.TierPrices = copied
+			}
 			if in.WindowMin > 0 {
 				c.WindowMin = in.WindowMin
 			}

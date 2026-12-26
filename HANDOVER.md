@@ -780,3 +780,50 @@ Completed the entitlement side of the unified device-tier payment journey, prese
 2. Deployment of unified backend binary, setting `TELEGRAM_ADMIN_CHAT_ID`, publishing Android `2.0.0+4074+` across all update channels, and backed-up archival of duplicate `system` audit entries in production `payments.json`.
 3. Owner decision on retiring the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.
 4. Note: `POST /v2/admin/customers/{last4}/adjust` updates expiry directly (preserving existing Owner Console contract) and does not create payment ledger rows; owner day-adjustment receipt/audit tracking and reconciling the deployed `+7d` Owner Console UI vs source `+/- Days` control remain separate follow-up items.
+
+
+## 22. Work Unit 9: Owner Console Contracts, XSS Fix, Persistence Hardening & TierPrices Settings (2026-12-26)
+
+Implemented the core WU9 defects across backend, Owner Console, App currency guard, and backup script. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
+
+### Files changed
+- `backend/pay_http.go`:
+  - Wrapped `GET /v2/admin/claims` as `{"claims": [...]}` and `GET /v2/admin/unmatched` as `{"unmatched": [...]}` to match Owner Console expectations.
+  - Fixed `PUT /v2/admin/settings` to deep-copy and persist `TierPrices` (preserving existing `TierPrices` when omitted).
+- `backend/pay_orders.go`:
+  - Added `TierPrices` validation (allowed device tiers `1/3/5/10`, plans `1m/3m/12m`, ways `sbp/usdt/ngn`, positive values) and in-memory rollback in `UpdateSettings()` on save failure.
+  - Updated `ReconcileDurableReceipts()` to accept historical Blueprint mirrored `PayOrder` records where `Devices == 0` while the durable receipt carries `DeviceLimit > 0` and `PlanCode != ""`.
+- `backend/pay_ext.go`:
+  - Removed duplicate direct Telegram claim sending from `wirePayNotify()` (durable `PayNotification` outbox is the single notification path; logs a visible warning when `TELEGRAM_ADMIN_CHAT_ID` is unset).
+  - Hardened `NewPayCodeStore` (`LoadErr` on corrupt/unreadable JSON), atomic `saveLocked()` returning errors, `CreateBatchErr()`, `Void()` rollback on save error, and idempotent `Redeem()` via durable `ApplyDayGrantForOrder("code:"+c.ID, ...)`.
+  - Updated `GET /v2/admin/customers` (`deviceAllowance`, `revoked`), added `GET /v2/admin/customers/{last4}` (safe detail with `entitlementEvents`, no full key), rejected ambiguous last-4 suffixes with HTTP `409 ambiguous_suffix`, wired `adjust` through durable `ApplyAdjustmentForEvent()` (preserving `TRIAL` `PlanCode`, requiring reason, idempotent via `idempotencyKey`), and audited `reset-devices` with rollback on write failure.
+- `backend/store.go`:
+  - Made `NewStore()` fail closed on corrupt JSON in `state.json`.
+  - Added `EntitlementEvent` journal in `PersistedState`.
+  - Added `RegisterAccountWithTrialErr()` (atomic account + `TrialDevices` + `trial` event with rollback on failure) and `ApplyAdjustmentForEvent()` (signed bounded non-zero adjustment, mandatory reason, idempotency, rollback on failure).
+- `backend/admin_ui.go`:
+  - Added `esc()` HTML escaping across claims, unmatched payments, orders, customers, and customer detail (fixes stored XSS via `claimNote`).
+  - Reconciled API/UI contracts (`claims` flat/nested, `unmatched.id` on Match & Confirm).
+  - Completed customer table with `Status`, real `deviceAllowance`, `Open`, `+7d`, `-7d`, `+/- Days`, `Reset Devices`, and `Revoke Key`.
+  - Added response/error checking and `alert()` feedback on every owner action.
+- `app/lib/features/pay/checkout_plan_screen.dart`:
+  - Stopped mapping `USD` (or unknown currencies) to `sbp`; returns empty way and disables payment when currency is unsupported.
+- `deploy/backup-payments.sh`: Added `pay_blueprint.json` and `telegram_bot_state.json`.
+- `backend/work_unit_9_test.go` *(new)*: Added `TestWU9AdminContractsAndXSSDefense`, `TestWU9TierPricesSettingsPersistenceAndValidation`, and `TestWU9PersistenceFailClosedTrialAdjustCodesAndLegacyBP`.
+
+### Verification results
+- Backend (`backend/`):
+  - `go vet ./...` → **exit `0`**
+  - `go build ./...` → **exit `0`**
+  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.295s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.609s`)
+- App (`app/`):
+  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
+  - `CGO_ENABLED=1 go test -race ./...`: unavailable on this host (no `gcc`).
+
+### Remaining items (not yet completed in this pass)
+- Full `PayOrder` HTTP `Idempotency-Key` persistence + secure-storage retry in App (`POST /v2/orders`).
+- Enforcing `Revoked` across all remaining auth/subscription/node endpoints without deleting historical account records.
+- Owner-reviewed refund state machine for device-tier plan grants (currently fails closed with `ErrRefundNeedsManual`, now surfaced visibly in Owner Console).
+- Retiring remaining legacy `/v1/payments/*` mutating routes at code level (currently gated by `DISABLE_LEGACY_V1_PAYMENTS=true` in production) and updating stale `app/test/pay_blueprint_flow_test.dart`.
+- Persisting per-IP trial abuse limits to disk (hashed IP).
+- Production Passenger hosting limitation (300s idle recycle) remains an operations blocker for long-poll Telegram workers.

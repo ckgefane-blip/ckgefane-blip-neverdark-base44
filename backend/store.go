@@ -101,13 +101,31 @@ var (
 	ErrRefundNeedsManual = errors.New("refund requires manual owner adjustment")
 )
 
+type EntitlementEvent struct {
+	ID             string    `json:"id"`
+	AccountKey     string    `json:"accountKey"`
+	Kind           string    `json:"kind"` // trial | paid_plan | day_grant | owner_adjust | code_redeem | reset_devices | revoke | refund
+	DaysDelta      int       `json:"daysDelta,omitempty"`
+	PreviousExpiry time.Time `json:"previousExpiry,omitempty"`
+	ExpiresAt      time.Time `json:"expiresAt,omitempty"`
+	PreviousPlan   string    `json:"previousPlan,omitempty"`
+	PlanCode       string    `json:"planCode,omitempty"`
+	PreviousLimit  int       `json:"previousLimit,omitempty"`
+	DeviceLimit    int       `json:"deviceLimit,omitempty"`
+	Actor          string    `json:"actor"`
+	Reason         string    `json:"reason,omitempty"`
+	RefID          string    `json:"refId,omitempty"`
+	At             time.Time `json:"at"`
+}
+
 type PersistedState struct {
-	CheckoutOrders map[string]*checkoutOrder `json:"checkoutOrders,omitempty"`
-	Accounts       map[string]*Account       `json:"accounts"`
-	Vouchers       map[string]*GiftVoucher   `json:"vouchers"`
-	Orders         map[string]*Order         `json:"orders"`
-	GrantReceipts  map[string]*GrantReceipt  `json:"grantReceipts,omitempty"`
-	UsedTxHashes   map[string]string         `json:"usedTxHashes"`
+	CheckoutOrders    map[string]*checkoutOrder `json:"checkoutOrders,omitempty"`
+	Accounts          map[string]*Account       `json:"accounts"`
+	Vouchers          map[string]*GiftVoucher   `json:"vouchers"`
+	Orders            map[string]*Order         `json:"orders"`
+	GrantReceipts     map[string]*GrantReceipt  `json:"grantReceipts,omitempty"`
+	EntitlementEvents []EntitlementEvent        `json:"entitlementEvents,omitempty"`
+	UsedTxHashes      map[string]string         `json:"usedTxHashes"`
 	Nodes          []ExitNode                `json:"nodes"`
 	Weather        []WeatherReport           `json:"weather"`
 	// TrialDevices records every device ID that has been given a free trial,
@@ -137,7 +155,9 @@ func NewStore(filePath string) (*Store, error) {
 			return nil, err
 		}
 		if data, err := os.ReadFile(filePath); err == nil && len(data) > 0 {
-			_ = json.Unmarshal(data, &s.state)
+			if uerr := json.Unmarshal(data, &s.state); uerr != nil {
+				return nil, fmt.Errorf("state file is corrupt: %w", uerr)
+			}
 			if s.state.Accounts == nil {
 				s.state.Accounts = make(map[string]*Account)
 			}
@@ -228,12 +248,21 @@ func (s *Store) RegisterAccount(deviceID, deviceName, platform string) *Account 
 // grantTrial is true and the device has not had one; otherwise the account
 // starts expired (plan NONE) and becomes active once a plan or gift is applied.
 func (s *Store) RegisterAccountWithTrial(deviceID, deviceName, platform string, grantTrial bool) *Account {
+	acc, _ := s.RegisterAccountWithTrialErr(deviceID, deviceName, platform, grantTrial)
+	return acc
+}
+
+// RegisterAccountWithTrialErr persists the account, trial claim, and
+// entitlement event atomically, rolling back in-memory state if saving fails.
+func (s *Store) RegisterAccountWithTrialErr(deviceID, deviceName, platform string, grantTrial bool) (*Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	deviceID = strings.TrimSpace(deviceID)
+	rawHadTrial := false
 	if deviceID != "" {
 		if _, used := s.state.TrialDevices[deviceID]; used {
 			grantTrial = false
+			rawHadTrial = true
 		}
 	}
 
@@ -270,8 +299,105 @@ func (s *Store) RegisterAccountWithTrial(deviceID, deviceName, platform string, 
 		CreatedAt: now,
 	}
 	s.state.Accounts[key] = acc
-	s.saveLocked()
-	return acc
+	evLen := len(s.state.EntitlementEvents)
+	if grantTrial {
+		s.state.EntitlementEvents = append(s.state.EntitlementEvents, EntitlementEvent{
+			ID:         "trial:" + key,
+			AccountKey: key,
+			Kind:       "trial",
+			DaysDelta:  3,
+			ExpiresAt:  expires,
+			PlanCode:   "TRIAL",
+			Actor:      "system",
+			Reason:     "default 72h trial",
+			At:         now,
+		})
+	}
+	if err := s.persistStateLocked(); err != nil {
+		delete(s.state.Accounts, key)
+		if grantTrial && !rawHadTrial {
+			delete(s.state.TrialDevices, deviceID)
+		}
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:evLen]
+		return nil, err
+	}
+	return acc, nil
+}
+
+// ApplyAdjustmentForEvent applies a signed owner day adjustment idempotently
+// with mandatory reason, recording an EntitlementEvent atomically in state.json.
+// Never changes PlanCode (e.g. TRIAL stays TRIAL) or PaidDeviceLimit.
+func (s *Store) ApplyAdjustmentForEvent(eventID, key string, days int, actor, reason string, now time.Time) (EntitlementEvent, bool, error) {
+	eventID = strings.TrimSpace(eventID)
+	key = strings.TrimSpace(key)
+	reason = strings.TrimSpace(reason)
+	if eventID == "" {
+		return EntitlementEvent{}, false, errors.New("event id required")
+	}
+	if reason == "" {
+		return EntitlementEvent{}, false, errors.New("reason required")
+	}
+	if days == 0 || days < -3650 || days > 3650 {
+		return EntitlementEvent{}, false, errors.New("days adjustment must be non-zero within [-3650, 3650]")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	} else {
+		now = now.UTC()
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ev := range s.state.EntitlementEvents {
+		if ev.ID == eventID {
+			if ev.AccountKey != key || ev.DaysDelta != days {
+				return EntitlementEvent{}, false, fmt.Errorf("%w: adjustment event %s", ErrGrantConflict, eventID)
+			}
+			return ev, true, nil
+		}
+	}
+	acc, ok := s.state.Accounts[key]
+	if !ok {
+		return EntitlementEvent{}, false, errors.New("account key not found")
+	}
+	prevAcc := *acc
+	prevExpiry := acc.ExpiresAt
+	var nextExpiry time.Time
+	if days > 0 {
+		base := acc.ExpiresAt
+		if base.Before(now) {
+			base = now
+		}
+		nextExpiry = base.AddDate(0, 0, days)
+	} else {
+		nextExpiry = acc.ExpiresAt.AddDate(0, 0, days)
+		if nextExpiry.Before(now) {
+			nextExpiry = now
+		}
+	}
+	acc.ExpiresAt = nextExpiry
+	ev := EntitlementEvent{
+		ID:             eventID,
+		AccountKey:     key,
+		Kind:           "owner_adjust",
+		DaysDelta:      days,
+		PreviousExpiry: prevExpiry,
+		ExpiresAt:      nextExpiry,
+		PreviousPlan:   acc.PlanCode,
+		PlanCode:       acc.PlanCode,
+		PreviousLimit:  acc.PaidDeviceLimit,
+		DeviceLimit:    acc.PaidDeviceLimit,
+		Actor:          actor,
+		Reason:         reason,
+		At:             now,
+	}
+	s.state.EntitlementEvents = append(s.state.EntitlementEvents, ev)
+	if err := s.persistStateLocked(); err != nil {
+		*acc = prevAcc
+		s.state.EntitlementEvents = s.state.EntitlementEvents[:len(s.state.EntitlementEvents)-1]
+		return EntitlementEvent{}, false, err
+	}
+	return ev, false, nil
 }
 
 func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account, error) {

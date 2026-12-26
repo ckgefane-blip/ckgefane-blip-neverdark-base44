@@ -364,34 +364,38 @@ async function loadOverview(){
   }
 }
 
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
 async function loadPayments(){
   const [rC, rU, rS] = await Promise.all([api('/admin/claims'), api('/admin/unmatched'), api('/admin/summary')]);
   if(!rC.ok){ showLocked('payments', 'Locked ('+rC.status+'). Check your Admin Secret.'); return; }
   const cd = await rC.json(), ud = await rU.json(), sd = await rS.json();
-  const claims = (cd.claims||[]).map(c => {
-    const o = c.order;
+  const claimList = Array.isArray(cd) ? cd : (cd.claims||[]);
+  const unmList = Array.isArray(ud) ? ud : (ud.unmatched||[]);
+  const claims = claimList.map(c => {
+    const o = c.order || c;
     const flags = [
       c.lateClaim ? '<span class="badge b-bad">LATE</span>' : '',
       c.ambiguous ? '<span class="badge b-bad">AMBIGUOUS</span>' : '',
       c.linkedUnmatchedId ? '<span class="badge b-ok">MATCHED</span>' : ''
     ].join('');
     return '<div class="claim-card"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">'
-      +'<div><b>'+o.code+'</b> · '+o.plan+' · '+o.way.toUpperCase()+' '+flags+'</div>'
-      +'<div style="font-size:18px;font-weight:800;color:var(--gold2)">'+c.amount+' '+o.currency+'</div></div>'
-      +'<div class="subtitle">Note: <code>'+(c.claimNote||'—')+'</code></div>'
-      +'<div class="look">'+c.whatToLook+'</div>'
+      +'<div><b>'+esc(o.code)+'</b> · '+esc(o.plan)+' · '+esc((o.way||'').toUpperCase())+' '+flags+'</div>'
+      +'<div style="font-size:18px;font-weight:800;color:var(--gold2)">'+esc(c.amount||o.amount)+' '+esc(o.currency)+'</div></div>'
+      +'<div class="subtitle">Note: <code>'+esc(c.claimNote||'—')+'</code></div>'
+      +'<div class="look">'+esc(c.whatToLook||'')+'</div>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
-      +'<button class="btn" onclick="confirmOrder(\''+o.id+'\',\''+o.code+'\','+o.totalMinor+')">Confirm</button>'
-      +'<button class="btn sec" onclick="partialOrder(\''+o.id+'\',\''+o.code+'\')">Confirm Partial</button>'
-      +'<button class="btn bad" onclick="rejectOrder(\''+o.id+'\',\''+o.code+'\')">Reject</button>'
+      +'<button class="btn" onclick="confirmOrder(\''+esc(o.id)+'\',\''+esc(o.code)+'\','+Number(o.totalMinor||o.amountMinor||0)+')">Confirm</button>'
+      +'<button class="btn sec" onclick="partialOrder(\''+esc(o.id)+'\',\''+esc(o.code)+'\')">Confirm Partial</button>'
+      +'<button class="btn bad" onclick="rejectOrder(\''+esc(o.id)+'\',\''+esc(o.code)+'\')">Reject</button>'
       +'</div></div>';
   }).join('');
 
-  const unm = (ud.unmatched||[]).map(u => '<div class="claim-card" style="display:flex;justify-content:space-between"><div><b>'+u.way.toUpperCase()+'</b> · '+u.amountMinor+' · <code>'+u.reference+'</code></div>'+(u.matchedOrderID?'<span class="badge b-ok">Matched</span>':'<span class="badge b-warn">Unmatched</span>')+'</div>').join('');
+  const unm = unmList.map(u => '<div class="claim-card" style="display:flex;justify-content:space-between"><div><b>'+esc((u.way||'').toUpperCase())+'</b> · '+esc(u.amountMinor)+' · <code>'+esc(u.reference)+'</code></div>'+(u.matchedOrderID?'<span class="badge b-ok">Matched</span>':'<span class="badge b-warn">Unmatched</span>')+'</div>').join('');
   document.getElementById('view-payments').innerHTML =
-    '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Pending Claims ('+(cd.claims||[]).length+')</span><button class="btn sec" onclick="dlCsv()">Download Ledger CSV</button></div>'
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Pending Claims ('+claimList.length+')</span><button class="btn sec" onclick="dlCsv()">Download Ledger CSV</button></div>'
     +(claims || '<div class="subtitle">No pending claims right now.</div>')+'</div>'
-    +'<div class="card"><div class="card-h"><span>Unmatched Payments Inbox · Summary ('+sd.date+')</span></div>'
+    +'<div class="card"><div class="card-h"><span>Unmatched Payments Inbox · Summary ('+esc(sd.date||'')+')</span></div>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">'
     +'<select id="uWay"><option value="usdt">USDT</option><option value="sbp">SBP</option><option value="ngn">NGN</option></select>'
     +'<input id="uAmt" type="number" placeholder="Minor units" /><input id="uRef" placeholder="Reference / time" />'
@@ -400,45 +404,89 @@ async function loadPayments(){
 
 async function confirmOrder(id, code, totalMinor){
   if(!confirm('Confirm '+code+'?')) return;
-  await api('/admin/orders/'+id+'/confirm', {method:'POST', body:JSON.stringify({receivedMinor:totalMinor})});
+  const r = await api('/admin/orders/'+encodeURIComponent(id)+'/confirm', {method:'POST', body:JSON.stringify({receivedMinor:Number(totalMinor||0)})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Confirm failed: '+r.status)); return; }
   refreshCurrent();
 }
 async function partialOrder(id, code){
   const raw = prompt('Received minor units for '+code+':'); if(!raw) return;
   const credit = confirm('Credit proportional days now?');
-  await api('/admin/orders/'+id+'/confirm-partial', {method:'POST', body:JSON.stringify({receivedMinor:Number(raw), creditDays:credit})});
+  const r = await api('/admin/orders/'+encodeURIComponent(id)+'/confirm-partial', {method:'POST', body:JSON.stringify({receivedMinor:Number(raw), creditDays:credit})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Partial confirm failed: '+r.status)); return; }
   refreshCurrent();
 }
 async function rejectOrder(id, code){
   const reason = prompt('Reject reason for '+code+':', 'Not found'); if(!reason) return;
-  await api('/admin/orders/'+id+'/reject', {method:'POST', body:JSON.stringify({reason})});
+  const r = await api('/admin/orders/'+encodeURIComponent(id)+'/reject', {method:'POST', body:JSON.stringify({reason})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Reject failed: '+r.status)); return; }
   refreshCurrent();
 }
 async function addUnm(){
   const r = await api('/admin/unmatched',{method:'POST',body:JSON.stringify({way:document.getElementById('uWay').value, amountMinor:Number(document.getElementById('uAmt').value), reference:document.getElementById('uRef').value})});
-  const d = await r.json();
-  document.getElementById('uCand').innerHTML = (d.candidates||[]).map(o=>'<button class="btn" onclick="matchUnm(\''+d.payment.id+'\',\''+o.id+'\')">Match &amp; Confirm '+o.code+'</button>').join(' ') || '<span class="subtitle">Saved.</span>';
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok){ alert(d.message||d.error||('Add failed: '+r.status)); return; }
+  const uid = (d.unmatched && d.unmatched.id) || (d.payment && d.payment.id) || '';
+  document.getElementById('uCand').innerHTML = (d.candidates||[]).map(o=>'<button class="btn" onclick="matchUnm(\''+esc(uid)+'\',\''+esc(o.id)+'\')">Match &amp; Confirm '+esc(o.code)+'</button>').join(' ') || '<span class="subtitle">Saved.</span>';
 }
-async function matchUnm(uid, oid){ await api('/admin/unmatched/'+uid+'/match',{method:'POST',body:JSON.stringify({orderId:oid})}); loadPayments(); }
+async function matchUnm(uid, oid){
+  const r = await api('/admin/unmatched/'+encodeURIComponent(uid)+'/match',{method:'POST',body:JSON.stringify({orderId:oid})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Match failed: '+r.status)); return; }
+  loadPayments();
+}
 async function dlCsv(){ const r=await api('/admin/ledger.csv'); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([await r.text()],{type:'text/csv'})); a.download='neverdark-ledger.csv'; a.click(); }
 
 async function loadOrders(){
   const r = await api('/admin/orders'); if(!r.ok){ showLocked('orders', 'Locked ('+r.status+').'); return; } const d = await r.json();
-  const rows = (d.orders||[]).map(o => '<tr><td><b>'+o.code+'</b></td><td><code>...'+o.accountLast4+'</code></td><td>'+o.plan+' · '+o.way+'</td><td><b>'+o.amount+' '+o.currency+'</b></td><td><span class="badge b-mut">'+o.status+'</span></td><td>'
-    +(o.status==='expired'||o.status==='rejected'?'<button class="btn" onclick="confirmOrder(\''+o.id+'\',\''+o.code+'\','+o.totalMinor+')">Confirm Late</button> ':'')
-    +(o.status==='active'?'<button class="btn bad" onclick="refundOrder(\''+o.id+'\',\''+o.code+'\')">Refund</button>':'')+'</td></tr>').join('');
+  const rows = (d.orders||[]).map(o => '<tr><td><b>'+esc(o.code)+'</b></td><td><code>...'+esc(o.accountLast4)+'</code></td><td>'+esc(o.plan)+' · '+esc(o.way)+'</td><td><b>'+esc(o.amount)+' '+esc(o.currency)+'</b></td><td><span class="badge b-mut">'+esc(o.status)+'</span></td><td>'
+    +(o.status==='expired'||o.status==='rejected'?'<button class="btn" onclick="confirmOrder(\''+esc(o.id)+'\',\''+esc(o.code)+'\','+Number(o.totalMinor||0)+')">Confirm Late</button> ':'')
+    +(o.status==='active'?'<button class="btn bad" onclick="refundOrder(\''+esc(o.id)+'\',\''+esc(o.code)+'\')">Refund</button>':'')+'</td></tr>').join('');
   document.getElementById('view-orders').innerHTML = '<div class="card"><div class="card-h"><span>All Subscriptions &amp; Orders</span></div><table><thead><tr><th>Code</th><th>User</th><th>Plan</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
-async function refundOrder(id, code){ const reason=prompt('Refund reason for '+code+':','Refund'); if(!reason)return; await api('/admin/orders/'+id+'/refund',{method:'POST',body:JSON.stringify({reason})}); loadOrders(); }
+async function refundOrder(id, code){
+  const reason=prompt('Refund reason for '+code+':','Refund'); if(!reason)return;
+  const r = await api('/admin/orders/'+encodeURIComponent(id)+'/refund',{method:'POST',body:JSON.stringify({reason})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Refund failed: '+r.status)); return; }
+  loadOrders();
+}
 
 async function loadCustomers(){
   const q = document.getElementById('custQ')?.value || '';
   const r = await api('/admin/customers?q='+encodeURIComponent(q)); if(!r.ok){ showLocked('customers', 'Locked ('+r.status+').'); return; } const d = await r.json();
-  const rows = (d.customers||[]).map(u => '<tr><td><code>...'+u.last4+'</code></td><td>'+u.planCode+'</td><td>'+u.daysRemaining+'d</td><td>'+u.devicesCount+'/3</td><td style="display:flex;gap:6px"><button class="btn sec" onclick="adjDays(\''+u.last4+'\')">+/- Days</button><button class="btn bad" onclick="resetDev(\''+u.last4+'\')">Reset Devices</button></td></tr>').join('');
-  document.getElementById('view-customers').innerHTML = '<div class="card"><div class="card-h"><span>Users</span><div style="display:flex;gap:6px"><input id="custQ" value="'+q+'" placeholder="Last 4 of key"/><button class="btn" onclick="loadCustomers()">Search</button></div></div><table><thead><tr><th>Key</th><th>Plan</th><th>Days</th><th>Devices</th><th>Actions</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  const rows = (d.customers||[]).map(u => '<tr><td><code>...'+esc(u.last4)+'</code></td><td>'+esc(u.planCode)+'</td><td>'+esc(u.revoked?'Revoked':(u.daysRemaining>0?'Active':'Expired'))+'</td><td>'+esc(u.daysRemaining)+'d</td><td>'+esc(u.devicesCount)+'/'+esc(u.deviceAllowance||1)+'</td><td style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec" onclick="openCust(\''+esc(u.last4)+'\')">Open</button><button class="btn sec" onclick="quickAdj(\''+esc(u.last4)+'\',7)">+7d</button><button class="btn sec" onclick="quickAdj(\''+esc(u.last4)+'\',-7)">-7d</button><button class="btn sec" onclick="adjDays(\''+esc(u.last4)+'\')">+/- Days</button><button class="btn bad" onclick="resetDev(\''+esc(u.last4)+'\')">Reset Devices</button><button class="btn bad" onclick="revokeCust(\''+esc(u.last4)+'\')">Revoke Key</button></td></tr>').join('');
+  document.getElementById('view-customers').innerHTML = '<div class="card"><div class="card-h"><span>Users</span><div style="display:flex;gap:6px"><input id="custQ" value="'+esc(q)+'" placeholder="Last 4 of key"/><button class="btn" onclick="loadCustomers()">Search</button></div></div><table><thead><tr><th>Key</th><th>Plan</th><th>Status</th><th>Days</th><th>Devices</th><th>Actions</th></tr></thead><tbody>'+rows+'</tbody></table></div><div id="custDetail"></div>';
 }
-async function adjDays(l4){ const d=prompt('Days (+/-) for ...'+l4+':','30'); if(!d)return; const reason=prompt('Reason:','Support'); if(!reason)return; await api('/admin/customers/'+l4+'/adjust',{method:'POST',body:JSON.stringify({days:Number(d),reason})}); loadCustomers(); }
-async function resetDev(l4){ if(!confirm('Reset devices for ...'+l4+'?'))return; await api('/admin/customers/'+l4+'/reset-devices',{method:'POST',body:'{}'}); loadCustomers(); }
+async function openCust(l4){
+  const r = await api('/admin/customers/'+encodeURIComponent(l4));
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok){ alert(d.message||d.error||('Load failed: '+r.status)); return; }
+  const evs = (d.entitlementEvents||[]).slice(-15).reverse().map(e => '<tr><td>'+esc((e.at||'').slice(0,19).replace('T',' '))+'</td><td>'+esc(e.kind)+'</td><td>'+esc(e.daysDelta||0)+'</td><td>'+esc(e.actor)+'</td><td>'+esc(e.reason||'')+'</td></tr>').join('');
+  document.getElementById('custDetail').innerHTML = '<div class="card" style="margin-top:12px"><div class="card-h"><span>Account ...'+esc(d.last4)+' · '+esc(d.planCode)+' ('+esc(d.devicesCount)+'/'+esc(d.deviceAllowance)+')</span></div><div class="subtitle">Status: '+esc(d.status)+' · Expires: '+esc(d.expiresAt)+' · Trial claimed: '+esc(d.trialClaimed)+'</div><table style="margin-top:8px"><thead><tr><th>Time</th><th>Kind</th><th>Days</th><th>Actor</th><th>Reason</th></tr></thead><tbody>'+(evs||'<tr><td colspan="5" class="subtitle">No events yet.</td></tr>')+'</tbody></table></div>';
+}
+async function quickAdj(l4, days){
+  const reason = prompt('Reason for '+(days>0?'+':'')+days+'d on ...'+l4+':', 'Owner adjustment'); if(!reason) return;
+  const r = await api('/admin/customers/'+encodeURIComponent(l4)+'/adjust',{method:'POST',body:JSON.stringify({days:Number(days),reason})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Adjustment failed: '+r.status)); return; }
+  loadCustomers();
+}
+async function adjDays(l4){
+  const d=prompt('Days (+/-) for ...'+l4+':','30'); if(!d)return;
+  const reason=prompt('Reason:','Support'); if(!reason)return;
+  const r = await api('/admin/customers/'+encodeURIComponent(l4)+'/adjust',{method:'POST',body:JSON.stringify({days:Number(d),reason})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Adjustment failed: '+r.status)); return; }
+  loadCustomers();
+}
+async function resetDev(l4){
+  if(!confirm('Reset devices for ...'+l4+'?'))return;
+  const r = await api('/admin/customers/'+encodeURIComponent(l4)+'/reset-devices',{method:'POST',body:'{}'});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Reset failed: '+r.status)); return; }
+  loadCustomers();
+}
+async function revokeCust(l4){
+  const c = prompt('Type '+l4+' to revoke this key:',''); if(c!==l4) return;
+  const r = await api('/admin/customers/'+encodeURIComponent(l4)+'/revoke',{method:'POST',body:JSON.stringify({confirm:c})});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Revoke failed: '+r.status)); return; }
+  loadCustomers();
+}
 
 async function loadNodes(){
   const [r, rTel] = await Promise.all([api('/admin/nodes'), fetch('/v1/admin/telemetry', {headers:{'X-Admin-Secret': secret}})]);

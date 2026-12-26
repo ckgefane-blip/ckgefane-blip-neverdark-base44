@@ -248,15 +248,18 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
         return 'ngn';
       case 'Crypto':
         return 'usdt';
-      default:
+      case 'RUB':
         return 'sbp';
+      default:
+        // Never silently map USD or unknown currencies to SBP.
+        return '';
     }
   }
 
   String get _methodLine {
     switch (_currency) {
       case 'USD':
-        return 'Pay in USD · hosted checkout in your browser';
+        return 'USD payments are not currently enabled';
       case 'NGN':
         return 'Pay in naira · bank transfer';
       case 'Crypto':
@@ -430,12 +433,14 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   }
 
   bool _isSelectedCurrencyPayable(int devices) {
+    final way = _wayForCurrency;
+    if (way.isEmpty) return false;
     final ctrl = widget.controller;
     final card = ctrl.card;
-    if (card == null || !card.waysOn.contains(_wayForCurrency)) {
+    if (card == null || !card.waysOn.contains(way)) {
       return false;
     }
-    final tierPrice = card.tierPriceFor(devices, _planPeriod, _wayForCurrency);
+    final tierPrice = card.tierPriceFor(devices, _planPeriod, way);
     if (tierPrice == null || tierPrice.isEmpty) {
       return false;
     }

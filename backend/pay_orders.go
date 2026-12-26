@@ -523,8 +523,15 @@ func (s *PayService) ReconcileDurableReceipts() (repaired int, err error) {
 				continue
 			}
 		} else if recKind != "days" {
-			log.Printf("pay reconcile conflict: order %s day-order matched non-day receipt kind=%s", o.ID, recKind)
-			continue
+			// Historical Blueprint mirrored PayOrder has Devices==0 while the
+			// durable receipt carries DeviceLimit>0 and PlanCode. Accept as valid
+			// legacy compatibility without reinterpreting it as a new order.
+			if recKind == "plan" && rec.DeviceLimit > 0 && rec.PlanCode != "" {
+				// valid historical Blueprint plan receipt
+			} else {
+				log.Printf("pay reconcile conflict: order %s day-order matched non-day receipt kind=%s", o.ID, recKind)
+				continue
+			}
 		}
 		if rec.RefundedAt != nil {
 			if o.Status != PayRefunded {
@@ -1697,6 +1704,21 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 			}
 		}
 	}
+	for dev, byPlan := range c.TierPrices {
+		if !validPayTierDevices(dev) {
+			return ErrPayBadSettings
+		}
+		for plan, byWay := range byPlan {
+			if _, ok := payPlanDays[plan]; !ok {
+				return ErrPayBadSettings
+			}
+			for way, v := range byWay {
+				if _, ok := payWays[way]; !ok || v <= 0 {
+					return ErrPayBadSettings
+				}
+			}
+		}
+	}
 	for way, on := range c.WaysOn {
 		if _, ok := payWays[way]; !ok {
 			return ErrPayBadSettings
@@ -1718,12 +1740,19 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 	if string(prevCanon) == string(nextCanon) {
 		return nil
 	}
+	prevSettings := s.st.Settings
+	prevAuditLen := len(s.st.Audit)
 	c.Version = s.st.Settings.Version + 1
 	s.st.Settings = c
 	s.st.fix()
 	after, _ := json.Marshal(c)
 	s.auditLocked(actor, "settings", "settings", fmt.Sprintf("before=%s after=%s", before, after))
-	return s.save()
+	if err := s.save(); err != nil {
+		s.st.Settings = prevSettings
+		s.st.Audit = s.st.Audit[:prevAuditLen]
+		return err
+	}
+	return nil
 }
 
 // ---------- views ----------
