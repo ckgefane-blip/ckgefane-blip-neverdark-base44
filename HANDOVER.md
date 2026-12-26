@@ -1,6 +1,6 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
-## Current state (updated 2026-12-26, Stage 1 in progress, NO code changes)
+## Current state (updated 2026-12-26, Stage 1 audit DONE — waiting for owner approval, NO code changes)
 
 **Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 = audit only; no code changes are approved.
 
@@ -20,19 +20,27 @@
 
 **IMPORTANT, base mismatch.** `payment-fix` (e28ac22) is NOT the branch the PDF audited. `source/payment-implementation-001` (ba0b8f5) is diverged from it: 39 commits ahead, 10 behind (merge base 833d362). The audit must be done on ba0b8f5. Sandbox `git fetch` fails (no credentials), so that tree is not yet in the working copy. Needs a decision/fix before Stage 1 code checks (see Next step).
 
-**Work done.** Read repo state and branches; wrote this section. Nothing else.
+**Work done (Stage 1).**
+- Read repo state and branches; wrote this section.
+- Fetched `source/payment-implementation-001` (`ba0b8f5`) objects into the sandbox with `gh pr checkout` (plain `git fetch` has no credentials) and read it in a worktree at `/tmp/audit`. NOT merged into `payment-fix`.
+- Audited every PDF item (0.1, 0.2, 1-12) against that commit with file:line, plus the open `enabledMethods: []` issue: full detail in `reports/STAGE1_PDF_AUDIT.md`.
+- Read-only live checks: `GET https://api.otsi.cc/`, `/apk-meta`, `/v3/checkout/catalog`.
 
-**Tests run.** None yet. Go and Flutter are not installed on the sandbox host; they must run in docker containers. Result: NOT RUN.
+**Tests run (real results, ba0b8f5, in docker).**
+- Go: `go vet ./...` clean; `go test ./...` ok for both packages, 0 failures (golang:1.24).
+- Flutter: `flutter pub get && flutter test` (ghcr.io/cirruslabs/flutter:stable): 39 passed, 3 FAILED, all in `app/test/pay_blueprint_flow_test.dart` (lines 279, 427, 520). Two fail because `app/lib/features/pay/pay_controller.dart:29` hardcodes `useBlueprint => false`; the third is undiagnosed. The PDF's "Flutter tests were not run" is now answered: they run and three fail.
+
+**Audit headline.** Prices match live (14999/35999/52499/89999 minor RUB). `enabledMethods: []` is by design in this code: only the sandbox provider ever adds a method (`backend/checkout_catalog.go:19-26`, `backend/checkout_http.go:15-19`). The live website is `deploy/landing.html`, NOT the Go page `backend/landing_ui.go`; the Go backend has no `/apk-meta` route and the live `/apk-meta` JSON shape exists nowhere in the repo; the live host runs an `app.cjs` Passenger wrapper that is NOT in this repository.
 
 **Open issues.**
-- Live catalog shows `enabledMethods: []` - investigation (read-only) not started.
-- Base mismatch above.
-- Stage 1 audit of PDF items 0.1-12 (confirmed / wrong / already fixed / cannot verify, with file:line): NOT STARTED.
-- What serves live `/` and `/apk-meta`: NOT CHECKED.
+- Base mismatch: `payment-fix` lacks the 8,127 lines of payment code in `ba0b8f5`. Needs the owner to approve merging `source/payment-implementation-001` forward.
+- `app.cjs` (serves live `/` and `/apk-meta`) is not in the repo: cannot match the repo to production without it.
+- 3 Flutter tests failing on `ba0b8f5`.
+- `useBlueprint => false` (`pay_controller.dart:29`): the app never uses the Blueprint engine.
 
-**Unverified.** Everything about production, live prices (owner-confirmed only), PDF claims, test status.
+**Unverified.** The live server's build, env and settings; anything behind `app.cjs`; live Telegram bot behaviour; production data paths; backups on the real host.
 
-**Exact next step.** (1) Get ba0b8f5 into the work branch (merge `source/payment-implementation-001` forward, or have the owner confirm the work branch should start from it). (2) Run `go test ./...` in `backend/` and `flutter test` in `app/` inside docker. (3) Audit every PDF item with file:line. (4) curl the live site, `/apk-meta`, `/v3/checkout/catalog` (read-only). (5) Report differences and the plan, then STOP for approval.
+**Exact next step.** Wait for owner approval of the plan in `reports/STAGE1_PDF_AUDIT.md`, starting with merging `source/payment-implementation-001` (`ba0b8f5`) into the work branch. No code changes until then.
 
 Everything below is older history. Where it conflicts with this section (prices, methods, USDT/TRC20/NGN, Stars, 1/3/12 month plans, deployment state) it is OUTDATED.
 
