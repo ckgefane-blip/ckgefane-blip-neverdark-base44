@@ -74,6 +74,8 @@ class PayCardResponse {
   final Map<String, Map<String, String>>
       prices; // plan -> way -> formatted base string
   final Map<String, List<String>> networks; // usdt -> ["bybit_uid"]
+  final Map<String, Map<String, Map<String, String>>>
+      tierPrices; // devices -> plan -> way -> formatted base string
   final List<Map<String, dynamic>> tiers;
   final Map<String, int> minorUnitDigits;
 
@@ -81,9 +83,14 @@ class PayCardResponse {
     required this.waysOn,
     required this.prices,
     required this.networks,
+    this.tierPrices = const {},
     this.tiers = const [],
     this.minorUnitDigits = const {'RUB': 2, 'USDT': 6, 'NGN': 0},
   });
+
+  String? tierPriceFor(int devices, String plan, String way) {
+    return tierPrices['$devices']?[plan]?[way];
+  }
 
   factory PayCardResponse.fromJson(Map<String, dynamic> json) {
     final ways = <String>[];
@@ -146,10 +153,27 @@ class PayCardResponse {
         }
       }
     }
+    final tierPricesOut = <String, Map<String, Map<String, String>>>{};
+    if (json['tierPrices'] is Map) {
+      for (final dEntry in (json['tierPrices'] as Map).entries) {
+        if (dEntry.value is! Map) continue;
+        final byPlan = <String, Map<String, String>>{};
+        for (final pEntry in (dEntry.value as Map).entries) {
+          if (pEntry.value is! Map) continue;
+          final byWay = <String, String>{};
+          for (final wEntry in (pEntry.value as Map).entries) {
+            byWay[wEntry.key.toString()] = wEntry.value.toString();
+          }
+          byPlan[pEntry.key.toString()] = byWay;
+        }
+        tierPricesOut[dEntry.key.toString()] = byPlan;
+      }
+    }
     return PayCardResponse(
       waysOn: ways,
       prices: pricesOut,
       networks: netsOut,
+      tierPrices: tierPricesOut,
       tiers: tiersOut,
       minorUnitDigits: digitsOut,
     );

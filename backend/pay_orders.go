@@ -151,15 +151,16 @@ type PayAudit struct {
 }
 
 type PaySettings struct {
-	Prices           map[string]map[string]int64  `json:"prices"` // plan -> way -> base minor units
-	WaysOn           map[string]bool              `json:"waysOn"`
-	DailyCapOrders   map[string]int               `json:"dailyCapOrders"` // 0 = no cap
-	Details          map[string]map[string]string `json:"details"`        // way -> field -> value shown to customers
-	WindowMin        int                          `json:"windowMin"`
-	ExtendMin        int                          `json:"extendMin"`
-	ClaimedHoldHours int                          `json:"claimedHoldHours"`
-	TZ               string                       `json:"tz"`
-	Version          int                          `json:"version"`
+	Prices           map[string]map[string]int64            `json:"prices"`               // plan -> way -> base minor units (legacy/devices==0)
+	TierPrices       map[int]map[string]map[string]int64    `json:"tierPrices,omitempty"` // devices -> plan -> way -> base minor units
+	WaysOn           map[string]bool                        `json:"waysOn"`
+	DailyCapOrders   map[string]int                         `json:"dailyCapOrders"` // 0 = no cap
+	Details          map[string]map[string]string           `json:"details"`        // way -> field -> value shown to customers
+	WindowMin        int                                    `json:"windowMin"`
+	ExtendMin        int                                    `json:"extendMin"`
+	ClaimedHoldHours int                                    `json:"claimedHoldHours"`
+	TZ               string                                 `json:"tz"`
+	Version          int                                    `json:"version"`
 }
 
 // PayNotification is a durable, idempotent notification outbox entry stored
@@ -688,35 +689,42 @@ func (s *PayService) RunExpiry(stop <-chan struct{}, every time.Duration) {
 
 // ---------- customer actions ----------
 
+// resolveBasePriceLocked returns the single authoritative base price in minor
+// units for (devices, plan, way). It never falls back to a flat duration price
+// when a specific device tier (devices > 0) has no configured tier price,
+// preventing silent price mismatches between the displayed tier and the order.
+func (s *PayService) resolveBasePriceLocked(plan, way string, devices int) (int64, error) {
+	if devices == 0 {
+		base := s.st.Settings.Prices[plan][way]
+		if base <= 0 {
+			return 0, ErrPayNoPrice
+		}
+		return base, nil
+	}
+	if byPlan, ok := s.st.Settings.TierPrices[devices]; ok {
+		if byWay, ok := byPlan[plan]; ok {
+			if base := byWay[way]; base > 0 {
+				return base, nil
+			}
+		}
+	}
+	return 0, ErrPayNoPrice
+}
+
 // CreateOrder creates a day-based manual payment order (backward-compatible).
 func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, error) {
-	return s.CreateOrderForProduct(acct, plan, way, network, 0)
+	return s.createOrderCore(acct, plan, way, network, 0)
 }
 
 // CreateOrderForProduct creates an order with an immutable backend-computed
 // product/price snapshot. Client-supplied prices are never accepted.
-// devices may be 0 (legacy duration-only) or a known tier (1, 3, 5, 10).
+// devices may be 0 (legacy duration-only) or a known tier (1, 3, 5, 10) with an
+// authoritative TierPrices entry configured in PaySettings.
 func (s *PayService) CreateOrderForProduct(acct, plan, way, network string, devices int) (PayOrder, error) {
 	if devices != 0 && !validPayTierDevices(devices) {
 		return PayOrder{}, ErrPayBadPlan
 	}
-	o, err := s.createOrderCore(acct, plan, way, network)
-	if err != nil {
-		return PayOrder{}, err
-	}
-	if devices > 0 {
-		s.mu.Lock()
-		if stored := s.st.Orders[o.ID]; stored != nil {
-			stored.Devices = devices
-			o.Devices = devices
-			err = s.save()
-		}
-		s.mu.Unlock()
-		if err != nil {
-			return PayOrder{}, err
-		}
-	}
-	return o, nil
+	return s.createOrderCore(acct, plan, way, network, devices)
 }
 
 func validPayTierDevices(devices int) bool {
@@ -728,7 +736,7 @@ func validPayTierDevices(devices int) bool {
 	return false
 }
 
-func (s *PayService) createOrderCore(acct, plan, way, network string) (PayOrder, error) {
+func (s *PayService) createOrderCore(acct, plan, way, network string, devices int) (PayOrder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -745,9 +753,9 @@ func (s *PayService) createOrderCore(acct, plan, way, network string) (PayOrder,
 	if acct == "" {
 		return PayOrder{}, ErrPayNotFound
 	}
-	base := s.st.Settings.Prices[plan][way]
-	if base <= 0 {
-		return PayOrder{}, ErrPayNoPrice
+	base, err := s.resolveBasePriceLocked(plan, way, devices)
+	if err != nil {
+		return PayOrder{}, err
 	}
 	if way == "usdt" {
 		switch network {
@@ -817,7 +825,7 @@ func (s *PayService) createOrderCore(acct, plan, way, network string) (PayOrder,
 	}
 
 	o := &PayOrder{
-		ID: payNewID("po_"), Code: code, AccountKey: acct, Plan: plan, Days: days,
+		ID: payNewID("po_"), Code: code, AccountKey: acct, Plan: plan, Devices: devices, Days: days,
 		Way: way, Network: network, Currency: w.Currency,
 		BaseMinor: base, OffsetMinor: offset, TotalMinor: base + offset,
 		PriceVersion: s.st.Settings.Version, Status: PayCreated, CreatedAt: now,

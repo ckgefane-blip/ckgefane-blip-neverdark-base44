@@ -345,9 +345,23 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   String _formatTierPrice(_Tier tier) {
     final cur = _catalogCurrencyKey();
     final ru = widget.langCode == 'ru';
-    if (widget.controller.useBlueprint) {
-      final bpPrice = _bpFormattedPrice(tier.devices, cur);
-      if (bpPrice != null) return bpPrice;
+    final serverPrice =
+        widget.controller.card?.tierPriceFor(tier.devices, _planPeriod, _wayForCurrency);
+    if (serverPrice != null && serverPrice.isNotEmpty) {
+      switch (cur) {
+        case 'USD':
+          return '\$$serverPrice';
+        case 'NGN':
+          return '₦$serverPrice';
+        case 'USDT':
+          return '$serverPrice USDT';
+        default:
+          return '$serverPrice $cur';
+      }
+    }
+    if (widget.controller.card != null &&
+        widget.controller.card!.tierPrices.isNotEmpty) {
+      return ru ? 'Недоступно' : 'Unavailable';
     }
     final baseMinor = tier.prices[cur];
     if (baseMinor == null || baseMinor <= 0) {
@@ -417,12 +431,15 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
 
   bool _isSelectedCurrencyPayable(int devices) {
     final ctrl = widget.controller;
-    final cur = _catalogCurrencyKey();
-    if (ctrl.useBlueprint) {
-      return _selectedBpMethod().isNotEmpty &&
-          _bpFormattedPrice(devices, cur) != null;
+    final card = ctrl.card;
+    if (card == null || !card.waysOn.contains(_wayForCurrency)) {
+      return false;
     }
-    return ctrl.card?.waysOn.contains(_wayForCurrency) ?? false;
+    final tierPrice = card.tierPriceFor(devices, _planPeriod, _wayForCurrency);
+    if (tierPrice == null || tierPrice.isEmpty) {
+      return false;
+    }
+    return true;
   }
 
   Future<void> _startPayment(int devices) async {

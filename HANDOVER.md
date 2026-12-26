@@ -712,3 +712,37 @@ Unified the active App payment journey onto `PayService` (`/v2/payment-card`, `/
 - Current published live APK remains `2.0.0+4073`; the unified App changes require publishing `2.0.0+4074+`.
 - Compatibility shims `GET /v3/checkout/catalog` and `GET /v1/catalog` stay active until installed `4073` users upgrade.
 - Separate owner-approved production actions: deploy unified backend binary, verify link migration, set `TELEGRAM_ADMIN_CHAT_ID`, publish Android `2.0.0+4074+`, and archive historical `system` audit churn in `payments.json`.
+
+## 20. Device-Tier Pricing Mismatch Fix (2026-12-26)
+
+### Root cause
+1. **Backend:** `PayService.createOrderCore()` ignored `devices` and always priced orders from the flat duration-only map `Settings.Prices[plan][way]` (bootstrap: `1m/sbp = 280.00 RUB`, `1m/usdt = 3.000 USDT`). Meanwhile, `GET /v2/payment-card` exposed `checkoutCatalog` device-tier RUB prices (`149.99 / 359.99 / 524.99 / 899.99 RUB` for `1/3/5/10` devices). A customer choosing Max (`899.99 RUB`) or Solo (`149.99 RUB`) would be billed the flat `Settings.Prices` amount instead.
+2. **App:** `CheckoutPlanScreen._formatTierPrice()` used `checkoutCatalog` + client-side `×3×0.95` / `×12×0.80` math instead of authoritative server prices, and `_isSelectedCurrencyPayable()` checked only `waysOn` without verifying a price exists for the selected `(devices, plan, way)`.
+3. **Entitlement note (open owner decision):** `confirmLocked()` still calls `ApplyDayGrantForOrder()` and does not automatically update `acc.PaidDeviceLimit` when `o.Devices > 0` (left unchanged so tier-change / downgrade grandfathering rules are not guessed).
+
+### Changes made
+- `backend/pay_orders.go`:
+  - Added optional `TierPrices map[int]map[string]map[string]int64` (`devices -> plan -> way -> minor units`) to `PaySettings`.
+  - Added `resolveBasePriceLocked(plan, way, devices)`: `devices == 0` preserves legacy `Settings.Prices[plan][way]`; `devices > 0` **requires** an explicit `TierPrices[devices][plan][way]` entry and fails closed with `ErrPayNoPrice` (`409`) otherwise — never falls back silently to a flat price.
+  - Wired `CreateOrderForProduct()` directly into `createOrderCore()` and persisted `Devices` in the same creation write.
+- `backend/pay_http.go`: `GET /v2/payment-card` now returns authoritative `tierPrices` (`devices -> plan -> way -> formatted amount`) filtered to enabled ways (and ready USDT networks).
+- `app/lib/domain/pay_models.dart`: Parsed `tierPrices` into `PayCardResponse` and added `tierPriceFor(devices, plan, way)`.
+- `app/lib/features/pay/checkout_plan_screen.dart`: `_formatTierPrice()` displays the exact server `tierPriceFor(...)` value (shows `Unavailable` when `tierPrices` is present but omits the selected combination); `_isSelectedCurrencyPayable()` disables **Continue to payment** unless `waysOn` and a server `tierPriceFor(...)` entry both exist.
+- `backend/work_unit_7_test.go`: Updated `TestWU7UnifiedCatalogAndOrderSnapshot` to verify `tierPrices` matches order `amountMinor` (`6.500 USDT + offset`), unconfigured `devices=10` fails closed with HTTP `409`, and legacy `devices=0` orders still use `Settings.Prices`.
+- `app/test/unified_payment_flow_test.dart`: Added `tierPrices` to unified catalog test payload.
+
+### Failing legacy Flutter tests diagnosis (`app/test/pay_blueprint_flow_test.dart`)
+- All 3 assertions fail solely because those tests mock `/v1/catalog` with `payments_v2_enabled: true` and assert `expect(ctrl.useBlueprint, isTrue)` against the Blueprint payment engine retired from the active App path in WU7. Not a pricing regression; left unweakened for owner decision on retiring the obsolete test file.
+
+### Verification results
+- Backend (`backend/`):
+  - `go vet ./...` → **exit `0`**
+  - `go build ./...` → **exit `0`**
+  - `go test -v -count=1 -timeout 30s -run '^TestWU7' ./...` → **exit `0`** (`PASS`, `0.10s`)
+  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok backend 5.400s`, `ok cmd/neverdark-node-sync 2.180s`)
+- App (`app/`): `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
+
+### Open owner decisions
+1. Confirm exact authoritative `TierPrices` table for `(1, 3, 5, 10 devices) × (1m, 3m, 12m) × (sbp, usdt, ngn)` before enabling device-tier orders in production.
+2. Confirm whether confirming a `PayOrder` with `Devices > 0` should also update `Account.PaidDeviceLimit` (and apply §4.3 downgrade grandfathering) or remain duration-only until Blueprint plan grants are merged.
+3. Confirm whether to retire/remove the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.

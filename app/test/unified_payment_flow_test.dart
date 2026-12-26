@@ -105,6 +105,11 @@ void main() {
           'prices': {'1m': '3.000', '3m': '8.000', '12m': '24.000'},
         },
       },
+      'tierPrices': {
+        '3': {
+          '1m': {'usdt': '6.500'},
+        },
+      },
       'networks': {
         'usdt': ['bybit_uid'],
       },

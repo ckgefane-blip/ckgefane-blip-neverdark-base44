@@ -187,8 +187,30 @@ func (h *PayHTTP) paymentCard(w http.ResponseWriter, r *http.Request) {
 		}
 		ways[way] = map[string]interface{}{"currency": cfg.Currency, "prices": prices}
 	}
+	tierPrices := map[string]map[string]map[string]string{}
+	for dev, byPlan := range st.TierPrices {
+		devKey := fmt.Sprintf("%d", dev)
+		for plan, byWay := range byPlan {
+			for way, minor := range byWay {
+				if !st.WaysOn[way] || minor <= 0 {
+					continue
+				}
+				if way == "usdt" && len(networks["usdt"]) == 0 {
+					continue
+				}
+				if tierPrices[devKey] == nil {
+					tierPrices[devKey] = map[string]map[string]string{}
+				}
+				if tierPrices[devKey][plan] == nil {
+					tierPrices[devKey][plan] = map[string]string{}
+				}
+				tierPrices[devKey][plan][way] = PayFormat(way, minor)
+			}
+		}
+	}
 	out["ways"] = ways
 	out["networks"] = networks
+	out["tierPrices"] = tierPrices
 	out["tiers"] = checkoutCatalog
 	out["minorUnitDigits"] = map[string]int{"RUB": 2, "USDT": 6, "NGN": 0}
 	out["version"] = checkoutPriceVersion

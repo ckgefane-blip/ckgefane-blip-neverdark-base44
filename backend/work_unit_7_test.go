@@ -10,10 +10,17 @@ import (
 
 func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	srv, accA, accB, _, _ := newWU6Env(t)
+	if err := srv.paySvc.UpdateSettings("owner", func(p *PaySettings) {
+		p.TierPrices = map[int]map[string]map[string]int64{
+			3: {"1m": {"usdt": 6500000}},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	// 1. Unified GET /v2/payment-card returns enabled ways + tiers + minorUnitDigits.
+	// 1. Unified GET /v2/payment-card returns enabled ways + tiers + authoritative tierPrices.
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v2/payment-card", nil)
 	req.Header.Set("X-Account-Key", accA.Key)
 	resp, err := ts.Client().Do(req)
@@ -21,8 +28,9 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var card struct {
-		Ways  map[string]any   `json:"ways"`
-		Tiers []checkoutTier   `json:"tiers"`
+		Ways       map[string]any                          `json:"ways"`
+		Tiers      []checkoutTier                          `json:"tiers"`
+		TierPrices map[string]map[string]map[string]string `json:"tierPrices"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&card); err != nil {
 		t.Fatal(err)
@@ -30,6 +38,9 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || len(card.Tiers) != 4 {
 		t.Fatalf("expected 200 with 4 tiers, got %d tiers=%d", resp.StatusCode, len(card.Tiers))
+	}
+	if got := card.TierPrices["3"]["1m"]["usdt"]; got != "6.500" {
+		t.Fatalf("expected tierPrices[3][1m][usdt]=6.500, got %q", got)
 	}
 	if _, ok := card.Ways["usdt"]; !ok {
 		t.Fatal("expected enabled usdt way in unified catalog")
@@ -48,7 +59,17 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 		t.Fatalf("expected 400 for invalid devices, got %d", badResp.StatusCode)
 	}
 
-	// 5 & 6. Client-supplied price cannot override backend price; devices & price are snapshotted.
+	// Unconfigured multi-device tier (devices=10) must fail closed (409) instead of charging flat price.
+	missBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 10})
+	missReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(missBody))
+	missReq.Header.Set("X-Account-Key", accA.Key)
+	missResp, _ := ts.Client().Do(missReq)
+	_ = missResp.Body.Close()
+	if missResp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 for unpriced device tier, got %d", missResp.StatusCode)
+	}
+
+	// 5 & 6. Client-supplied price cannot override backend TierPrices; devices & price are snapshotted.
 	ordBody, _ := json.Marshal(map[string]any{
 		"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 3,
 		"amountMinor": 1, "totalMinor": 1, "price": 1,
@@ -65,8 +86,17 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	if ordResp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 order created, got %d", ordResp.StatusCode)
 	}
-	if ord.Devices != 3 || ord.AmountMinor < 3000000 {
-		t.Fatalf("unexpected order snapshot: %+v", ord)
+	if ord.Devices != 3 || ord.AmountMinor < 6500000 || ord.AmountMinor >= 6600000 {
+		t.Fatalf("expected order priced from TierPrices (6.500 USDT + offset), got %+v", ord)
+	}
+
+	// Legacy duration-only order (devices=0) still uses Settings.Prices[plan][way].
+	legOrd, err := srv.paySvc.CreateOrder(accA.Key, "1m", "usdt", "bybit_uid")
+	if err != nil {
+		t.Fatalf("legacy devices=0 order failed: %v", err)
+	}
+	if legOrd.Devices != 0 || legOrd.BaseMinor != 3000000 {
+		t.Fatalf("expected legacy base 3000000, got %+v", legOrd)
 	}
 
 	// 9 & 10. Account B cannot read or claim Account A's order.
