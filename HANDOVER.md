@@ -582,3 +582,26 @@ Read-only audit establishing the actual customer payment journey, production pay
 - Must preserve: `/v2` manual payment flow (`CheckoutPlanScreen`, `PayController`, `PayApi`) and Telegram account linking (`GET /v1/link/status` now live on prod via `4ec13cc`).
 - Notable risks/blockers: `TELEGRAM_ADMIN_CHAT_ID` unset (no Telegram claim alerts), Passenger 300s idle recycles, `payments.json` size (`15.9` MB with `28` orders / `PRICES_VERSION: 10751`), and stale `control_plane_v1_test.go:78` expectation.
 - **Next smallest implementation unit:** Update the stale test expectation in `backend/control_plane_v1_test.go:78` (or derive expected build/version from `androidAPKVersion`) so `go test ./... -count=1` returns green, OR proceed with owner-approved `2.0.0+4074` Android release packaging.
+
+
+## 16. Work Unit 2: Signed Policy Test Uses Active Release Metadata (2026-12-26)
+
+### Source change
+- **File changed:** `backend/control_plane_v1_test.go`.
+- **Commit:** `eb844a4c037157c486e62ae27d33e5817a2be932` — `Make signed policy test follow active APK release metadata`.
+- Replaced hardcoded expectations for `latestAppVersion == "2.0.0"`, `latestAppBuild == 39`, the APK URL, and empty minimum version with values returned by `loadAPKReleaseInfo()`, the same release-metadata loader called by `handleSignedPolicy`.
+- The test therefore follows both compiled fallback metadata and an available `apk-release.json` override instead of freezing a historical build number into the test.
+- Existing non-empty release-notes checks and Ed25519 verification over the exact served policy bytes remain intact.
+
+### Verification and limitations
+- GitHub branch head verified after the source update: `eb844a4c037157c486e62ae27d33e5817a2be932` on `payment-implementation-001`.
+- GitHub Actions query for this branch returned zero workflow runs; no CI test evidence is available from GitHub.
+- This ChatGPT session has GitHub repository access but no mounted NEVERDARK working tree or authenticated local repository checkout. Consequently, **Go tests, go vet, go build, and gofmt have not been executed here**. Do not report this work unit as test-passing until these commands are run in the project environment:
+  - `go test -count=1 -run '^TestSignedPolicyCarriesAppUpdate$' ./...`
+  - `go test ./... -count=1`
+  - `go vet ./...`
+  - `gofmt -l control_plane_v1_test.go` (from `backend/`)
+- No production files, flags, providers, customer records, entitlements, deployment, or APKs were changed.
+
+### Exact next action
+- In the NEVERDARK project environment, verify the working tree and branch are at or contain commit `eb844a4c037157c486e62ae27d33e5817a2be932`, run the four commands above, and report actual exit codes. If the targeted test or suite fails, diagnose the cause before changing anything else. Then update this section with the real results and push the verified handover update to `payment-implementation-001`.
