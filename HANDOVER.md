@@ -593,15 +593,15 @@ Read-only audit establishing the actual customer payment journey, production pay
 - The test therefore follows both compiled fallback metadata and an available `apk-release.json` override instead of freezing a historical build number into the test.
 - Existing non-empty release-notes checks and Ed25519 verification over the exact served policy bytes remain intact.
 
-### Verification and limitations
-- GitHub branch head verified after the source update: `eb844a4c037157c486e62ae27d33e5817a2be932` on `payment-implementation-001`.
-- GitHub Actions query for this branch returned zero workflow runs; no CI test evidence is available from GitHub.
-- This ChatGPT session has GitHub repository access but no mounted NEVERDARK working tree or authenticated local repository checkout. Consequently, **Go tests, go vet, go build, and gofmt have not been executed here**. Do not report this work unit as test-passing until these commands are run in the project environment:
-  - `go test -count=1 -run '^TestSignedPolicyCarriesAppUpdate$' ./...`
-  - `go test ./... -count=1`
-  - `go vet ./...`
-  - `gofmt -l control_plane_v1_test.go` (from `backend/`)
+### Verification and limitations (verified 2026-12-26)
+- Fast-forwarded local `payment-implementation-001` cleanly from `d3b9c60da6c95baaa28e87bf4a2a6dacbc31b1fa` to `ac32873dba4a82fffa3d2bfcbd7912208165917a` (contains `eb844a4c037157c486e62ae27d33e5817a2be932`). All 5 untracked files (`NIKA-Hub-*`, `backend/backend.exe`) left untouched.
+- Commands run from `backend/` with Go (`D:\DevTools\go\bin`):
+  - `go test -count=1 -run '^TestSignedPolicyCarriesAppUpdate$' ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 4.465s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 3.966s [no tests to run]`)
+  - `go test ./... -count=1` → **exit `0`** (`ok github.com/otsi/neverdark/backend 7.155s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.982s`)
+  - `go vet ./...` → **exit `0`** (no output)
+  - `gofmt -l control_plane_v1_test.go` → **exit `0`**, printed `control_plane_v1_test.go` **solely due to CRLF (`\r\n`) checkout line endings** on Windows (`gofmt -d` showed identical content, LF-only diff; `DIFF_EXIT=1`). No source file was modified.
+- `CGO_ENABLED=1 go test -race ./... -count=1` remains blocked on this host (no `gcc` on Windows / WSL).
 - No production files, flags, providers, customer records, entitlements, deployment, or APKs were changed.
 
 ### Exact next action
-- In the NEVERDARK project environment, verify the working tree and branch are at or contain commit `eb844a4c037157c486e62ae27d33e5817a2be932`, run the four commands above, and report actual exit codes. If the targeted test or suite fails, diagnose the cause before changing anything else. Then update this section with the real results and push the verified handover update to `payment-implementation-001`.
+- Work Unit 2 is **verified passing**. Ready for owner decision on next unit (e.g., owner live `/link` test on `@neverdark_vpn_bot`, setting `TELEGRAM_ADMIN_CHAT_ID` for claim alerts, or `2.0.0+4074` Android release packaging).
