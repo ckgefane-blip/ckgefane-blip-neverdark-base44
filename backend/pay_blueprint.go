@@ -1413,40 +1413,11 @@ func bpOrderJSON(o *bpOrder) map[string]any {
 }
 
 func (s *Server) handleBPCreateOrder(w http.ResponseWriter, r *http.Request) {
-	if s.paySvc != nil && !s.bp().cfg.MasterEnabled {
-		bpErr(w, http.StatusGone, "ORDER_ENDPOINT_RETIRED")
-		return
-	}
-	acct, ok := s.bpAccount(r)
-	if !ok {
-		bpErr(w, http.StatusUnauthorized, "UNAUTHORIZED")
-		return
-	}
-	bp := s.bp()
-	if !bp.rateOK("create:"+acct, 10) {
-		w.Header().Set("Retry-After", "60")
-		bpErr(w, http.StatusTooManyRequests, "RATE_LIMITED")
-		return
-	}
-	var in struct {
-		Devices  int    `json:"devices"`
-		Currency string `json:"currency"`
-		Method   string `json:"method"`
-		Client   string `json:"client"`
-		Return   string `json:"return_url"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
-		bpErr(w, http.StatusBadRequest, "INVALID_REQUEST")
-		return
-	}
-	o, status, err := bp.CreateOrder(r.Context(), acct, in.Devices, in.Currency, in.Method,
-		firstNonEmpty(in.Client, "app"), r.Header.Get("Idempotency-Key"), in.Return)
-	if err != nil {
-		bpErr(w, status, err.Error())
-		return
-	}
-	w.Header().Set("X-Request-Id", bpRandomHex(8))
-	writeJSON(w, status, bpOrderJSON(o))
+	// Blueprint order creation is retired: PayService is the only payment
+	// engine. Existing orders stay readable through GET /v1/orders and
+	// GET /v1/orders/{id}.
+	bpErr(w, http.StatusGone, "ORDER_ENDPOINT_RETIRED")
+	return
 }
 
 func (s *Server) bpOwnedOrder(w http.ResponseWriter, r *http.Request) (*bpOrder, bool) {

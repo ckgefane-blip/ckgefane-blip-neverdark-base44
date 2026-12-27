@@ -266,15 +266,16 @@ class PayController extends ChangeNotifier {
         // The order exists on the server, so it is still returned for payment,
         // but the failure is surfaced and the retry key is kept on purpose.
         errorReason = 'storage_error';
-        errorMessage = 'Order created but could not be saved on this device: $e';
+        errorMessage =
+            'Order created but could not be saved on this device: $e';
         return ord;
       }
       if (!await _clearPendingIdemKey()) {
         // The order id is already saved, so this only means a later retry may
         // reuse the same order; still report it instead of hiding the failure.
         errorReason = 'storage_error';
-        errorMessage =
-            'Order created but the payment retry key could not be cleared on this device.';
+        errorMessage = 'Order created but the payment retry key could not be '
+            'cleared on this device.';
       }
       return ord;
     } on PayError catch (e) {
@@ -283,7 +284,8 @@ class PayController extends ChangeNotifier {
       // Clear key only on definitive client/policy rejection, keep on timeout/5xx.
       if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408 && e.statusCode != 429) {
         if (!await _clearPendingIdemKey()) {
-          errorMessage = '${e.message} (retry key could not be cleared on this device)';
+          errorMessage =
+              '${e.message} (retry key could not be cleared on this device)';
         }
       }
       return null;

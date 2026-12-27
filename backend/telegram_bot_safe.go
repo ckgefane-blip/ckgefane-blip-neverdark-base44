@@ -425,19 +425,13 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 		if u.CallbackQuery.Message != nil && u.CallbackQuery.Message.Chat.ID != 0 {
 			chatID = u.CallbackQuery.Message.Chat.ID
 		}
-		if strings.HasPrefix(u.CallbackQuery.Data, "pay:") && b.bp != nil && b.bp.cfg.MasterEnabled {
-			acct, linked := b.bp.AccountForTelegram(u.CallbackQuery.From.ID)
-			if !linked {
-				if chatID != 0 {
-					b.sendText(chatID, "Link your account first: open NEVERDARK app -> Settings -> Account -> Link Telegram, then send /link <code> here.")
-				}
-				return "pay_callback_unlinked"
-			}
-			reply := b.bp.BotCallback(context.Background(), acct, u.CallbackQuery.Data)
+		if strings.HasPrefix(u.CallbackQuery.Data, "pay:") {
+			// Buying in Telegram is retired: orders are created in the app or on
+			// the website, through the single PayService engine.
 			if chatID != 0 {
-				b.sendBotReply(chatID, reply)
+				b.sendText(chatID, "Buying in Telegram is retired. Open the NEVERDARK app or the website to pay: Solo 149.99, Plus 359.99, Family 524.99, Max 899.99 RUB for 30 days.")
 			}
-			return "pay_callback"
+			return "pay_callback_retired"
 		}
 		if chatID != 0 {
 			b.sendText(chatID, safeBotHelpReply)
@@ -817,10 +811,7 @@ func (b *safeTelegramBot) handleBlueprintCommand(chatID, userID int64, cmd, arg 
 		if ru {
 			text = "Тарифы NEVERDARK на 30 дней:\n• Solo (1 устр.) — 149.99 RUB\n• Plus (3 устр.) — 359.99 RUB\n• Family (5 устр.) — 524.99 RUB\n• Max (10 устр.) — 899.99 RUB"
 		}
-		b.sendBotReply(chatID, bpBotReply{
-			Text:    text,
-			Buttons: []string{"pay:plan:1", "pay:plan:3", "pay:plan:5", "pay:plan:10"},
-		})
+		b.sendText(chatID, text+"\n\nBuy in the NEVERDARK app or on the website. Telegram checkout is retired.")
 		return "bp_buy"
 	case "/orders":
 		acct, linked := b.bp.AccountForTelegram(userID)

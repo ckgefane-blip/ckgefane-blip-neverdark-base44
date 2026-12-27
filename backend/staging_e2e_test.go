@@ -111,20 +111,23 @@ func TestStagingCompleteCustomerJourney(t *testing.T) {
 	if k := bot.handleUpdate(makeTGTextUpdate(3, customerID, "/buy")); k != "bp_buy" {
 		t.Fatalf("step 3 /buy: %s", k)
 	}
-	// 4 & 5. Customer creates order and receives payment instructions.
-	bot.handleUpdate(makeTGCallbackUpdate(4, customerID, "pay:plan:3"))
-	bot.handleUpdate(makeTGCallbackUpdate(5, customerID, "pay:cur:RUB:3"))
-	bot.handleUpdate(makeTGCallbackUpdate(6, customerID, "pay:method:sbp:RUB:3"))
-	orders := srv.bp().OrdersForAccount(acc.Key)
-	if len(orders) != 1 {
-		t.Fatalf("step 4 expected 1 order, got %d", len(orders))
+	// 4 & 5. Buying in Telegram is retired: the callback creates nothing and
+	// points the customer at the app, while the order comes from the engine.
+	if k := bot.handleUpdate(makeTGCallbackUpdate(4, customerID, "pay:plan:3")); k != "pay_callback_retired" {
+		t.Fatalf("step 4 pay callback: %s", k)
 	}
-	ord := orders[0]
+	if orders := srv.bp().OrdersForAccount(acc.Key); len(orders) != 0 {
+		t.Fatalf("step 4 telegram must not create orders, got %d", len(orders))
+	}
+	ord, _, err := srv.bp().CreateOrder(context.Background(), acc.Key, 3, "RUB", "sbp", "telegram", "tg-staging-order-3", "")
+	if err != nil {
+		t.Fatalf("step 4 create: %v", err)
+	}
 	mu.Lock()
-	payInstr := lastMessageFor(sent, customerID)
+	retiredMsg := lastMessageFor(sent, customerID)
 	mu.Unlock()
-	if !strings.Contains(payInstr, ord.Code) || !strings.Contains(payInstr, "staging-pay.example") {
-		t.Fatalf("step 5 payment instructions missing code/url: %q", payInstr)
+	if !strings.Contains(retiredMsg, "retired") || !strings.Contains(retiredMsg, "app") {
+		t.Fatalf("step 5 customer was not pointed at the app: %q", retiredMsg)
 	}
 
 	// 6 & 7. Customer submits proof -> admin receives notification.

@@ -261,8 +261,8 @@ func TestTelegramLinkFeatureFlagDecoupling(t *testing.T) {
 			t.Fatalf("expected %q disabled (unknown_message), got %q", text, kind)
 		}
 	}
-	if kind := bot.handleUpdate(makeTGCallbackUpdate(30, 5001, "pay:plan:1")); kind != "callback_ignored" {
-		t.Fatalf("expected pay:* callback ignored, got %q", kind)
+	if kind := bot.handleUpdate(makeTGCallbackUpdate(30, 5001, "pay:plan:1")); kind != "pay_callback_retired" {
+		t.Fatalf("expected retired pay:* callback, got %q", kind)
 	}
 
 	// /link works independently when TELEGRAM_LINK_ENABLED=true.

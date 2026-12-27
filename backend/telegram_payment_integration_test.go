@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -131,20 +132,20 @@ func TestTelegramPaymentIntegration002EndToEnd(t *testing.T) {
 	if k := bot.handleUpdate(makeTGTextUpdate(5, customerID, "/buy")); k != "bp_buy" {
 		t.Fatalf("/buy kind=%s", k)
 	}
-	if k := bot.handleUpdate(makeTGCallbackUpdate(6, customerID, "pay:plan:3")); k != "pay_callback" {
-		t.Fatalf("pay:plan:3 kind=%s", k)
+	// Buying in Telegram is retired: the callbacks create nothing, and the rest
+	// of the journey runs on an order created through the engine.
+	for _, data := range []string{"pay:plan:3", "pay:cur:RUB:3", "pay:method:sbp:RUB:3"} {
+		if k := bot.handleUpdate(makeTGCallbackUpdate(6, customerID, data)); k != "pay_callback_retired" {
+			t.Fatalf("%s kind=%s", data, k)
+		}
 	}
-	if k := bot.handleUpdate(makeTGCallbackUpdate(7, customerID, "pay:cur:RUB:3")); k != "pay_callback" {
-		t.Fatalf("pay:cur:RUB:3 kind=%s", k)
+	if orders := srv.bp().OrdersForAccount(acc.Key); len(orders) != 0 {
+		t.Fatalf("telegram callbacks must not create orders, got %d", len(orders))
 	}
-	if k := bot.handleUpdate(makeTGCallbackUpdate(8, customerID, "pay:method:sbp:RUB:3")); k != "pay_callback" {
-		t.Fatalf("pay:method:sbp:RUB:3 kind=%s", k)
+	ord, _, err := srv.bp().CreateOrder(context.Background(), acc.Key, 3, "RUB", "sbp", "telegram", "tg-e2e-order-3", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	orders := srv.bp().OrdersForAccount(acc.Key)
-	if len(orders) != 1 {
-		t.Fatalf("expected 1 order created via bot, got %d", len(orders))
-	}
-	ord := orders[0]
 
 	// 4. /orders tracks created order.
 	if k := bot.handleUpdate(makeTGTextUpdate(9, customerID, "/orders")); k != "bp_orders" {
