@@ -207,13 +207,9 @@ func (h *PayHTTP) orders(w http.ResponseWriter, r *http.Request) {
 		if !payBody(w, r, &in) {
 			return
 		}
-		// Only the 1-month period is wired. Anything else is refused before an
-		// order exists, so no estimate can turn into a payable order.
-		if in.Period != "" && in.Period != "1m" {
-			payErr(w, ErrPayComingSoon)
-			return
-		}
-		o, err := h.Svc.CreateOrder(acct, in.Plan, in.Way, in.Network)
+		// The billing period is validated against the landing catalogue before an
+		// order exists; an unknown or unwired period is refused there.
+		o, err := h.Svc.CreateOrderForPeriod(acct, in.Plan, in.Period, in.Way, in.Network)
 		if err != nil {
 			payErr(w, err)
 			return

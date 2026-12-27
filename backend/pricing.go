@@ -50,21 +50,32 @@ var landingCurrencies = []priceCurrency{
 }
 
 type pricePeriod struct {
-	Code    string `json:"code"`
-	Label   string `json:"label"`
-	Months  int    `json:"months"`
-	Days    int    `json:"days"`
-	Enabled bool   `json:"enabled"`
+	Code        string `json:"code"`
+	Label       string `json:"label"`
+	Months      int    `json:"months"`
+	Days        int    `json:"days"`
+	DiscountPct int    `json:"discountPct"`
+	Enabled     bool   `json:"enabled"`
 }
 
 // The period codes are the ones the payment engine and the app already sell
-// (payPlanDays: 1m, 3m, 12m). Only the 1-month period is wired to the landing
-// catalogue, so 3 and 12 months are listed but answer "Coming Soon" with no
-// estimate and no order.
+// (payPlanDays: 1m, 3m, 12m). All three are wired: a period's price is the
+// monthly catalogue price for the device tier times its months, minus the
+// period discount — the same formula the app's checkout uses (6m/12m: 10%/20%).
 var landingPeriods = []pricePeriod{
-	{Code: "1m", Label: "1 month", Months: 1, Days: 30, Enabled: true},
-	{Code: "3m", Label: "3 months", Months: 3, Days: 90},
-	{Code: "12m", Label: "12 months", Months: 12, Days: 365},
+	{Code: "1m", Label: "1 month", Months: 1, Days: 30, DiscountPct: 0, Enabled: true},
+	{Code: "3m", Label: "3 months", Months: 3, Days: 90, DiscountPct: 10, Enabled: true},
+	{Code: "12m", Label: "12 months", Months: 12, Days: 365, DiscountPct: 20, Enabled: true},
+}
+
+// periodPriceMinor is the total for one billing period from the monthly price:
+// monthly * months * (100 - discount)% rounded down to the minor unit, never a
+// converted currency.
+func periodPriceMinor(monthly int64, per pricePeriod) int64 {
+	if monthly <= 0 || per.Months <= 0 {
+		return 0
+	}
+	return monthly * int64(per.Months) * int64(100-per.DiscountPct) / 100
 }
 
 var priceMethodLabels = map[string]string{
@@ -177,7 +188,7 @@ func priceQuoteFor(st PaySettings, plan, period, currency string) (q priceQuote,
 		return priceQuote{}, false
 	}
 	q.Method = cur.Method
-	q.PriceMinor = cataloguePricesFor(st, pl.Code, pl.Devices)[currency]
+	q.PriceMinor = periodPriceMinor(cataloguePricesFor(st, pl.Code, pl.Devices)[currency], per)
 	switch {
 	case !per.Enabled:
 		q.Reason = "coming_soon"
@@ -203,13 +214,14 @@ func pricePeriodByCode(code string) (pricePeriod, bool) {
 }
 
 type pricingPlanView struct {
-	Code        string           `json:"code"`
-	Name        string           `json:"name"`
-	Devices     int              `json:"devices"`
-	Description string           `json:"description"`
-	Highlight   bool             `json:"highlight"`
-	Prices      map[string]int64 `json:"prices"`
-	Wired       map[string]bool  `json:"wired"`
+	Code         string                       `json:"code"`
+	Name         string                       `json:"name"`
+	Devices      int                          `json:"devices"`
+	Description  string                       `json:"description"`
+	Highlight    bool                         `json:"highlight"`
+	Prices       map[string]int64             `json:"prices"`       // monthly, per currency
+	PeriodPrices map[string]map[string]int64  `json:"periodPrices"` // period -> currency -> total
+	Wired        map[string]map[string]bool   `json:"wired"`        // period -> currency
 }
 
 type pricingMethodView struct {
@@ -244,18 +256,27 @@ func (s *Server) pricingCatalogue() pricingCatalogue {
 		Methods:    make([]pricingMethodView, 0, len(landingCurrencies)),
 	}
 	for _, p := range landingPricePlans {
+		monthly := cataloguePricesFor(st, p.Code, p.Devices)
 		view := pricingPlanView{
-			Code:        p.Code,
-			Name:        p.Name,
-			Devices:     p.Devices,
-			Description: p.Description,
-			Highlight:   p.Highlight,
-			Prices:      cataloguePricesFor(st, p.Code, p.Devices),
-			Wired:       map[string]bool{},
+			Code:         p.Code,
+			Name:         p.Name,
+			Devices:      p.Devices,
+			Description:  p.Description,
+			Highlight:    p.Highlight,
+			Prices:       monthly,
+			PeriodPrices: map[string]map[string]int64{},
+			Wired:        map[string]map[string]bool{},
 		}
-		for _, c := range landingCurrencies {
-			q, _ := priceQuoteFor(st, p.Code, "1m", c.Code)
-			view.Wired[c.Code] = q.Wired
+		for _, per := range landingPeriods {
+			prices := map[string]int64{}
+			wired := map[string]bool{}
+			for _, c := range landingCurrencies {
+				prices[c.Code] = periodPriceMinor(monthly[c.Code], per)
+				q, _ := priceQuoteFor(st, p.Code, per.Code, c.Code)
+				wired[c.Code] = q.Wired
+			}
+			view.PeriodPrices[per.Code] = prices
+			view.Wired[per.Code] = wired
 		}
 		out.Plans = append(out.Plans, view)
 	}

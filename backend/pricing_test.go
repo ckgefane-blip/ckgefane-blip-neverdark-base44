@@ -36,11 +36,18 @@ func TestPricingCatalogueListsEverythingUnhidden(t *testing.T) {
 		t.Fatalf("periods = %d, want 3", len(cat.Periods))
 	}
 	for _, p := range cat.Periods {
-		if p.Code == "1m" && !p.Enabled {
-			t.Fatal("1 month must be enabled")
+		if !p.Enabled {
+			t.Fatalf("%s must be enabled", p.Code)
 		}
-		if (p.Code == "3m" || p.Code == "12m") && p.Enabled {
-			t.Fatalf("%s must not be enabled", p.Code)
+	}
+	for _, p := range cat.Plans {
+		for _, period := range []string{"1m", "3m", "12m"} {
+			if _, ok := p.Wired[period]; !ok {
+				t.Fatalf("%s has no wired map for %s", p.Code, period)
+			}
+			if _, ok := p.PeriodPrices[period]; !ok {
+				t.Fatalf("%s has no period prices for %s", p.Code, period)
+			}
 		}
 	}
 }
@@ -132,7 +139,7 @@ func TestOrderHTTPRefusesUnwiredPeriod(t *testing.T) {
 	mux := http.NewServeMux()
 	h.Register(mux)
 
-	body := strings.NewReader(`{"plan":"solo","period":"3m","way":"usdt"}`)
+	body := strings.NewReader(`{"plan":"solo","period":"6m","way":"usdt"}`)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v2/orders", body))
 
@@ -171,11 +178,17 @@ func TestCatalogueMatchesPriceSourceOfTruth(t *testing.T) {
 	if strings.Join(codes, ",") != "1m,3m,12m" {
 		t.Fatalf("periods = %v, want 1m,3m,12m", codes)
 	}
-	for _, code := range []string{"3m", "12m"} {
+	for _, code := range []string{"1m", "3m", "12m"} {
 		per, _ := pricePeriodByCode(code)
-		if per.Enabled {
-			t.Fatalf("%s must not be wired to the landing checkout", code)
+		if !per.Enabled {
+			t.Fatalf("%s must be wired to the landing checkout", code)
 		}
+	}
+	if got := periodPriceMinor(14999, mustPeriod(t, "3m")); got != 40497 {
+		t.Fatalf("solo 3m price = %d, want 40497", got)
+	}
+	if got := periodPriceMinor(14999, mustPeriod(t, "12m")); got != 143990 {
+		t.Fatalf("solo 12m price = %d, want 143990", got)
 	}
 }
 
@@ -194,9 +207,10 @@ func TestPublicCatalogServesPricingForLanding(t *testing.T) {
 	var got struct {
 		Pricing struct {
 			Plans []struct {
-				Code   string           `json:"code"`
-				Prices map[string]int64 `json:"prices"`
-				Wired  map[string]bool  `json:"wired"`
+				Code         string                       `json:"code"`
+				Prices       map[string]int64             `json:"prices"`
+				PeriodPrices map[string]map[string]int64  `json:"periodPrices"`
+				Wired        map[string]map[string]bool   `json:"wired"`
 			} `json:"plans"`
 			Periods []struct {
 				Code    string `json:"code"`
@@ -220,14 +234,19 @@ func TestPublicCatalogServesPricingForLanding(t *testing.T) {
 		if p.Prices["RUB"] != want[p.Code] {
 			t.Fatalf("%s RUB = %d, want %d", p.Code, p.Prices["RUB"], want[p.Code])
 		}
-		for _, cur := range []string{"RUB", "USD", "NGN", "USDT"} {
-			if _, ok := p.Wired[cur]; !ok {
-				t.Fatalf("%s has no wired flag for %s", p.Code, cur)
+		for _, period := range []string{"1m", "3m", "12m"} {
+			for _, cur := range []string{"RUB", "USD", "NGN", "USDT"} {
+				if _, ok := p.Wired[period][cur]; !ok {
+					t.Fatalf("%s/%s has no wired flag for %s", p.Code, period, cur)
+				}
+				// A fresh server has no receiving details, so nothing is purchasable.
+				if p.Wired[period][cur] {
+					t.Fatalf("%s/%s/%s is wired without receiving details", p.Code, period, cur)
+				}
 			}
-			// A fresh server has no receiving details, so nothing is purchasable.
-			if p.Wired[cur] {
-				t.Fatalf("%s/%s is wired without receiving details", p.Code, cur)
-			}
+		}
+		if p.PeriodPrices["3m"]["RUB"] != p.Prices["RUB"]*3*90/100 {
+			t.Fatalf("%s 3m RUB = %d, want 3-month discount price", p.Code, p.PeriodPrices["3m"]["RUB"])
 		}
 	}
 	if len(got.Pricing.Periods) != 3 || !got.Pricing.Periods[0].Enabled {
@@ -269,5 +288,40 @@ func TestDevicePlanConfirmRecordsDeviceLimit(t *testing.T) {
 	}
 	if got.PaidDeviceLimit != 10 {
 		t.Fatalf("paidDeviceLimit = %d, want 10", got.PaidDeviceLimit)
+	}
+}
+
+func mustPeriod(t *testing.T, code string) pricePeriod {
+	t.Helper()
+	per, ok := pricePeriodByCode(code)
+	if !ok {
+		t.Fatalf("period %s missing", code)
+	}
+	return per
+}
+
+// A wired 3-month or 12-month device-tier order charges the discounted period
+// price and grants the period's days of access.
+func TestDevicePlanOrderUsesPeriodPriceAndDays(t *testing.T) {
+	r := newRig(t)
+	r.svc.st.Settings.WaysOn["sbp"] = true
+	r.svc.st.Settings.Details["sbp"] = map[string]string{"phone": "+79990001122", "bank": "T-Bank", "recipient": "OTSI"}
+
+	o3, err := r.svc.CreateOrderForPeriod("acc1", "solo", "3m", "sbp", "")
+	if err != nil {
+		t.Fatalf("3m create: %v", err)
+	}
+	if o3.BaseMinor != 40497 || o3.Days != 90 {
+		t.Fatalf("3m order = base %d, %d days, want 40497, 90", o3.BaseMinor, o3.Days)
+	}
+	o12, err := r.svc.CreateOrderForPeriod("acc2", "solo", "12m", "sbp", "")
+	if err != nil {
+		t.Fatalf("12m create: %v", err)
+	}
+	if o12.BaseMinor != 143990 || o12.Days != 365 {
+		t.Fatalf("12m order = base %d, %d days, want 143990, 365", o12.BaseMinor, o12.Days)
+	}
+	if _, err := r.svc.CreateOrderForPeriod("acc3", "solo", "6m", "sbp", ""); err != ErrPayComingSoon {
+		t.Fatalf("unknown period: got %v, want ErrPayComingSoon", err)
 	}
 }

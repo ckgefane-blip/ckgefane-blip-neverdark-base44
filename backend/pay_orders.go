@@ -420,18 +420,35 @@ func (s *PayService) RunExpiry(stop <-chan struct{}, every time.Duration) {
 
 // ---------- customer actions ----------
 
+// CreateOrder creates a device-tier order for the 1-month period (the default
+// used by the app and the older callers).
 func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, error) {
+	return s.CreateOrderForPeriod(acct, plan, "1m", way, network)
+}
+
+// CreateOrderForPeriod creates an order. Device-tier plans (solo/plus/family/max)
+// are priced from the landing catalogue for the requested billing period (1m,
+// 3m, 12m), never from the legacy duration prices; legacy plans (1m/3m/12m as
+// the plan code) ignore the period argument and keep their own price.
+func (s *PayService) CreateOrderForPeriod(acct, plan, period, way, network string) (PayOrder, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	s.expireLocked(now)
 
 	days, ok := payPlanDays[plan]
-	// Device-tier plans (solo/plus/family/max) are sold for the 1-month period and
-	// priced from the landing catalogue, never from the legacy duration prices.
 	devicePlan, isDevicePlan := landingPricePlan(plan)
+	var per pricePeriod
 	if isDevicePlan {
-		days, ok = payPlanDays["1m"], true
+		if period == "" {
+			period = "1m"
+		}
+		var known bool
+		per, known = pricePeriodByCode(period)
+		if !known {
+			return PayOrder{}, ErrPayComingSoon
+		}
+		days, ok = per.Days, true
 	}
 	if !ok {
 		return PayOrder{}, ErrPayBadPlan
@@ -445,7 +462,7 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 	}
 	base := s.st.Settings.Prices[plan][way]
 	if isDevicePlan {
-		q, known := priceQuoteFor(s.st.Settings, devicePlan.Code, "1m", priceCurrencyForWay(way))
+		q, known := priceQuoteFor(s.st.Settings, devicePlan.Code, per.Code, priceCurrencyForWay(way))
 		if !known || !q.Wired {
 			// Not fully wired: real price, receiving details and an order -> access
 			// path are all required. Refuse instead of converting or inventing a price.
