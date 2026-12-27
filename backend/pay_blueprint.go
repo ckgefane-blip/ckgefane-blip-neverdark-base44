@@ -1670,8 +1670,7 @@ func (s *Server) handleBPWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) bpAdmin(w http.ResponseWriter, r *http.Request) bool {
-	if s.adminSecret == "" || subtle.ConstantTimeCompare(
-		[]byte(r.Header.Get("X-Admin-Secret")), []byte(s.adminSecret)) != 1 {
+	if !s.ownerOnly(r) {
 		bpErr(w, http.StatusForbidden, "FORBIDDEN")
 		return false
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +22,8 @@ type Server struct {
 	atlas       *AtlasAggregator
 	ledger      *ReliabilityLedger
 	adminSecret string
+	ownerOnce   sync.Once
+	ownerAuth   PayAdminAuth
 	bpSvc       *bpService
 	hookSecret  string
 	trialIPs    *trialIPLimiter
@@ -342,7 +345,7 @@ func (s *Server) handleAdminCreateGift(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -363,7 +366,7 @@ func (s *Server) handleAdminSetNodes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -683,7 +686,7 @@ func (s *Server) handleAdminApproveOrder(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}

@@ -489,7 +489,7 @@ async function revokeCust(l4){
 }
 
 async function loadNodes(){
-  const [r, rTel] = await Promise.all([api('/admin/nodes'), fetch('/v1/admin/telemetry', {headers:{'X-Admin-Secret': secret}})]);
+  const [r, rTel] = await Promise.all([api('/admin/nodes'), fetch('/v1/admin/telemetry', {headers:{'X-Admin-Secret': secret, ...(totpCode ? {'X-Admin-TOTP': totpCode} : {})}})]);
   if(!r.ok){ showLocked('nodes', 'Locked ('+r.status+').'); return; }
   const d = await r.json();
   let telHtml = '';

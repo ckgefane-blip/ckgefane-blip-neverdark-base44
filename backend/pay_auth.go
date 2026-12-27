@@ -84,15 +84,8 @@ func PayRoleAuth(ownerSecret, totpSecret, confirmerSecret string) PayAdminAuth {
 		}
 
 		if confirmerSecret != "" && subtle.ConstantTimeCompare([]byte(got), []byte(confirmerSecret)) == 1 {
-			// Confirmer is refused on Settings, Codes, Refund, Unmatched, Summary, Ledger, Customers
-			p := r.URL.Path
-			if strings.Contains(p, "/admin/settings") ||
-				strings.Contains(p, "/admin/codes") ||
-				strings.Contains(p, "/admin/unmatched") ||
-				strings.Contains(p, "/admin/summary") ||
-				strings.Contains(p, "/admin/ledger.csv") ||
-				strings.Contains(p, "/admin/customers") ||
-				strings.HasSuffix(p, "/refund") {
+			// Anything not listed here is owner only.
+			if !confirmerAllowed(r.Method, r.URL.Path) {
 				return "", false
 			}
 			return "confirmer", true
@@ -103,6 +96,35 @@ func PayRoleAuth(ownerSecret, totpSecret, confirmerSecret string) PayAdminAuth {
 		mu.Unlock()
 		return "", false
 	}
+}
+
+// confirmerAllowed lists everything the confirmer role may do.
+func confirmerAllowed(method, path string) bool {
+	_, rest, found := strings.Cut(path, "/admin/")
+	if !found {
+		return false
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	switch {
+	case len(parts) == 1 && (parts[0] == "claims" || parts[0] == "overview"):
+		// The console calls overview to unlock.
+		return method == http.MethodGet
+	case len(parts) == 2 && parts[0] == "orders":
+		return method == http.MethodGet
+	case len(parts) == 3 && parts[0] == "orders" && method == http.MethodPost:
+		return parts[2] == "confirm" || parts[2] == "confirm-partial" || parts[2] == "reject"
+	}
+	return false
+}
+
+// ownerOnly is the single owner check for admin routes: password, TOTP when set,
+// and one shared failed-attempt limit.
+func (s *Server) ownerOnly(r *http.Request) bool {
+	s.ownerOnce.Do(func() {
+		s.ownerAuth = PayRoleAuth(s.adminSecret, os.Getenv("ADMIN_TOTP_SECRET"), "")
+	})
+	_, ok := s.ownerAuth(r)
+	return ok
 }
 
 func envBool(name string) bool {
