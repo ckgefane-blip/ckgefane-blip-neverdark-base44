@@ -14,7 +14,9 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -131,6 +133,66 @@ func TestConcurrentAdminAcceptGrantsOnce(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&grants); got != 1 {
 		t.Fatalf("retry granted again: %d grants", got)
+	}
+}
+
+// TestConcurrentAcceptThroughPayServiceGrantsOnce runs the same race through the
+// production wiring (bpManualActivate -> PayService.Confirm) and requires one
+// entitlement extension and one ledger sale row, not just one grant call.
+func TestConcurrentAcceptThroughPayServiceGrantsOnce(t *testing.T) {
+	srv, store, acct := bpWiringServer(t)
+	bp := srv.bp()
+	o, _, err := bp.CreateOrder(context.Background(), acct.Key, 3, "RUB", "card", "app", "idem-conc-wired", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := bp.ApplyEvent("lava_top", bpEvent{EventID: "e1", OrderID: o.ID, Status: "paid", AmountMinor: 35999, Currency: "RUB"}); st != bpPaidElig {
+		t.Fatalf("state=%s want PAID_ELIGIBLE", st)
+	}
+	beforeAcc, _ := store.GetAccount(acct.Key, "", "", "")
+	before := beforeAcc.ExpiresAt
+
+	handler := srv.Handler()
+	const attempts = 6
+	var wg sync.WaitGroup
+	var ok int32
+	start := make(chan struct{})
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest("POST", "/admin/orders/"+o.ID+"/accept", strings.NewReader(`{"reason":"checked"}`))
+			req.Header.Set("X-Admin-Secret", "test-admin")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code == 200 {
+				atomic.AddInt32(&ok, 1)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if atomic.LoadInt32(&ok) == 0 {
+		t.Fatal("no concurrent approval succeeded")
+	}
+
+	afterAcc, _ := store.GetAccount(acct.Key, "", "", "")
+	granted := afterAcc.ExpiresAt.Sub(before)
+	if granted != 30*24*time.Hour {
+		t.Fatalf("account extended by %v, want exactly 30 days", granted)
+	}
+	sales := 0
+	for _, row := range srv.paySvc.LedgerRows() {
+		if row.OrderID == o.ID && row.Kind == "sale" {
+			sales++
+		}
+	}
+	if sales != 1 {
+		t.Fatalf("ledger sale rows=%d, want exactly 1", sales)
+	}
+	if po, err := srv.paySvc.GetAdmin(o.ID); err != nil || po.Status != PayActive {
+		t.Fatalf("mirror PayOrder: %+v err=%v", po, err)
 	}
 }
 
