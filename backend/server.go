@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"log"
@@ -838,7 +839,16 @@ func (s *Server) handleOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "order not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	// An order ID alone is not a credential: the owner's Account Key must match,
+	// and the key itself is never returned.
+	key := strings.TrimSpace(r.Header.Get("X-Account-Key"))
+	if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(o.AccountKey)) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "account_key_required"})
+		return
+	}
+	safe := *o
+	safe.AccountKey = ""
+	writeJSON(w, http.StatusOK, safe)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {

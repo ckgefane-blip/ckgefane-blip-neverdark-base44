@@ -7,10 +7,15 @@ import '../../data/pay_api.dart';
 import '../../domain/pay_models.dart';
 
 class PayController extends ChangeNotifier {
-  static const _storage = FlutterSecureStorage();
+  /// [storage] exists so tests can inject a failing/recording secure storage;
+  /// production always uses the platform keychain.
+  PayController({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+
   static const _kOpenOrderId = 'nd_open_pay_order_id';
   static const _kPendingIdemSig = 'nd_pending_pay_idem_sig';
   static const _kPendingIdemKey = 'nd_pending_pay_idem_key';
+  final FlutterSecureStorage _storage;
 
   String baseUrl = '';
   String accountKey = '';
@@ -131,6 +136,7 @@ class PayController extends ChangeNotifier {
       way: legacyWay,
       network: legacyNetwork,
       devices: devices,
+      idempotencyKey: idempotencyKey,
     );
   }
 
@@ -162,7 +168,11 @@ class PayController extends ChangeNotifier {
     }
   }
 
-  Future<String> _persistentIdemKeyFor(
+  /// Returns the retry key to send, or `null` when it could not be persisted.
+  /// A `null` result means the caller must not create an order: without a
+  /// stored key a retry could charge the user twice. The failure is reported
+  /// through [errorMessage]/[errorReason] for the UI.
+  Future<String?> _persistentIdemKeyFor(
     String plan,
     String way,
     String network,
@@ -180,25 +190,42 @@ class PayController extends ChangeNotifier {
         _pendingIdemKey = savedKey;
         return savedKey;
       }
-    } catch (_) {}
+    } catch (e) {
+      // A failed read only costs us the reused key; the fresh key is written
+      // below and a failed write is surfaced to the caller instead.
+      debugPrint('PayController: read pending idempotency key failed: $e');
+    }
     final fresh =
         'v2-$plan-$way-$devices-${DateTime.now().microsecondsSinceEpoch}';
-    _pendingIdemSig = sig;
-    _pendingIdemKey = fresh;
     try {
       await _storage.write(key: _kPendingIdemSig, value: sig);
       await _storage.write(key: _kPendingIdemKey, value: fresh);
-    } catch (_) {}
+    } catch (e) {
+      _pendingIdemSig = '';
+      _pendingIdemKey = '';
+      errorReason = 'storage_error';
+      errorMessage = 'Could not save the payment retry key on this device: $e';
+      return null;
+    }
+    _pendingIdemSig = sig;
+    _pendingIdemKey = fresh;
     return fresh;
   }
 
-  Future<void> _clearPendingIdemKey() async {
+  /// Clears the retry key. Returns `false` when the stored key could not be
+  /// removed, so the caller can surface the failure instead of pretending the
+  /// key is gone (a stale key makes the next retry reuse the same order).
+  Future<bool> _clearPendingIdemKey() async {
     _pendingIdemSig = '';
     _pendingIdemKey = '';
     try {
       await _storage.delete(key: _kPendingIdemSig);
       await _storage.delete(key: _kPendingIdemKey);
-    } catch (_) {}
+      return true;
+    } catch (e) {
+      debugPrint('PayController: clear pending idempotency key failed: $e');
+      return false;
+    }
   }
 
   Future<PayOrderView?> createOrder({
@@ -216,6 +243,10 @@ class PayController extends ChangeNotifier {
       final key = (idempotencyKey != null && idempotencyKey.isNotEmpty)
           ? idempotencyKey
           : await _persistentIdemKeyFor(plan, way, network, devices);
+      if (key == null || key.isEmpty) {
+        // Storage failure already surfaced via errorMessage/errorReason.
+        return null;
+      }
       final ord = await PayApi.createOrder(
         baseUrl,
         accountKey,
@@ -225,16 +256,35 @@ class PayController extends ChangeNotifier {
         devices: devices,
         idempotencyKey: key,
       );
-      await _clearPendingIdemKey();
       currentOrder = ord;
-      await _storage.write(key: _kOpenOrderId, value: ord.id);
+      // Persist the open order id FIRST and only drop the retry key once that
+      // write succeeded: if the app dies in between, a retry must find the
+      // created order instead of paying again under a fresh key.
+      try {
+        await _storage.write(key: _kOpenOrderId, value: ord.id);
+      } catch (e) {
+        // The order exists on the server, so it is still returned for payment,
+        // but the failure is surfaced and the retry key is kept on purpose.
+        errorReason = 'storage_error';
+        errorMessage = 'Order created but could not be saved on this device: $e';
+        return ord;
+      }
+      if (!await _clearPendingIdemKey()) {
+        // The order id is already saved, so this only means a later retry may
+        // reuse the same order; still report it instead of hiding the failure.
+        errorReason = 'storage_error';
+        errorMessage =
+            'Order created but the payment retry key could not be cleared on this device.';
+      }
       return ord;
     } on PayError catch (e) {
       errorReason = e.reason;
       errorMessage = e.message;
       // Clear key only on definitive client/policy rejection, keep on timeout/5xx.
       if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408 && e.statusCode != 429) {
-        await _clearPendingIdemKey();
+        if (!await _clearPendingIdemKey()) {
+          errorMessage = '${e.message} (retry key could not be cleared on this device)';
+        }
       }
       return null;
     } finally {

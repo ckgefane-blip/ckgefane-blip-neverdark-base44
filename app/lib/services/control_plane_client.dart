@@ -255,12 +255,14 @@ class ControlPlaneClient {
 
   static Future<Map<String, dynamic>> fetchOrder(
     String baseUrl,
+    String accountKey,
     String orderId,
   ) =>
       _request(
         'GET',
         baseUrl,
         '/v1/payments/orders?id=${Uri.encodeComponent(orderId)}',
+        headers: {'X-Account-Key': accountKey},
       );
 
   static Future<Map<String, dynamic>> createDirectCryptoOrder(
