@@ -1,6 +1,6 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
-## Current state (updated 2026-12-27 — safety fixes applied on `payment-fix`, Go tests green, NO deploy)
+## Current state (updated 2026-12-27 — safety fixes applied and re-verified on `payment-fix`, Go tests green, NO deploy)
 
 **Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 (audit) is done; the owner now approves one fix at a time, applied and pushed on `payment-fix`.
 
@@ -29,6 +29,8 @@
 
 **Patch re-check 2026-12-27 (owner asked to compare the attached patch).** The patch attached to the owner's message is byte-identical to the one already applied: applying it fresh to `ba0b8f5` in a separate worktree produced tree `fc6ee17`, exactly the tree of `4ca4b05`, and all nine post-image blob hashes in the patch match the commit (`pay_auth.go 745e044`, `pay_orders.go 4ffe596`, `safety_fixes_test.go 6082f06`, `server.go d1e6309`, and the rest). There is no difference in backend code or tests, so **no replacement commit was made** and `payment-fix` stays at **`4a820d4`**. Re-run on that tree: `go vet ./...` clean; `go test ./...` → `ok .../backend 0.814s`, `ok .../cmd/neverdark-node-sync 0.012s`, 0 failures.
 
+**Takeover re-verification 2026-12-27 (new Base44 account; patch supplied again as text).** The patch was read again and checked line by line against the checked-out `payment-fix` tree. Every hunk is present: `confirmerAllowed` (`pay_auth.go:102`), `(*Server).ownerOnly` with `ownerOnce` (`pay_auth.go:122`, `server.go:25`), `snapshotLocked` and its use in `ConfirmPartial` (`pay_orders.go:2139`, `pay_orders.go:1448`), the eight `s.ownerOnly(r)` call sites (`control_plane_v1.go:475`, `nexus_control.go:315` and `:370`, `pay_blueprint.go:1673`, `pay_ext.go:95`, `server.go:348`, `:369`, `:689`), and the console's `X-Admin-TOTP` header (`admin_ui.go:492`). The pre-image lines are gone (`strings.HasSuffix(p, "/refund")`, `s.adminSecret != "" && adm == s.adminSecret`, the four bare `X-Admin-Secret` comparisons). `backend/safety_fixes_test.go` is blob `6082f06`, the patch's own post-image. **Nothing was applied again and no code was changed.** Checks re-run in `backend/` (golang:1.24, docker): `go vet ./...` → clean, exit 0; `go test ./...` → `ok .../backend 0.885s`, `ok .../cmd/neverdark-node-sync 0.022s`, exit 0; the three new tests pass individually. One bare `X-Admin-Secret` comparison remains outside the patch's nine files at `backend/node_sync.go:142` (node sync route); it is not part of fixes 2-4 and was left untouched.
+
 **Work done (Stage 1).**
 - Read repo state and branches; wrote this section.
 - Fetched `source/payment-implementation-001` (`ba0b8f5`) objects into the sandbox with `gh pr checkout` (plain `git fetch` has no credentials) and read it in a worktree at `/tmp/audit`. NOT merged into `payment-fix`.
@@ -52,6 +54,8 @@
 **Unverified.** The live server's build, env and settings (including `ADMIN_TOTP_SECRET`); anything behind `app.cjs`; live Telegram bot behaviour; production data paths; backups on the real host.
 
 **Exact next step.** Owner reviews `4ca4b05`. Then the next PDF fix the owner picks — suggested: Fix 1 (one server-side price table keyed by devices/period/method, 1 month only, SBP enabled only with real receiving details) — with `go vet`, `go test` and the Flutter suite green, one commit and push per step. No deploy, no merge.
+
+The 2026-12-27 takeover changed no backend code: it re-verified the patch hunks and re-ran the Go checks (paragraph above), so the next action is unchanged — the owner picks the next PDF fix, Fix 1 suggested.
 
 Everything below is older history. Where it conflicts with this section (prices, methods, USDT/TRC20/NGN, Stars, 1/3/12 month plans, deployment state) it is OUTDATED.
 
