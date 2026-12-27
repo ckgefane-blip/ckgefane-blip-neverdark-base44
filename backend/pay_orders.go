@@ -37,6 +37,7 @@ var (
 	ErrPayBadPlan       = errors.New("unknown plan")
 	ErrPayWayOff        = errors.New("this way of paying is switched off")
 	ErrPayNoPrice       = errors.New("price not set for this plan and way")
+	ErrPayComingSoon    = errors.New("this plan is coming soon")
 	ErrPayBadNetwork    = errors.New("unknown network")
 	ErrPayNetworkNotSet = errors.New("receiving details for this network are not set")
 	ErrPayTooManyOpen   = errors.New("too many open orders")
@@ -224,6 +225,14 @@ func (st *payState) fix() {
 type PayEntitler interface {
 	ExtendAccount(accountKey string, days int, now time.Time) (time.Time, error)
 	ReduceAccount(accountKey string, days int, now time.Time) error
+}
+
+// PayDeviceLimiter is optionally implemented by the entitlement store. A
+// device-tier plan (Solo/Plus/Family/Max) is sold with a device count, so the
+// account records it when the payment is confirmed. Stores that do not
+// implement it keep their previous behaviour.
+type PayDeviceLimiter interface {
+	SetPaidDeviceLimit(accountKey string, devices int) error
 }
 
 type PayService struct {
@@ -418,6 +427,12 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 	s.expireLocked(now)
 
 	days, ok := payPlanDays[plan]
+	// Device-tier plans (solo/plus/family/max) are sold for the 1-month period and
+	// priced from the landing catalogue, never from the legacy duration prices.
+	devicePlan, isDevicePlan := landingPricePlan(plan)
+	if isDevicePlan {
+		days, ok = payPlanDays["1m"], true
+	}
 	if !ok {
 		return PayOrder{}, ErrPayBadPlan
 	}
@@ -429,6 +444,15 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 		return PayOrder{}, ErrPayNotFound
 	}
 	base := s.st.Settings.Prices[plan][way]
+	if isDevicePlan {
+		q, known := priceQuoteFor(s.st.Settings, devicePlan.Code, "1m", priceCurrencyForWay(way))
+		if !known || !q.Wired {
+			// Not fully wired: real price, receiving details and an order -> access
+			// path are all required. Refuse instead of converting or inventing a price.
+			return PayOrder{}, ErrPayComingSoon
+		}
+		base = q.PriceMinor
+	}
 	if base <= 0 {
 		return PayOrder{}, ErrPayNoPrice
 	}
@@ -673,6 +697,13 @@ func (s *PayService) confirmLocked(o *PayOrder, actor string, received int64, no
 			extra = int64(o.Days)
 		}
 		days += int(extra)
+	}
+	if plan, isDevicePlan := landingPricePlan(o.Plan); isDevicePlan {
+		if lim, ok := s.ent.(PayDeviceLimiter); ok {
+			if err := lim.SetPaidDeviceLimit(o.AccountKey, plan.Devices); err != nil {
+				return *o, err
+			}
+		}
 	}
 	end, err := s.ent.ExtendAccount(o.AccountKey, days, now)
 	if err != nil {
@@ -1008,11 +1039,25 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 		return ErrPayBadSettings
 	}
 	for plan, m := range c.Prices {
-		if _, ok := payPlanDays[plan]; !ok {
-			return ErrPayBadSettings
+		// Device-tier plans are priced per currency (RUB/USD/NGN/USDT); the legacy
+		// duration plans are priced per payment way (usdt/sbp/ngn).
+		_, isDevicePlan := landingPricePlan(plan)
+		if !isDevicePlan {
+			if _, ok := payPlanDays[plan]; !ok {
+				return ErrPayBadSettings
+			}
 		}
-		for way, v := range m {
-			if _, ok := payWays[way]; !ok || v < 0 {
+		for key, v := range m {
+			if v < 0 {
+				return ErrPayBadSettings
+			}
+			if isDevicePlan {
+				if _, ok := landingCurrency(key); !ok {
+					return ErrPayBadSettings
+				}
+				continue
+			}
+			if _, ok := payWays[key]; !ok {
 				return ErrPayBadSettings
 			}
 		}

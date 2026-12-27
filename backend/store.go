@@ -284,6 +284,23 @@ func (s *Store) GetAccount(key, deviceID, deviceName, platform string) (*Account
 	return acc, nil
 }
 
+// SetPaidDeviceLimit records how many devices the purchased plan covers, so a
+// Solo/Plus/Family/Max order grants exactly the device count that was sold.
+func (s *Store) SetPaidDeviceLimit(key string, devices int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	acc, ok := s.state.Accounts[key]
+	if !ok {
+		return errors.New("account key not found")
+	}
+	if devices < 0 {
+		return errors.New("invalid device count")
+	}
+	acc.PaidDeviceLimit = devices
+	s.saveLocked()
+	return nil
+}
+
 func (s *Store) RemoveDevice(key, deviceID string) (*Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -258,6 +258,64 @@ footer a:hover{color:var(--cy)}
 .rv{opacity:0;transform:translateY(22px);transition:opacity .6s,transform .6s}
 .rv.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}html{scroll-behavior:auto}}
+/* pricing states — every number on this page comes from /v1/public/catalog */
+.pill.off{opacity:.55}
+.pill[aria-disabled="true"]{opacity:.5;cursor:not-allowed}
+.plan .st{display:inline-block;margin-top:12px;font-size:11.5px;font-weight:700;letter-spacing:.05em;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);color:var(--mute);text-transform:uppercase}
+.plan .st.on{color:#053540;background:var(--cy);border-color:var(--cy)}
+.plan .why{margin-top:8px;font-size:12.5px;color:var(--mute);line-height:1.5}
+.plan .btn[aria-disabled="true"]{opacity:.6}
+.plan.picked{outline:1px solid var(--cy);outline-offset:3px}
+.fine.err{color:#ffb800}
+.fine a{color:var(--cy)}
+/* live network */
+.net{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r);padding:26px 28px}
+.net-h{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;margin-bottom:18px}
+.net-h h3{margin:12px 0 0;font-size:22px}
+.net-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.node{background:#0a171c;border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.node b{font-size:14px;letter-spacing:.04em}
+.node small{display:block;color:var(--mute);font-size:12px}
+.node .lat{font-variant-numeric:tabular-nums;font-size:12.5px;color:var(--cy)}
+.node.empty{grid-column:1/-1;color:var(--mute);justify-content:flex-start;font-size:13px}
+/* account button in the nav */
+.acct-btn{padding:10px 16px;font-size:14px;border-radius:12px;white-space:nowrap}
+.acct-btn.on{border-color:var(--cy);color:var(--cy)}
+.acct-btn.on::before{content:"●";margin-inline-end:6px;font-size:9px;vertical-align:middle}
+/* checkout sheet */
+.sheet{width:min(620px,94vw);max-height:92vh;padding:0;border:1px solid var(--line2);border-radius:20px;background:linear-gradient(180deg,#0c1a20,#081114);color:var(--text);box-shadow:0 40px 90px -20px #000}
+.sheet::backdrop{background:rgba(3,7,9,.74);backdrop-filter:blur(3px)}
+.sheet-in{padding:24px 26px 26px;overflow:auto;max-height:92vh}
+.sheet-h{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.sheet-h h3{margin:10px 0 0;font-size:22px}
+.sheet-x{background:none;border:1px solid var(--line2);color:var(--text);width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:18px;line-height:1;flex:none}
+.sheet-x:hover{border-color:var(--cy);color:var(--cy)}
+.steps-ui{list-style:none;display:flex;gap:6px;padding:0;margin:20px 0}
+.steps-ui li{flex:1;font-size:11.5px;color:var(--mute);border-top:2px solid var(--line2);padding-top:8px}
+.steps-ui li.done{color:var(--cy);border-color:var(--cy)}
+.steps-ui li.now{color:var(--text);border-color:var(--cy);font-weight:700}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:12px;color:var(--mute);font-weight:600}
+.field input{background:#08131a;border:1px solid var(--line2);border-radius:10px;padding:11px 12px;color:var(--text);font-size:14px;width:100%}
+.field input:focus{outline:none;border-color:var(--cy)}
+.key-box{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;letter-spacing:.05em;background:#08131a;border:1px dashed var(--line2);border-radius:10px;padding:12px;word-break:break-all}
+.row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row:last-child{border-bottom:0}
+.row b{font-variant-numeric:tabular-nums;text-align:end}
+.amount{font-size:30px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0 12px}
+.payto{margin:12px 0;padding:12px 14px;background:#08131a;border:1px solid var(--line2);border-radius:12px;font-size:13.5px;line-height:1.75;white-space:pre-line}
+.note-s{font-size:12.5px;color:var(--mute);line-height:1.55}
+.sheet-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.sheet-actions .btn{flex:1;min-width:150px}
+button.btn-g{background:transparent}
+.btn[disabled],.btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed}
+.badge-ok{background:rgba(74,222,128,.14);color:#4ade80}
+.badge-warn{background:rgba(255,184,0,.16);color:#ffb800}
+.badge-mut{background:rgba(255,255,255,.07);color:var(--mute)}
+.status-line{display:flex;align-items:center;gap:10px;margin:14px 0 4px;font-size:13px}
+.hide{display:none!important}
+@media(max-width:600px){.sheet-in{padding:20px}.steps-ui li{font-size:10.5px}.acct-btn{padding:9px 12px;font-size:13px}}
+@media(max-width:760px){#acctBtn{display:none}.nav .btn-p{display:none}.sticky .btn-acct{flex:0 0 auto;padding:14px 16px}.sticky .btn-acct svg{display:block}}
 </style>
 </head>
 <body>
@@ -294,8 +352,9 @@ footer a:hover{color:var(--cy)}
         <button type="button" class="lang-opt" data-lang="de"><span>Deutsch</span><small>DE</small></button>
       </div>
     </div>
+    <button type="button" class="btn btn-g acct-btn" id="acctBtn" aria-haspopup="dialog" aria-controls="checkout" data-i18n="acct_btn">Account Key</button>
     <a href="https://t.me/neverdark_vpn" class="tg-link" data-tg rel="noopener" aria-label="Join our Telegram channel"><svg class="tgi" aria-hidden="true"><use href="#tg-ico"/></svg><span data-i18n="nav_tg">Telegram</span></a>
-    <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
+    <a href="#download" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
   </div>
 </header>
 
@@ -315,7 +374,7 @@ footer a:hover{color:var(--cy)}
         <li data-i18n="hero_t4">Full speed with no data caps</li>
       </ul>
       <div class="cta-row">
-        <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk" data-android-download class="btn btn-p btn-lg"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
+        <a href="#download" data-android-download class="btn btn-p btn-lg"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
         <a href="https://t.me/neverdark_vpn" class="btn btn-tg btn-lg" data-tg rel="noopener"><svg class="tgi" aria-hidden="true"><use href="#tg-ico"/></svg><span data-i18n="cta_tg">Join our Telegram</span></a>
         <a href="#how" class="btn btn-g" data-i18n="cta_how">See how it works</a>
       </div>
@@ -397,7 +456,7 @@ footer a:hover{color:var(--cy)}
         <span class="eyebrow" data-i18n="gs_eyebrow">Ghost Split</span>
         <h2 style="margin-top:18px" data-i18n="gs_h2">Two worlds, one tap</h2>
         <p data-i18n="gs_p">Some apps work best outside a VPN, like banking, government services and delivery. Ghost Split sends them straight through and routes the rest through the tunnel. Set it once and forget it.</p>
-        <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
+        <a href="#download" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
       </div>
       <div class="split-r">
         <div class="gs" id="gs" dir="ltr">
@@ -483,34 +542,18 @@ footer a:hover{color:var(--cy)}
       <span class="eyebrow" data-i18n="price_eyebrow">Pricing</span>
       <h2 style="margin-top:18px" data-i18n="price_h2">One key. Pick how many devices.</h2>
       <p class="sub" data-i18n="price_sub">One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.</p>
-      <div class="pills" role="group" aria-label="Currency">
-        <button type="button" class="pill" data-currency="RUB" aria-pressed="true">RUB</button>
-        <button type="button" class="pill" data-currency="USD" aria-pressed="false">USD</button>
-        <button type="button" class="pill" data-currency="NGN" aria-pressed="false">NGN</button>
-        <button type="button" class="pill" data-currency="USDT" aria-pressed="false" data-i18n="cur_crypto">Crypto</button>
-      </div>
-      <div class="pills" role="group" aria-label="Billing period">
-        <button type="button" class="pill" data-duration="monthly" aria-pressed="true" data-i18n="dur_1m">1 month</button>
-        <button type="button" class="pill" data-duration="semi" aria-pressed="false" data-i18n="dur_6m">6 months</button>
-        <button type="button" class="pill" data-duration="annual" aria-pressed="false" data-i18n="dur_12m">12 months</button>
-      </div>
+      <div class="pills" id="currencyPills" role="group" aria-label="Currency"></div>
+      <div class="pills" id="periodPills" role="group" aria-label="Billing period"></div>
     </div>
 
     <div class="helper">
       <div class="lbl" data-i18n="dev_q">How many devices do you need?</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
-        <button type="button" class="dev" data-devices="1" aria-pressed="false">1</button><button type="button" class="dev" data-devices="2" aria-pressed="false">2</button><button type="button" class="dev" data-devices="3" aria-pressed="false">3</button><button type="button" class="dev" data-devices="4" aria-pressed="false">4</button><button type="button" class="dev" data-devices="5" aria-pressed="false">5</button><button type="button" class="dev" data-devices="6" aria-pressed="false">6</button><button type="button" class="dev" data-devices="7" aria-pressed="false">7</button><button type="button" class="dev" data-devices="8" aria-pressed="false">8</button><button type="button" class="dev" data-devices="9" aria-pressed="false">9</button><button type="button" class="dev" data-devices="10" aria-pressed="false">10</button><button type="button" class="dev" data-devices="11" aria-pressed="false">11+</button>
-      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center" id="devicePicker"></div>
       <div class="res" data-helper-result aria-live="polite"></div>
     </div>
 
-    <div class="plans">
-      <div class="plan" data-plan="Solo"><div class="hd"><span class="nm">Solo</span></div><div class="dv" data-role="devices">1 device</div><div class="pr" data-role="price">...</div><div data-role="per-device" class="pd">&nbsp;</div><div class="sv" data-role="savings">&nbsp;</div><div data-role="period" class="pe">&nbsp;</div><div class="ds" data-i18n="plan_solo_d">Perfect for personal use.</div><a href="#download" class="btn btn-g" data-i18n="choose_solo">Choose Solo</a></div>
-      <div class="plan" data-plan="Plus"><div class="hd"><span class="nm">Plus</span></div><div class="dv" data-role="devices">3 devices</div><div class="pr" data-role="price">...</div><div data-role="per-device" class="pd">&nbsp;</div><div class="sv" data-role="savings">&nbsp;</div><div data-role="period" class="pe">&nbsp;</div><div class="ds" data-i18n="plan_plus_d">Ideal for power users and small teams.</div><a href="#download" class="btn btn-g" data-i18n="choose_plus">Choose Plus</a></div>
-      <div class="plan hot" data-plan="Family"><div class="hd"><span class="nm">Family</span><span class="badge" data-i18n="best_value">Best value for most</span></div><div class="dv" data-role="devices">5 devices</div><div class="pr" data-role="price">...</div><div data-role="per-device" class="pd">&nbsp;</div><div class="sv" data-role="savings">&nbsp;</div><div data-role="period" class="pe">&nbsp;</div><div class="ds" data-i18n="plan_family_d">Cover the whole household. Not sure? Most people choose Family.</div><a href="#download" class="btn btn-p" data-i18n="choose_family">Choose Family</a></div>
-      <div class="plan" data-plan="Max"><div class="hd"><span class="nm">Max</span></div><div class="dv" data-role="devices">10 devices</div><div class="pr" data-role="price">...</div><div data-role="per-device" class="pd">&nbsp;</div><div class="sv" data-role="savings">&nbsp;</div><div data-role="period" class="pe">&nbsp;</div><div class="ds" data-i18n="plan_max_d">Lowest price per device, for large households or teams.</div><a href="#download" class="btn btn-g" data-i18n="choose_max">Choose Max</a></div>
-    </div>
-    <p class="fine" id="pricingPreview" data-i18n="pricing_preview" hidden>Estimated prices only. Checkout is currently unavailable.</p>
+    <div class="plans" id="plansGrid" aria-live="polite"></div>
+    <p class="fine" id="pricingStatus" aria-live="polite"></p>
     <p class="fine" data-i18n="price_fine">Every plan includes every feature. One-time payment, buy again to renew.</p>
 
     <div class="assure">
@@ -518,6 +561,23 @@ footer a:hover{color:var(--cy)}
       <div><b data-i18n="as_2_h">No identity required</b><span data-i18n="as_2_p">No email or phone number tied to your subscription.</span></div>
       <div><b data-i18n="as_3_h">Instant activation</b><span data-i18n="as_3_p">Your plan turns on as soon as payment is confirmed.</span></div>
       <div><b data-i18n="as_4_h">Pay your way</b><span data-i18n="as_4_p">Crypto, bank transfer and more, depending on your currency.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- LIVE NETWORK -->
+<section class="sec" id="network" style="padding-top:0">
+  <div class="wrap">
+    <div class="net rv">
+      <div class="net-h">
+        <div>
+          <span class="eyebrow" data-i18n="net_eyebrow">Live network</span>
+          <h3 data-i18n="net_h3">Live global server network</h3>
+          <p class="sub" id="netSummary" style="margin-top:10px;font-size:15px" aria-live="polite" data-i18n="net_syncing">Syncing live node inventory…</p>
+        </div>
+        <button type="button" class="btn btn-g" id="netRefresh" data-i18n="net_refresh">Refresh</button>
+      </div>
+      <div class="net-grid" id="nodesGrid"></div>
     </div>
   </div>
 </section>
@@ -531,20 +591,15 @@ footer a:hover{color:var(--cy)}
         <h2 style="margin-top:18px" data-i18n="dl_h2">Take back your connection today</h2>
         <p class="sub" data-i18n="dl_sub">Download the app, create your key, connect. Updates install over your current version and keep your key and plan.</p>
         <div class="dl">
-          <a class="dl-main" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk">
+          <a class="dl-main" href="#download" data-android-download>
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#053540" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
-            <div><div style="font-size:18px;font-weight:700" data-i18n="dl_btn">Download APK</div><div style="font-size:13px"><span data-i18n="dl_android">For Android</span> · <span data-i18n="dl_full">Universal</span> <span data-apk-version></span> · <span data-apk-size>118 MB</span></div></div>
-          </a>
-          <a class="dl-variant" data-apk-abi="arm64-v8a" data-apk-build="4071" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071-arm64-v8a.apk">
-            <div><div style="font-size:18px;font-weight:700" data-i18n="dl_btn">Download APK</div><div style="font-size:13px">ARM 64-bit · 51.7 MB</div></div>
-          </a>
-          <a class="dl-variant" data-apk-abi="armeabi-v7a" data-apk-build="4071" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071-armeabi-v7a.apk">
-            <div><div style="font-size:18px;font-weight:700" data-i18n="dl_btn">Download APK</div><div style="font-size:13px">ARM 32-bit · 48.4 MB</div></div>
+            <div><div style="font-size:18px;font-weight:700" data-i18n="dl_btn">Download APK</div><div style="font-size:13px"><span data-i18n="dl_android">For Android</span> · <span data-i18n="dl_full">Universal</span> <span data-apk-version></span> · <span data-apk-size></span></div></div>
           </a>
           <div class="dl-soon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7f9aa2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><div><div style="font-size:15px;font-weight:600">iOS</div><div style="font-size:12px;color:var(--mute)" data-i18n="coming_soon">Coming soon</div></div></div>
           <div class="dl-soon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#7f9aa2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><div><div style="font-size:15px;font-weight:600">Windows</div><div style="font-size:12px;color:var(--mute)" data-i18n="coming_soon">Coming soon</div></div></div>
         </div>
-        <p class="note"><span data-i18n="dl_note_pre">Android 7.0 or newer, about</span> <span data-apk-size>118 MB</span>. <span data-i18n="dl_note_post">Use Wi-Fi if you can. Only download from this page. On first install, open the file, tap Settings if Android asks, and allow installs from the app that opened it.</span></p>
+        <p class="fine" id="dlUnavailable" hidden></p>
+        <p class="note"><span data-i18n="dl_note_pre">Android 7.0 or newer</span><span id="dlNoteSize"></span>. <span data-i18n="dl_note_post">Use Wi-Fi if you can. Only download from this page. On first install, open the file, tap Settings if Android asks, and allow installs from the app that opened it.</span></p>
       </div>
       <div style="flex:0 0 auto;margin:0 auto">
         <svg width="190" height="190" viewBox="0 0 100 100" role="img" aria-label="NEVERDARK app icon"><rect x="1" y="1" width="98" height="98" rx="22" fill="#060d10" stroke="#1f4a55" stroke-width="2"/><g transform="translate(12.5 13.3) scale(0.75)" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="6"><path d="M71 23.2A34 34 0 1 1 29 23.2" stroke="#4fd8eb"/><path d="M38 64V38L62 64V10" stroke="#e8f3f6"/></g></svg>
@@ -574,12 +629,8 @@ footer a:hover{color:var(--cy)}
       <details open><summary data-i18n="faq_q1">What is NEVERDARK VPN?</summary><p data-i18n="faq_a1">An Android VPN app. It encrypts your connection and routes it through a NEVERDARK server, so your internet provider and the local network cannot see what you open. It uses VLESS + Reality stealth transport, which makes the tunnel look like ordinary HTTPS traffic.</p></details>
       <details><summary data-i18n="faq_q2">Which devices does it work on?</summary><p data-i18n="faq_a2">Android 7.0 and newer. Download the APK from this page. iPhone, iPad and Windows are coming soon.</p></details>
       <details><summary data-i18n="faq_q3">How much does it cost?</summary><div class="a"><p style="margin-top:0" data-i18n="faq_a3_intro">One month per plan: Solo (1 device), Plus (3), Family (5), Max (10). Every plan has all features. Payment is one-time: the plan does not renew itself.</p>
-        <div class="tbl-w"><table class="faq-table"><thead><tr><th data-i18n="tbl_plan">Plan</th><th data-i18n="tbl_1m">1 month</th></tr></thead><tbody id="faqPriceBody">
-        <tr><td>Solo (1)</td><td>...</td></tr>
-        <tr><td>Plus (3)</td><td>...</td></tr>
-        <tr><td>Family (5)</td><td>...</td></tr>
-        <tr><td>Max (10)</td><td>...</td></tr></tbody></table></div>
-        <p style="margin-top:0" data-i18n="faq_a3_outro">Use the currency buttons on this page to see prices in your currency. "Crypto" means USDT. Longer terms (6 and 12 months, with discounts) are coming soon.</p></div></details>
+        <div class="tbl-w"><table class="faq-table"><thead><tr><th data-i18n="tbl_plan">Plan</th><th data-i18n="tbl_1m">1 month</th></tr></thead><tbody id="faqPriceBody"></tbody></table></div>
+        <p style="margin-top:0" data-i18n="faq_a3_outro">Use the currency buttons on this page to see prices in your currency. "Crypto" means USDT. 3-month and 12-month terms are coming soon.</p></div></details>
 
       <h3 class="grp" data-i18n="faq_g2">Download and install</h3>
       <details><summary data-i18n="faq_q4">How do I download and install the app?</summary><p data-i18n="faq_a4">Tap "Download APK" on this page, then open the downloaded file. Android will warn that the app is from an unknown source because NEVERDARK is not on Google Play. Allow installs from the app that opened the file, then tap Install. You need Android 7.0 or newer.</p></details>
@@ -593,7 +644,7 @@ footer a:hover{color:var(--cy)}
 
       <h3 class="grp" data-i18n="faq_g4">Buying and paying</h3>
       <details><summary data-i18n="faq_q10">How do I buy a plan?</summary><p data-i18n="faq_a10">Open the Plan tab in the app, pick a plan and currency, then tap Pay. Complete payment within the timer shown. Once confirmed, the app shows "Active until …" and enables Connect.</p></details>
-      <details><summary data-i18n="faq_q11">What can I pay with?</summary><p><span data-i18n="faq_a11_pre">The app offers USDT, Russian rubles (SBP) and naira (bank transfer), plus hosted checkout and Telegram Stars</span> (<span id="faqStarsLine">...</span>).</p></details>
+      <details><summary data-i18n="faq_q11">What can I pay with?</summary><p data-i18n="faq_a11_pre">The app and this page offer USDT (Bybit UID), Russian rubles (SBP) and naira (bank transfer) when they are switched on. Card payments are not available yet.</p></details>
       <details><summary data-i18n="faq_q12">How do I pay with USDT, SBP or NGN?</summary><p data-i18n="faq_a12">Send the exact amount shown in the app to the displayed destination (with the order code in Comment / Narration for SBP or NGN), then tap "I paid" and attach confirmation if requested.</p></details>
       <details><summary data-i18n="faq_q13">Why must I send the exact amount?</summary><p data-i18n="faq_a13">The last digits of the amount identify your order. Rounding the amount or omitting the order code prevents automatic matching and sends the order to manual review.</p></details>
       <details><summary data-i18n="faq_q14">Something went wrong with my payment. What do I do?</summary><ul data-i18n-html="faq_a14">
@@ -622,7 +673,7 @@ footer a:hover{color:var(--cy)}
   <h2 data-i18n="final_h2">Privacy shouldn't be a privilege.</h2>
   <p class="sub" data-i18n="final_sub">Install, create your key, connect. It takes less than a minute.</p>
   <div style="display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:28px">
-    <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk" data-android-download class="btn btn-p btn-lg" style="margin-top:0"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
+    <a href="#download" data-android-download class="btn btn-p btn-lg" style="margin-top:0"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
     <a href="https://t.me/neverdark_vpn" class="btn btn-tg btn-lg" data-tg rel="noopener" style="margin-top:0"><svg class="tgi" aria-hidden="true"><use href="#tg-ico"/></svg><span data-i18n="cta_tg">Join our Telegram</span></a>
   </div>
 </section>
@@ -630,6 +681,86 @@ footer a:hover{color:var(--cy)}
 </main>
 
 <a href="https://t.me/neverdark_vpn" class="float-tg" data-tg rel="noopener"><svg class="tgi" aria-hidden="true"><use href="#tg-ico"/></svg><span data-i18n="cta_tg">Join our Telegram</span></a>
+
+<!-- ACCOUNT KEY / CHECKOUT -->
+<dialog class="sheet" id="checkout" aria-labelledby="coTitle">
+  <div class="sheet-in">
+    <div class="sheet-h">
+      <div>
+        <span class="eyebrow" id="coPlan">Checkout</span>
+        <h3 id="coTitle" data-i18n="co_title">Complete your order</h3>
+      </div>
+      <button type="button" class="sheet-x" id="coClose" aria-label="Close">&times;</button>
+    </div>
+
+    <ol class="steps-ui" id="coSteps">
+      <li data-step="1" data-i18n="stp_1">Account Key</li>
+      <li data-step="2" data-i18n="stp_2">Order</li>
+      <li data-step="3" data-i18n="stp_3">Payment</li>
+      <li data-step="4" data-i18n="stp_4">Active</li>
+    </ol>
+
+    <div id="coAccount">
+      <div id="coKeyKnown" class="hide">
+        <div class="field">
+          <label data-i18n="co_key_label">Your Account Key</label>
+          <div class="key-box" id="coKeyValue"></div>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="btn btn-g" id="coCopy" data-i18n="co_copy">Copy key</button>
+          <button type="button" class="btn btn-p" id="coContinue" data-i18n="co_continue">Continue</button>
+        </div>
+        <p class="note-s" style="margin-top:14px" data-i18n="co_key_saved">This key is your account. Save it somewhere private: it is the only way back to your plan.</p>
+        <p class="note-s" style="margin-top:8px"><a href="#" id="coSwitch" data-i18n="co_use_other">Use a different key</a></p>
+      </div>
+      <div id="coKeyNew">
+        <div class="sheet-actions" style="margin-top:0">
+          <button type="button" class="btn btn-p" id="coCreate" data-i18n="co_create">Create a new Account Key</button>
+        </div>
+        <div class="field" style="margin-top:20px">
+          <label data-i18n="co_have">Already have an Account Key?</label>
+          <input id="coKeyInput" autocomplete="off" spellcheck="false" placeholder="ND-XXXX-XXXX-XXXX-XXXX" />
+        </div>
+        <div class="sheet-actions" style="margin-top:0">
+          <button type="button" class="btn btn-g" id="coSignin" data-i18n="co_signin">Sign in with this key</button>
+        </div>
+        <p class="note-s" style="margin-top:14px" data-i18n="co_no_identity">No email, no password. Your key is your whole account.</p>
+      </div>
+      <p class="note-s" id="coAccountError" style="color:#ffb800;margin-top:10px" aria-live="polite"></p>
+    </div>
+
+    <div id="coOrder" class="hide">
+      <div class="row"><span data-i18n="co_plan">Plan</span><b id="coPlanName">—</b></div>
+      <div class="row"><span data-i18n="co_period">Billing period</span><b id="coPeriod">—</b></div>
+      <div class="row"><span data-i18n="co_method">Payment method</span><b id="coMethod">—</b></div>
+      <div class="row"><span data-i18n="co_total">Total</span><b id="coTotal">—</b></div>
+      <p class="note-s" style="margin-top:12px" id="coOrderWhy"></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-p" id="coGenerate" data-i18n="co_generate">Generate order</button>
+      </div>
+      <p class="note-s" id="coOrderError" style="color:#ffb800;margin-top:10px" aria-live="polite"></p>
+    </div>
+
+    <div id="coPay" class="hide">
+      <div class="row"><span data-i18n="co_code">Order reference</span><b id="payCode">—</b></div>
+      <div class="note-s" style="margin-top:14px" data-i18n="co_send_exact">Send exactly this amount, to the details below:</div>
+      <div class="amount" id="payAmount">—</div>
+      <div class="payto" id="payTo">—</div>
+      <div class="row"><span data-i18n="co_expires">Pay before</span><b id="payExpiry">—</b></div>
+      <p class="note-s" id="payNotice" style="margin-top:10px"></p>
+      <div class="status-line"><span class="badge badge-mut" id="payStatus">—</span><span id="payStatusText" aria-live="polite"></span></div>
+      <div class="field" style="margin-top:14px">
+        <label data-i18n="co_reference">Payment reference: tx hash, sender UID or transfer comment</label>
+        <input id="payNote" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-p" id="payClaim" data-i18n="co_paid">I have paid</button>
+        <button type="button" class="btn btn-g" id="payCheck" data-i18n="co_check">Check status</button>
+      </div>
+      <p class="note-s" style="margin-top:14px" data-i18n="co_no_auto">Your plan activates only after the payment is confirmed. This page never unlocks access by itself.</p>
+    </div>
+  </div>
+</dialog>
 
 <footer>
   <div class="wrap">
@@ -640,7 +771,8 @@ footer a:hover{color:var(--cy)}
 </footer>
 
 <div class="sticky">
-  <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release-2.0.0-4071.apk" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
+  <button type="button" class="btn btn-g btn-acct" data-account aria-label="Account Key"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 4l3 3M14 6l3 3"/></svg></button>
+  <a href="#download" data-android-download class="btn btn-p"><svg class="bl" aria-hidden="true"><use href="#nd-logo"/></svg><span data-i18n="cta_get">Get NEVERDARK</span></a>
   <a href="https://t.me/neverdark_vpn" class="btn btn-tg" data-tg rel="noopener" aria-label="Join our Telegram channel"><svg class="tgi" aria-hidden="true"><use href="#tg-ico"/></svg></a>
 </div>
 
@@ -687,7 +819,7 @@ var I18N = {
     lane_4_h:'Everything else', lane_4_s:'Encrypted and private',
     tag_protected:'Protected', tag_direct:'Direct',
     price_eyebrow:'Pricing', price_h2:'One key. Pick how many devices.', price_sub:'One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.',
-    cur_crypto:'Crypto', dur_1m:'1 month', dur_6m:'6 months', dur_12m:'12 months', soon:'Soon',
+    cur_crypto:'Crypto', dur_1m:'1 month', dur_12m:'12 months', soon:'Soon',
     dev_q:'How many devices do you need?', suggest_pre:'We suggest ', suggest_max:'Our largest plan, Max, covers 10 devices.',
     per_device:'per device', device_sg:'device', device_pl:'devices', save_vs:'Save {pct}% vs {n} Solo plans', save_plain:'Save {pct}%',
     best_value:'Best value for most',
@@ -710,7 +842,6 @@ var I18N = {
     faq_q1:'What is NEVERDARK VPN?', faq_a1:'An Android VPN app. It encrypts your connection and routes it through a NEVERDARK server, so your internet provider and the local network cannot see what you open. It uses VLESS + Reality stealth transport, which makes the tunnel look like ordinary HTTPS traffic.',
     faq_q2:'Which devices does it work on?', faq_a2:'Android 7.0 and newer. Download the APK from this page. iPhone, iPad and Windows are coming soon.',
     faq_q3:'How much does it cost?', faq_a3_intro:'One month per plan: Solo (1 device), Plus (3), Family (5), Max (10). Every plan has all features. Payment is one-time: the plan does not renew itself.',
-    faq_a3_outro:'Use the currency buttons on this page to see prices in your currency. "Crypto" means USDT. Longer terms (6 and 12 months, with discounts) are coming soon.',
     faq_q4:'How do I download and install the app?', faq_a4:'Tap "Download APK" on this page, then open the downloaded file. Android will warn that the app is from an unknown source because NEVERDARK is not on Google Play. Allow installs from the app that opened the file, then tap Install. You need Android 7.0 or newer.',
     faq_q5:'How do I update the app?', faq_a5:'Download the latest APK from this page and install it over the old one. Do not uninstall first. Your Account Key and your plan stay exactly as they are.',
     faq_q6:'What is my Account Key, and where do I find it?', faq_a6:'Your Account Key is your account. There is no email address and no password. It looks like ND-XXXX-XXXX-XXXX-XXXX. Find it in the app under Account: tap the eye icon to reveal it, and use Copy to copy it.',
@@ -718,7 +849,7 @@ var I18N = {
     faq_q8:'I lost my key. What now?', faq_a8:'We cannot restore a lost key. If you still have a written copy or recovery QR, open Account → "Enter / Restore Account Key" and paste or scan it in.',
     faq_q9:'How do I move my subscription to a new phone?', faq_a9:'Install the app on the new phone, open Account → "Enter / Restore Account Key", and enter your key or scan the recovery QR from your old phone. Your plan and remaining days move with the key.',
     faq_q10:'How do I buy a plan?', faq_a10:'Open the Plan tab in the app, pick a plan and currency, then tap Pay. Complete payment within the timer shown. Once confirmed, the app shows "Active until …" and enables Connect.',
-    faq_q11:'What can I pay with?', faq_a11_pre:'The app offers USDT, Russian rubles (SBP) and naira (bank transfer), plus hosted checkout and Telegram Stars',
+    faq_q11:'What can I pay with?',
     faq_q12:'How do I pay with USDT, SBP or NGN?', faq_a12:'Send the exact amount shown in the app to the displayed destination (with the order code in Comment / Narration for SBP or NGN), then tap "I paid" and attach confirmation if requested.',
     faq_q13:'Why must I send the exact amount?', faq_a13:'The last digits of the amount identify your order. Rounding the amount or omitting the order code prevents automatic matching and sends the order to manual review.',
     faq_q14:'Something went wrong with my payment. What do I do?',
@@ -773,7 +904,7 @@ var I18N = {
     lane_4_h:'Всё остальное', lane_4_s:'Зашифровано и приватно',
     tag_protected:'Защищено', tag_direct:'Напрямую',
     price_eyebrow:'Тарифы', price_h2:'Один ключ. Выберите число устройств.', price_sub:'Разовая оплата без автосписаний и скрытых продлений. Доступ включается сразу после подтверждения.',
-    cur_crypto:'Крипто', dur_1m:'1 месяц', dur_6m:'6 месяцев', dur_12m:'12 месяцев', soon:'Скоро',
+    cur_crypto:'Крипто', dur_1m:'1 месяц', dur_12m:'12 месяцев', soon:'Скоро',
     dev_q:'Сколько устройств вам нужно?', suggest_pre:'Рекомендуем ', suggest_max:'Наш максимальный тариф Max поддерживает до 10 устройств.',
     per_device:'за устройство', device_sg:'устройство', device_pl:'устройств', save_vs:'Выгода {pct}% против {n} Solo', save_plain:'Выгода {pct}%',
     best_value:'Оптимальный выбор',
@@ -796,7 +927,6 @@ var I18N = {
     faq_q1:'Что такое NEVERDARK VPN?', faq_a1:'Android-приложение VPN на базе VLESS + REALITY. Оно шифрует трафик и маскирует его под обычный HTTPS, чтобы провайдер и сеть не видели ваши действия.',
     faq_q2:'На каких устройствах работает?', faq_a2:'Android 7.0 и новее. Версии для iOS и Windows скоро появятся.',
     faq_q3:'Сколько это стоит?', faq_a3_intro:'Срок — 1 месяц: Solo (1 устройство), Plus (3), Family (5), Max (10). Функции одинаковы на всех тарифах. Автопродления нет.',
-    faq_a3_outro:'Переключайте валюту выше, чтобы увидеть актуальные цены. Крипто — это USDT. Тарифы на 6 и 12 месяцев появятся позже.',
     faq_q4:'Как скачать и установить приложение?', faq_a4:'Нажмите «Скачать APK» и откройте загруженный файл. Разрешите Android установку из этого источника и нажмите «Установить».',
     faq_q5:'Как обновить приложение?', faq_a5:'Скачайте новый APK с этой страницы и установите поверх старого, не удаляя его. Ключ и дни подписки сохранятся.',
     faq_q6:'Что такое Account Key и где его найти?', faq_a6:'Это ваш единственный идентификатор аккаунта (вида ND-XXXX-XXXX-XXXX-XXXX). Откройте вкладку «Аккаунт» в приложении, нажмите значок глаза и скопируйте ключ.',
@@ -804,7 +934,7 @@ var I18N = {
     faq_q8:'Я потерял ключ. Что делать?', faq_a8:'Мы не храним персональных данных и не можем восстановить утерянный ключ без резервной копии. Если у вас остался код или QR, введите его в разделе Аккаунт → Восстановить ключ.',
     faq_q9:'Как перенести подписку на новый телефон?', faq_a9:'Установите приложение на новое устройство и введите ваш Account Key или отсканируйте QR-код восстановления.',
     faq_q10:'Как оплатить тариф?', faq_a10:'Откройте вкладку «Тарифы» в приложении, выберите план и валюту и нажмите «Оплатить». После подтверждения оплаты кнопка «Подключить» станет активной.',
-    faq_q11:'Какими способами можно оплатить?', faq_a11_pre:'Доступны USDT, рубли (СБП), найра (перевод) и Telegram Stars',
+    faq_q11:'Какими способами можно оплатить?',
     faq_q12:'Как оплатить через USDT, СБП или NGN?', faq_a12:'Переведите точную сумму, указанную в приложении (с кодом заказа в комментарии для СБП/NGN), и нажмите «Я оплатил».',
     faq_q13:'Почему важно отправлять точную сумму?', faq_a13:'Последние знаки суммы идентифицируют ваш заказ автоматически. При округлении платёж уйдёт на ручную проверку.',
     faq_q14:'Что делать при проблеме с оплатой?',
@@ -859,7 +989,7 @@ var I18N = {
     lane_4_h:'هر چیز دیگر', lane_4_s:'رمزنگاری‌شده و خصوصی',
     tag_protected:'محافظت‌شده', tag_direct:'مستقیم',
     price_eyebrow:'تعرفه‌ها', price_h2:'یک کلید. تعداد دستگاه را انتخاب کنید.', price_sub:'پرداخت یک‌باره بدون تمدید خودکار. بلافاصله پس از تایید فعال می‌شود.',
-    cur_crypto:'ارز دیجیتال', dur_1m:'۱ ماه', dur_6m:'۶ ماه', dur_12m:'۱۲ ماه', soon:'به‌زودی',
+    cur_crypto:'ارز دیجیتال', dur_1m:'۱ ماه', dur_12m:'۱۲ ماه', soon:'به‌زودی',
     dev_q:'به چند دستگاه نیاز دارید؟', suggest_pre:'پیشنهاد ما: ', suggest_max:'بزرگ‌ترین پلن ما (Max) تا ۱۰ دستگاه را پوشش می‌دهد.',
     per_device:'به ازای هر دستگاه', device_sg:'دستگاه', device_pl:'دستگاه', save_vs:'{pct}% صرفه‌جویی نسبت به {n} Solo', save_plain:'{pct}% تخفیف',
     best_value:'بهترین ارزش خرید',
@@ -882,7 +1012,6 @@ var I18N = {
     faq_q1:'NEVERDARK VPN چیست؟', faq_a1:'اپلیکیشن اندروید با پروتکل مخفی VLESS + REALITY که ترافیک را رمزنگاری و شبیه HTTPS عادی می‌کند.',
     faq_q2:'روی چه دستگاه‌هایی کار می‌کند؟', faq_a2:'اندروید ۷.۰ به بالا. نسخه iOS و ویندوز به‌زودی منتشر می‌شوند.',
     faq_q3:'هزینه چقدر است؟', faq_a3_intro:'پلن‌های یک‌ماهه شامل Solo (۱ دستگاه)، Plus (۳)، Family (۵) و Max (۱۰) هستند و تمدید خودکار ندارند.',
-    faq_a3_outro:'برای مشاهده قیمت به ارز دلخواه از دکمه‌های بالا استفاده کنید.',
     faq_q4:'چطور دانلود و نصب کنم؟', faq_a4:'دکمه دانلود APK را بزنید و فایل را باز کنید. در صورت درخواست اندروید، اجازه نصب از این منبع را بدهید.',
     faq_q5:'چطور به‌روزرسانی کنم؟', faq_a5:'نسخه جدید را از همین صفحه دانلود و روی نسخه قبلی نصب کنید تا کلید و اشتراک حفظ شود.',
     faq_q6:'Account Key چیست؟', faq_a6:'شناسه حساب شما با فرمت ND-XXXX-XXXX-XXXX-XXXX در بخش Account برنامه.',
@@ -890,7 +1019,7 @@ var I18N = {
     faq_q8:'کلیدم را گم کردم، چه کنم؟', faq_a8:'اگر نسخه نوشتاری یا QR دارید از گزینه Enter / Restore Account Key استفاده کنید.',
     faq_q9:'انتقال اشتراک به گوشی جدید چطور است؟', faq_a9:'کلید یا QR را در گوشی جدید وارد کنید تا اشتراک منتقل شود.',
     faq_q10:'چطور اشتراک بخرم؟', faq_a10:'در تب Plan برنامه، پلن و ارز را انتخاب و پرداخت را تکمیل کنید.',
-    faq_q11:'روش‌های پرداخت چیست؟', faq_a11_pre:'USDT، روبل (SBP)، نایرا و ستاره‌های تلگرام',
+    faq_q11:'روش‌های پرداخت چیست؟',
     faq_q12:'نحوه پرداخت USDT یا بانکی؟', faq_a12:'مبلغ دقیق نمایش‌داده‌شده در برنامه را ارسال و سپس دکمه I paid را بزنید.',
     faq_q13:'چرا باید مبلغ دقیق ارسال شود؟', faq_a13:'ارقام انتهایی مبلغ سفارش شما را به‌طور خودکار شناسایی می‌کنند.',
     faq_q14:'در پرداخت مشکلی پیش آمد، چه کنم؟', faq_a14:'<li>وضعیت پرداخت را در برنامه بررسی کنید یا رسید را از طریق دکمه I paid ارسال نمایید.</li>',
@@ -943,7 +1072,7 @@ var I18N = {
     lane_4_h:'كل شيء آخر', lane_4_s:'مشفر وخاص',
     tag_protected:'محمي', tag_direct:'مباشر',
     price_eyebrow:'الأسعار', price_h2:'مفتاح واحد. اختر عدد الأجهزة.', price_sub:'دفعة واحدة بدون تجديد تلقائي. التفعيل فوري بعد تأكيد الدفع.',
-    cur_crypto:'عملات رقمية', dur_1m:'شهر واحد', dur_6m:'6 أشهر', dur_12m:'12 شهراً', soon:'قريباً',
+    cur_crypto:'عملات رقمية', dur_1m:'شهر واحد', dur_12m:'12 شهراً', soon:'قريباً',
     dev_q:'كم جهازاً تحتاج؟', suggest_pre:'نقترح عليك ', suggest_max:'أكبر باقة لدينا (Max) تغطي 10 أجهزة.',
     per_device:'لكل جهاز', device_sg:'جهاز', device_pl:'أجهزة', save_vs:'وفّر {pct}% مقارنة بـ {n} Solo', save_plain:'وفّر {pct}%',
     best_value:'أفضل قيمة للجميع',
@@ -966,7 +1095,6 @@ var I18N = {
     faq_q1:'ما هو NEVERDARK VPN؟', faq_a1:'تطبيق VPN لأندرويد يعتمد على VLESS + REALITY لتشفير اتصالك وإخفائه كحركة HTTPS عادية.',
     faq_q2:'على أي أجهزة يعمل؟', faq_a2:'أندرويد 7.0 فأحدث. قريباً على iOS و Windows.',
     faq_q3:'كم تبلغ التكلفة؟', faq_a3_intro:'باقات شهرية: Solo (جهاز)، Plus (3)، Family (5)، Max (10) بدون تجديد تلقائي.',
-    faq_a3_outro:'استخدم أزرار العملات أعلاه لعرض الأسعار بعملتك.',
     faq_q4:'كيف أحمّل التطبيق وأثبته؟', faq_a4:'اضغط تحميل APK ثم افتح الملف واسمح بالتثبيت من هذا المصدر عند الطلب.',
     faq_q5:'كيف أحدّث التطبيق؟', faq_a5:'حمّل أحدث APK من هنا وثبّته فوق النسخة الحالية دون حذفها.',
     faq_q6:'ما هو Account Key؟', faq_a6:'معرّف حسابك بصيغة ND-XXXX-XXXX-XXXX-XXXX في قسم Account بالتطبيق.',
@@ -974,7 +1102,7 @@ var I18N = {
     faq_q8:'فقدت مفتاحي، ماذا أفعل؟', faq_a8:'إذا كانت لديك نسخة محفوظة أو QR استخدم Enter / Restore Account Key.',
     faq_q9:'كيف أنقل اشتراكي لهاتف جديد؟', faq_a9:'أدخل المفتاح أو امسح رمز QR في الهاتف الجديد.',
     faq_q10:'كيف أشتري باقة؟', faq_a10:'افتح تبويب Plan في التطبيق واختر الباقة والعملة ثم أكمل الدفع.',
-    faq_q11:'ما طرق الدفع المتاحة؟', faq_a11_pre:'USDT والروبل (SBP) والنايرا ونجوم تيليجرام',
+    faq_q11:'ما طرق الدفع المتاحة؟',
     faq_q12:'كيف أدفع عبر USDT أو التحويل البنكي؟', faq_a12:'أرسل المبلغ الدقيق الظاهر في التطبيق ثم اضغط I paid.',
     faq_q13:'لماذا يجب إرسال المبلغ الدقيق؟', faq_a13:'الأرقام الأخيرة تحدد طلبك تلقائياً دون تأخير.',
     faq_q14:'واجهت مشكلة في الدفع، ماذا أفعل؟', faq_a14:'<li>تحقق من حالة الدفع داخل التطبيق أو أرسل الإثبات عبر I paid.</li>',
@@ -1027,7 +1155,7 @@ var I18N = {
     lane_4_h:'Tout le reste', lane_4_s:'Chiffré et privé',
     tag_protected:'Protégé', tag_direct:'Direct',
     price_eyebrow:'Tarifs', price_h2:'Une clé. Choisissez vos appareils.', price_sub:'Paiement unique sans renouvellement automatique.',
-    cur_crypto:'Crypto', dur_1m:'1 mois', dur_6m:'6 mois', dur_12m:'12 mois', soon:'Bientôt',
+    cur_crypto:'Crypto', dur_1m:'1 mois', dur_12m:'12 mois', soon:'Bientôt',
     dev_q:'Combien d\'appareils vous faut-il ?', suggest_pre:'Nous suggérons ', suggest_max:'Notre offre Max couvre jusqu\'à 10 appareils.',
     per_device:'par appareil', device_sg:'appareil', device_pl:'appareils', save_vs:'Économisez {pct}% vs {n} Solo', save_plain:'Économisez {pct}%',
     best_value:'Meilleur choix',
@@ -1050,7 +1178,6 @@ var I18N = {
     faq_q1:'Qu\'est-ce que NEVERDARK VPN ?', faq_a1:'Une app VPN Android utilisant VLESS + REALITY pour masquer votre trafic en HTTPS normal.',
     faq_q2:'Sur quels appareils fonctionne-t-il ?', faq_a2:'Android 7.0+. iOS et Windows arrivent bientôt.',
     faq_q3:'Combien ça coûte ?', faq_a3_intro:'Offres mensuelles Solo (1), Plus (3), Family (5), Max (10) en paiement unique.',
-    faq_a3_outro:'Utilisez les boutons de devise ci-dessus pour voir les tarifs exacts.',
     faq_q4:'Comment installer l\'app ?', faq_a4:'Appuyez sur Télécharger APK, ouvrez le fichier et autorisez l\'installation.',
     faq_q5:'Comment mettre à jour ?', faq_a5:'Installez le nouvel APK par-dessus l\'ancien sans désinstaller.',
     faq_q6:'Où trouver mon Account Key ?', faq_a6:'Dans l\'onglet Account de l\'application (format ND-XXXX-XXXX-XXXX-XXXX).',
@@ -1058,7 +1185,7 @@ var I18N = {
     faq_q8:'J\'ai perdu ma clé, que faire ?', faq_a8:'Utilisez Enter / Restore Account Key si vous avez votre copie ou QR.',
     faq_q9:'Comment transférer vers un autre téléphone ?', faq_a9:'Saisissez la clé ou scannez le QR sur le nouvel appareil.',
     faq_q10:'Comment acheter une offre ?', faq_a10:'Ouvrez l\'onglet Plan, choisissez offre et devise puis payez.',
-    faq_q11:'Quels moyens de paiement ?', faq_a11_pre:'USDT, roubles (SBP), naira et Telegram Stars',
+    faq_q11:'Quels moyens de paiement ?',
     faq_q12:'Comment payer en USDT, SBP ou NGN ?', faq_a12:'Envoyez le montant exact affiché puis appuyez sur I paid.',
     faq_q13:'Pourquoi le montant exact est-il requis ?', faq_a13:'Les derniers chiffres identifient automatiquement votre commande.',
     faq_q14:'Problème de paiement ?', faq_a14:'<li>Vérifiez le statut dans l\'app ou envoyez la preuve via I paid.</li>',
@@ -1111,7 +1238,7 @@ var I18N = {
     lane_4_h:'Alles andere', lane_4_s:'Verschlüsselt und privat',
     tag_protected:'Geschützt', tag_direct:'Direkt',
     price_eyebrow:'Preise', price_h2:'Ein Key. Wähle deine Geräteanzahl.', price_sub:'Einmalzahlung ohne Abo-Falle. Sofort aktiviert nach Bestätigung.',
-    cur_crypto:'Krypto', dur_1m:'1 Monat', dur_6m:'6 Monate', dur_12m:'12 Monate', soon:'Bald',
+    cur_crypto:'Krypto', dur_1m:'1 Monat', dur_12m:'12 Monate', soon:'Bald',
     dev_q:'Wie viele Geräte brauchst du?', suggest_pre:'Wir empfehlen ', suggest_max:'Unser größter Tarif Max deckt 10 Geräte ab.',
     per_device:'pro Gerät', device_sg:'Gerät', device_pl:'Geräte', save_vs:'Spare {pct}% vs {n} Solo', save_plain:'Spare {pct}%',
     best_value:'Beste Wahl für die meisten',
@@ -1134,7 +1261,6 @@ var I18N = {
     faq_q1:'Was ist NEVERDARK VPN?', faq_a1:'Eine Android-VPN-App mit VLESS + REALITY Stealth-Transport.',
     faq_q2:'Auf welchen Geräten läuft es?', faq_a2:'Android 7.0+. iOS und Windows folgen bald.',
     faq_q3:'Was kostet es?', faq_a3_intro:'Monatstarife Solo (1), Plus (3), Family (5), Max (10) als Einmalzahlung.',
-    faq_a3_outro:'Nutze die Währungsschalter oben für aktuelle Preise.',
     faq_q4:'Wie installiere ich die App?', faq_a4:'APK herunterladen, öffnen und Installation aus dieser Quelle erlauben.',
     faq_q5:'Wie aktualisiere ich?', faq_a5:'Neue APK einfach über die bestehende Version installieren.',
     faq_q6:'Wo finde ich meinen Account Key?', faq_a6:'Im Bereich Account der App (ND-XXXX-XXXX-XXXX-XXXX).',
@@ -1142,7 +1268,7 @@ var I18N = {
     faq_q8:'Key verloren – was tun?', faq_a8:'Mit deiner Kopie oder dem QR unter Enter / Restore Account Key wiederherstellen.',
     faq_q9:'Wie wechsle ich das Handy?', faq_a9:'Key oder QR auf dem neuen Handy eingeben.',
     faq_q10:'Wie kaufe ich einen Tarif?', faq_a10:'Im Tab Plan Tarif und Währung wählen und bezahlen.',
-    faq_q11:'Welche Zahlungsarten gibt es?', faq_a11_pre:'USDT, Rubel (SBP), Naira und Telegram Stars',
+    faq_q11:'Welche Zahlungsarten gibt es?',
     faq_q12:'Wie zahle ich per USDT, SBP oder NGN?', faq_a12:'Exakten Betrag senden und dann auf I paid tippen.',
     faq_q13:'Warum muss der Betrag exakt sein?', faq_a13:'Die Nachkommastellen ordnen deine Zahlung automatisch zu.',
     faq_q14:'Problem bei der Zahlung?', faq_a14:'<li>Status in der App prüfen oder Nachweis über I paid senden.</li>',
@@ -1156,115 +1282,382 @@ var I18N = {
   }
 };
 
-var CUR_FMT={
-  RUB:{pre:'',post:' RUB',group:false},
-  USD:{pre:'$',post:'',group:false},
-  NGN:{pre:'₦',post:'',group:true},
-  USDT:{pre:'',post:' USDT',group:false}
+/* ------------------------------------------------------------------
+   Landing pricing + checkout.
+   Every price, currency, period and payment method below is read from
+   /v1/public/catalog (GET). The page never converts a currency, never
+   invents a period and never creates an order the server would refuse.
+   ------------------------------------------------------------------ */
+var I18N_EXTRA = {
+  en:{
+    acct_btn:'Account Key', stp_1:'Account Key', stp_2:'Order', stp_3:'Payment', stp_4:'Active',
+    co_title:'Complete your order', co_key_label:'Your Account Key', co_copy:'Copy key', co_continue:'Continue',
+    co_key_saved:'This key is your account. Save it somewhere private: it is the only way back to your plan.',
+    co_use_other:'Use a different key', co_create:'Create a new Account Key',
+    co_have:'Already have an Account Key?', co_signin:'Sign in with this key',
+    co_no_identity:'No email, no password. Your key is your whole account.',
+    co_plan:'Plan', co_period:'Billing period', co_method:'Payment method', co_total:'Total',
+    co_generate:'Generate order', co_exact_hint:'The server creates the order at exactly this price.',
+    co_code:'Order reference', co_send_exact:'Send exactly this amount, to the details below:',
+    co_expires:'Pay before', co_reference:'Payment reference: tx hash, sender UID or transfer comment',
+    co_paid:'I have paid', co_check:'Check status',
+    co_no_auto:'Your plan activates only after the payment is confirmed. This page never unlocks access by itself.',
+    co_need_key:'Enter your Account Key first.', co_bad_key:'That Account Key was not found.',
+    co_created_ok:'Account Key created.', co_signed_in:'Signed in.', co_copied:'Key copied.',
+    co_claim_need_ref:'Add the payment reference so the payment can be matched.',
+    co_st_created:'Waiting for your payment.', co_st_claimed:'Payment reported. The owner reviews it and activates your plan.',
+    co_st_partial:'Partly paid. Send the shortfall shown, then report it again.', co_st_active:'Active. Your plan is on.',
+    co_st_expired:'This order expired.', co_st_rejected:'This payment was rejected.', co_st_refunded:'This order was refunded.',
+    why_none:'This option cannot be purchased right now.', why_period:'This billing period is coming soon.',
+    why_noprice:'No price is configured for this currency yet.', why_nomethod:'No payment method is connected to this currency yet.',
+    why_details:'This payment method is not accepting payments right now.',
+    st_available:'Available', st_coming:'Coming soon',
+    price_none_wired:'Checkout for this selection is being configured. The prices shown are the live server prices; nothing is estimated.',
+    maintenance:'Maintenance mode: high-precision calibration in progress. Prices will return shortly.',
+    net_eyebrow:'Live network', net_h3:'Live global server network', net_refresh:'Refresh',
+    net_empty:'No exit nodes are registered yet.', net_syncing:'Syncing live node inventory…',
+    net_count:'{n} live · {c} countries', dl_unavailable:'The Android download is temporarily unavailable. Try again shortly or ask in our Telegram channel.',
+    save_pct:'Save {pct}% per device', dur_3m:'3 months',
+    faq_a3_outro:'Use the currency buttons on this page to see prices in your currency. "Crypto" means USDT. 3-month and 12-month terms are coming soon.',
+    faq_a11_pre:'The app and this page offer USDT (Bybit UID), Russian rubles (SBP) and naira (bank transfer) when they are switched on. Card payments are not available yet.'
+  },
+  ru:{
+    acct_btn:'Ключ аккаунта', stp_1:'Ключ', stp_2:'Заказ', stp_3:'Оплата', stp_4:'Активен',
+    co_title:'Оформление заказа', co_key_label:'Ваш ключ аккаунта', co_copy:'Копировать ключ', co_continue:'Продолжить',
+    co_key_saved:'Этот ключ — ваш аккаунт. Сохраните его в надёжном месте: другого способа вернуться к тарифу нет.',
+    co_use_other:'Использовать другой ключ', co_create:'Создать новый ключ аккаунта',
+    co_have:'Уже есть ключ аккаунта?', co_signin:'Войти с этим ключом',
+    co_no_identity:'Без email и пароля. Ключ — это весь ваш аккаунт.',
+    co_plan:'Тариф', co_period:'Период', co_method:'Способ оплаты', co_total:'Итого',
+    co_generate:'Создать заказ', co_exact_hint:'Сервер создаст заказ ровно по этой цене.',
+    co_code:'Номер заказа', co_send_exact:'Отправьте ровно эту сумму по реквизитам ниже:',
+    co_expires:'Оплатить до', co_reference:'Подтверждение оплаты: хеш, UID отправителя или комментарий',
+    co_paid:'Я оплатил', co_check:'Проверить статус',
+    co_no_auto:'Тариф включается только после подтверждения оплаты. Страница не открывает доступ сама.',
+    co_need_key:'Сначала введите ключ аккаунта.', co_bad_key:'Такой ключ аккаунта не найден.',
+    co_created_ok:'Ключ аккаунта создан.', co_signed_in:'Вы вошли.', co_copied:'Ключ скопирован.',
+    co_claim_need_ref:'Укажите подтверждение оплаты, чтобы платёж можно было сопоставить.',
+    co_st_created:'Ожидаем оплату.', co_st_claimed:'Оплата заявлена. Владелец проверит её и включит тариф.',
+    co_st_partial:'Оплачено частично. Отправьте недостающую сумму и сообщите снова.', co_st_active:'Активен. Тариф включён.',
+    co_st_expired:'Срок заказа истёк.', co_st_rejected:'Платёж отклонён.', co_st_refunded:'Заказ возвращён.',
+    why_none:'Этот вариант сейчас нельзя купить.', why_period:'Этот период скоро появится.',
+    why_noprice:'Для этой валюты цена пока не задана.', why_nomethod:'К этой валюте пока не подключён способ оплаты.',
+    why_details:'Этот способ оплаты сейчас не принимает платежи.',
+    st_available:'Доступно', st_coming:'Скоро',
+    price_none_wired:'Оформление для этого выбора настраивается. Цены выше — реальные цены сервера, ничего не рассчитывается.',
+    maintenance:'Режим обслуживания: идёт точная калибровка. Цены скоро вернутся.',
+    net_eyebrow:'Сеть', net_h3:'Живая глобальная сеть серверов', net_refresh:'Обновить',
+    net_empty:'Выходные узлы пока не зарегистрированы.', net_syncing:'Загружаем список узлов…',
+    net_count:'{n} онлайн · {c} стран', dl_unavailable:'Загрузка для Android временно недоступна. Попробуйте позже или напишите в наш Telegram.',
+    save_pct:'Экономия {pct}% на устройство', dur_3m:'3 месяца',
+    faq_a3_outro:'Кнопки валют на этой странице показывают цены в вашей валюте. «Crypto» — это USDT. Периоды 3 и 12 месяцев скоро появятся.',
+    faq_a11_pre:'Приложение и эта страница принимают USDT (Bybit UID), рубли (SBP) и найры (банковский перевод), когда они включены. Оплата картой пока недоступна.'
+  },
+  fa:{
+    acct_btn:'کلید حساب', stp_1:'کلید', stp_2:'سفارش', stp_3:'پرداخت', stp_4:'فعال',
+    co_title:'تکمیل سفارش', co_key_label:'کلید حساب شما', co_copy:'کپی کلید', co_continue:'ادامه',
+    co_key_saved:'این کلید حساب شماست. آن را در جای امنی نگه دارید: تنها راه بازگشت به اشتراک همین است.',
+    co_use_other:'استفاده از کلید دیگر', co_create:'ساخت کلید حساب جدید',
+    co_have:'از قبل کلید حساب دارید؟', co_signin:'ورود با این کلید',
+    co_no_identity:'بدون ایمیل و رمز عبور. کلید، تمام حساب شماست.',
+    co_plan:'طرح', co_period:'دوره', co_method:'روش پرداخت', co_total:'مجموع',
+    co_generate:'ایجاد سفارش', co_exact_hint:'سرور سفارش را دقیقاً با همین قیمت می‌سازد.',
+    co_code:'شماره سفارش', co_send_exact:'دقیقاً این مبلغ را به مشخصات زیر بفرستید:',
+    co_expires:'پرداخت تا', co_reference:'مرجع پرداخت: هش تراکنش، UID فرستنده یا توضیح انتقال',
+    co_paid:'پرداخت کردم', co_check:'بررسی وضعیت',
+    co_no_auto:'اشتراک فقط پس از تأیید پرداخت فعال می‌شود. این صفحه خودش دسترسی نمی‌دهد.',
+    co_need_key:'ابتدا کلید حساب را وارد کنید.', co_bad_key:'این کلید حساب پیدا نشد.',
+    co_created_ok:'کلید حساب ساخته شد.', co_signed_in:'وارد شدید.', co_copied:'کلید کپی شد.',
+    co_claim_need_ref:'مرجع پرداخت را وارد کنید تا پرداخت قابل تطبیق باشد.',
+    co_st_created:'منتظر پرداخت شما.', co_st_claimed:'پرداخت اعلام شد. مالک آن را بررسی و اشتراک را فعال می‌کند.',
+    co_st_partial:'پرداخت ناقص است. مبلغ باقی‌مانده را بفرستید و دوباره اعلام کنید.', co_st_active:'فعال است. اشتراک شما روشن است.',
+    co_st_expired:'مهلت این سفارش تمام شد.', co_st_rejected:'این پرداخت رد شد.', co_st_refunded:'این سفارش بازگردانده شد.',
+    why_none:'این گزینه اکنون قابل خرید نیست.', why_period:'این دوره به‌زودی ارائه می‌شود.',
+    why_noprice:'برای این ارز هنوز قیمتی تنظیم نشده است.', why_nomethod:'هنوز روش پرداختی به این ارز متصل نیست.',
+    why_details:'این روش پرداخت اکنون پرداخت نمی‌پذیرد.',
+    st_available:'موجود', st_coming:'به‌زودی',
+    price_none_wired:'پرداخت برای این انتخاب در حال تنظیم است. قیمت‌های نمایش‌داده‌شده قیمت واقعی سرور هستند و چیزی تخمین زده نشده است.',
+    maintenance:'حالت نگهداری: کالیبراسیون دقیق در حال انجام است. قیمت‌ها به‌زودی برمی‌گردند.',
+    net_eyebrow:'شبکه زنده', net_h3:'شبکه جهانی سرورهای زنده', net_refresh:'به‌روزرسانی',
+    net_empty:'هنوز هیچ گره خروجی ثبت نشده است.', net_syncing:'در حال دریافت فهرست گره‌ها…',
+    net_count:'{n} فعال · {c} کشور', dl_unavailable:'دانلود اندروید موقتاً در دسترس نیست. کمی بعد دوباره تلاش کنید یا در تلگرام ما بپرسید.',
+    save_pct:'{pct}% صرفه‌جویی برای هر دستگاه', dur_3m:'۳ ماه',
+    faq_a3_outro:'با دکمه‌های ارز در این صفحه قیمت‌ها را به ارز خود ببینید. «Crypto» یعنی USDT. دوره‌های ۳ و ۱۲ ماه به‌زودی می‌آیند.',
+    faq_a11_pre:'برنامه و این صفحه وقتی فعال باشند USDT (Bybit UID)، روبل (SBP) و نایرا (حواله بانکی) را می‌پذیرند. پرداخت با کارت هنوز ممکن نیست.'
+  },
+  ar:{
+    acct_btn:'مفتاح الحساب', stp_1:'المفتاح', stp_2:'الطلب', stp_3:'الدفع', stp_4:'نشط',
+    co_title:'إتمام طلبك', co_key_label:'مفتاح حسابك', co_copy:'نسخ المفتاح', co_continue:'متابعة',
+    co_key_saved:'هذا المفتاح هو حسابك. احفظه في مكان خاص: فهو الطريق الوحيد للعودة إلى خطتك.',
+    co_use_other:'استخدام مفتاح آخر', co_create:'إنشاء مفتاح حساب جديد',
+    co_have:'لديك مفتاح حساب بالفعل؟', co_signin:'تسجيل الدخول بهذا المفتاح',
+    co_no_identity:'بلا بريد ولا كلمة مرور. المفتاح هو حسابك بالكامل.',
+    co_plan:'الخطة', co_period:'مدة الفوترة', co_method:'طريقة الدفع', co_total:'الإجمالي',
+    co_generate:'إنشاء الطلب', co_exact_hint:'ينشئ الخادم الطلب بهذا السعر بالضبط.',
+    co_code:'رقم الطلب', co_send_exact:'أرسل هذا المبلغ بالضبط إلى التفاصيل أدناه:',
+    co_expires:'ادفع قبل', co_reference:'مرجع الدفع: هاش المعاملة أو UID المرسل أو تعليق التحويل',
+    co_paid:'لقد دفعت', co_check:'تحقق من الحالة',
+    co_no_auto:'يُفعَّل الاشتراك فقط بعد تأكيد الدفع. هذه الصفحة لا تفتح الوصول بنفسها.',
+    co_need_key:'أدخل مفتاح الحساب أولاً.', co_bad_key:'لم يتم العثور على مفتاح الحساب هذا.',
+    co_created_ok:'تم إنشاء مفتاح الحساب.', co_signed_in:'تم تسجيل الدخول.', co_copied:'تم نسخ المفتاح.',
+    co_claim_need_ref:'أضف مرجع الدفع حتى يمكن مطابقة الدفعة.',
+    co_st_created:'بانتظار دفعتك.', co_st_claimed:'تم الإبلاغ عن الدفع. يراجعه المالك ويفعّل خطتك.',
+    co_st_partial:'دفع جزئي. أرسل المبلغ الناقص ثم أبلغ مرة أخرى.', co_st_active:'نشط. خطتك مفعّلة.',
+    co_st_expired:'انتهت صلاحية هذا الطلب.', co_st_rejected:'تم رفض هذه الدفعة.', co_st_refunded:'تم استرداد هذا الطلب.',
+    why_none:'لا يمكن شراء هذا الخيار الآن.', why_period:'مدة الفوترة هذه قادمة قريباً.',
+    why_noprice:'لا يوجد سعر مضبوط لهذه العملة بعد.', why_nomethod:'لا توجد طريقة دفع مرتبطة بهذه العملة بعد.',
+    why_details:'طريقة الدفع هذه لا تستقبل مدفوعات الآن.',
+    st_available:'متاح', st_coming:'قريباً',
+    price_none_wired:'الدفع لهذا الاختيار قيد التهيئة. الأسعار المعروضة هي أسعار الخادم الفعلية ولا شيء تقديري.',
+    maintenance:'وضع الصيانة: معايرة عالية الدقة جارية. ستعود الأسعار قريباً.',
+    net_eyebrow:'الشبكة المباشرة', net_h3:'شبكة خوادم عالمية مباشرة', net_refresh:'تحديث',
+    net_empty:'لا توجد عقد خروج مسجّلة بعد.', net_syncing:'جارٍ تحميل قائمة العقد…',
+    net_count:'{n} مباشر · {c} دولة', dl_unavailable:'تنزيل أندرويد غير متاح مؤقتاً. حاول بعد قليل أو اسأل في قناتنا على تيليجرام.',
+    save_pct:'وفّر {pct}% لكل جهاز', dur_3m:'٣ أشهر',
+    faq_a3_outro:'استخدم أزرار العملة في هذه الصفحة لعرض الأسعار بعملتك. «Crypto» تعني USDT. مدتا ٣ و١٢ شهراً قادمتان قريباً.',
+    faq_a11_pre:'التطبيق وهذه الصفحة يقبلان USDT (Bybit UID) والروبل (SBP) والنيرة (تحويل بنكي) عند تفعيلها. الدفع بالبطاقة غير متاح بعد.'
+  },
+  fr:{
+    acct_btn:'Clé de compte', stp_1:'Clé', stp_2:'Commande', stp_3:'Paiement', stp_4:'Actif',
+    co_title:'Finaliser votre commande', co_key_label:'Votre clé de compte', co_copy:'Copier la clé', co_continue:'Continuer',
+    co_key_saved:'Cette clé est votre compte. Conservez-la en lieu sûr : c’est le seul moyen de retrouver votre offre.',
+    co_use_other:'Utiliser une autre clé', co_create:'Créer une nouvelle clé de compte',
+    co_have:'Vous avez déjà une clé de compte ?', co_signin:'Se connecter avec cette clé',
+    co_no_identity:'Sans e-mail ni mot de passe. Votre clé est tout votre compte.',
+    co_plan:'Offre', co_period:'Période', co_method:'Moyen de paiement', co_total:'Total',
+    co_generate:'Créer la commande', co_exact_hint:'Le serveur crée la commande exactement à ce prix.',
+    co_code:'Référence de commande', co_send_exact:'Envoyez exactement ce montant aux coordonnées ci-dessous :',
+    co_expires:'Payer avant', co_reference:'Référence du paiement : hash, UID de l’expéditeur ou commentaire',
+    co_paid:'J’ai payé', co_check:'Vérifier le statut',
+    co_no_auto:'Votre offre s’active uniquement après confirmation du paiement. Cette page ne débloque jamais l’accès elle-même.',
+    co_need_key:'Saisissez d’abord votre clé de compte.', co_bad_key:'Cette clé de compte est introuvable.',
+    co_created_ok:'Clé de compte créée.', co_signed_in:'Connecté.', co_copied:'Clé copiée.',
+    co_claim_need_ref:'Ajoutez la référence du paiement pour permettre la vérification.',
+    co_st_created:'En attente de votre paiement.', co_st_claimed:'Paiement signalé. Le propriétaire le vérifie et active votre offre.',
+    co_st_partial:'Paiement partiel. Envoyez le complément puis signalez-le à nouveau.', co_st_active:'Actif. Votre offre est en place.',
+    co_st_expired:'Cette commande a expiré.', co_st_rejected:'Ce paiement a été refusé.', co_st_refunded:'Cette commande a été remboursée.',
+    why_none:'Cette option n’est pas disponible à l’achat pour le moment.', why_period:'Cette période arrive bientôt.',
+    why_noprice:'Aucun prix n’est configuré pour cette devise.', why_nomethod:'Aucun moyen de paiement n’est relié à cette devise.',
+    why_details:'Ce moyen de paiement n’accepte pas de paiements actuellement.',
+    st_available:'Disponible', st_coming:'Bientôt',
+    price_none_wired:'Le paiement de cette sélection est en cours de configuration. Les prix affichés sont ceux du serveur, rien n’est estimé.',
+    maintenance:'Mode maintenance : calibrage de haute précision en cours. Les prix reviennent bientôt.',
+    net_eyebrow:'Réseau en direct', net_h3:'Réseau mondial de serveurs en direct', net_refresh:'Actualiser',
+    net_empty:'Aucun nœud de sortie enregistré pour l’instant.', net_syncing:'Chargement des nœuds…',
+    net_count:'{n} actifs · {c} pays', dl_unavailable:'Le téléchargement Android est momentanément indisponible. Réessayez bientôt ou demandez sur notre canal Telegram.',
+    save_pct:'{pct}% d’économie par appareil', dur_3m:'3 mois',
+    faq_a3_outro:'Utilisez les boutons de devise pour voir les prix dans votre devise. « Crypto » signifie USDT. Les formules 3 et 12 mois arrivent bientôt.',
+    faq_a11_pre:'L’application et cette page acceptent USDT (Bybit UID), le rouble (SBP) et le naira (virement bancaire) lorsqu’ils sont activés. Le paiement par carte n’est pas encore disponible.'
+  },
+  de:{
+    acct_btn:'Account-Key', stp_1:'Key', stp_2:'Bestellung', stp_3:'Zahlung', stp_4:'Aktiv',
+    co_title:'Bestellung abschließen', co_key_label:'Dein Account-Key', co_copy:'Key kopieren', co_continue:'Weiter',
+    co_key_saved:'Dieser Key ist dein Konto. Bewahre ihn sicher auf: nur so kommst du zu deinem Tarif zurück.',
+    co_use_other:'Anderen Key verwenden', co_create:'Neuen Account-Key erstellen',
+    co_have:'Du hast schon einen Account-Key?', co_signin:'Mit diesem Key anmelden',
+    co_no_identity:'Keine E-Mail, kein Passwort. Dein Key ist dein ganzes Konto.',
+    co_plan:'Tarif', co_period:'Laufzeit', co_method:'Zahlungsart', co_total:'Gesamt',
+    co_generate:'Bestellung anlegen', co_exact_hint:'Der Server legt die Bestellung genau zu diesem Preis an.',
+    co_code:'Bestellreferenz', co_send_exact:'Sende genau diesen Betrag an die untenstehenden Angaben:',
+    co_expires:'Zahlen bis', co_reference:'Zahlungsreferenz: Tx-Hash, Absender-UID oder Verwendungszweck',
+    co_paid:'Ich habe bezahlt', co_check:'Status prüfen',
+    co_no_auto:'Dein Tarif wird erst nach bestätigter Zahlung aktiv. Diese Seite schaltet nie selbst frei.',
+    co_need_key:'Gib zuerst deinen Account-Key ein.', co_bad_key:'Dieser Account-Key wurde nicht gefunden.',
+    co_created_ok:'Account-Key erstellt.', co_signed_in:'Angemeldet.', co_copied:'Key kopiert.',
+    co_claim_need_ref:'Gib die Zahlungsreferenz an, damit die Zahlung zugeordnet werden kann.',
+    co_st_created:'Warten auf deine Zahlung.', co_st_claimed:'Zahlung gemeldet. Der Inhaber prüft sie und schaltet deinen Tarif frei.',
+    co_st_partial:'Teilweise bezahlt. Sende den fehlenden Betrag und melde es erneut.', co_st_active:'Aktiv. Dein Tarif läuft.',
+    co_st_expired:'Diese Bestellung ist abgelaufen.', co_st_rejected:'Diese Zahlung wurde abgelehnt.', co_st_refunded:'Diese Bestellung wurde erstattet.',
+    why_none:'Diese Option ist derzeit nicht käuflich.', why_period:'Diese Laufzeit kommt bald.',
+    why_noprice:'Für diese Währung ist noch kein Preis hinterlegt.', why_nomethod:'Mit dieser Währung ist noch keine Zahlungsart verbunden.',
+    why_details:'Diese Zahlungsart nimmt derzeit keine Zahlungen an.',
+    st_available:'Verfügbar', st_coming:'Bald',
+    price_none_wired:'Der Checkout für diese Auswahl wird eingerichtet. Die Preise sind die echten Serverpreise, nichts ist geschätzt.',
+    maintenance:'Wartungsmodus: hochpräzise Kalibrierung läuft. Die Preise kommen gleich zurück.',
+    net_eyebrow:'Live-Netz', net_h3:'Globales Server-Netz live', net_refresh:'Aktualisieren',
+    net_empty:'Noch keine Exit-Knoten registriert.', net_syncing:'Knotenliste wird geladen…',
+    net_count:'{n} live · {c} Länder', dl_unavailable:'Der Android-Download ist vorübergehend nicht verfügbar. Versuche es später erneut oder frag in unserem Telegram-Kanal.',
+    save_pct:'{pct}% pro Gerät sparen', dur_3m:'3 Monate',
+    faq_a3_outro:'Mit den Währungsbuttons siehst du die Preise in deiner Währung. „Crypto“ bedeutet USDT. Laufzeiten von 3 und 12 Monaten kommen bald.',
+    faq_a11_pre:'App und diese Seite akzeptieren USDT (Bybit UID), Rubel (SBP) und Naira (Banküberweisung), wenn sie aktiviert sind. Kartenzahlung ist noch nicht verfügbar.'
+  }
 };
-var PERIOD_MULT={monthly:{months:1,pct:0},semi:{months:6,pct:10},annual:{months:12,pct:20}};
-var PLAN_NAMES={1:'Solo',3:'Plus',5:'Family',10:'Max'};
-var CATALOG_TIERS=[];
-var MINOR_DIGITS={RUB:2,USD:2,NGN:2,USDT:6,XTR:0};
-var curCurrency='RUB', curDuration='monthly', curLang='en', suggestedPlan='';
+Object.keys(I18N_EXTRA).forEach(function(l){
+  if(!I18N[l]) return;
+  for(var k in I18N_EXTRA[l]){ I18N[l][k] = I18N_EXTRA[l][k]; }
+});
 
-function fmtNum(v,c){
-  if(!CUR_FMT[c]||!CUR_FMT[c].group)return v;
-  var p=v.split('.');
-  p[0]=p[0].replace(/\B(?=(\d{3})+(?!\d))/g,',');
-  return p.join('.');
+var PRICING = null, CATALOG = null, APK_META = null;
+var curCurrency = 'RUB', curPeriod = '1m', curLang = 'en', suggestedPlan = '';
+var activeOrder = null, pollTimer = null, tickTimer = null, checkoutPlan = '';
+var KEY_STORE = 'nd_acct_key';
+
+function getT(){ return I18N[curLang] || I18N.en; }
+function tr(k){ var t = getT(); return t[k] !== undefined ? t[k] : k; }
+
+function curMeta(code){
+  var list = (PRICING && PRICING.currencies) || [];
+  for(var i=0;i<list.length;i++){ if(list[i].code === code) return list[i]; }
+  return null;
 }
-function money(v,c){return (CUR_FMT[c]?CUR_FMT[c].pre:'')+fmtNum(v,c)+(CUR_FMT[c]?CUR_FMT[c].post:'');}
-function fmtMinor(minor,c){
-  var d=(MINOR_DIGITS&&typeof MINOR_DIGITS[c]==='number')?MINOR_DIGITS[c]:2;
-  return (minor/Math.pow(10,d)).toFixed(2);
+function planOf(code){
+  var list = (PRICING && PRICING.plans) || [];
+  for(var i=0;i<list.length;i++){ if(list[i].code === code) return list[i]; }
+  return null;
+}
+function periodOf(code){
+  var list = (PRICING && PRICING.periods) || [];
+  for(var i=0;i<list.length;i++){ if(list[i].code === code) return list[i]; }
+  return null;
+}
+function methodOf(cur){
+  var list = (PRICING && PRICING.methods) || [];
+  for(var i=0;i<list.length;i++){ if(list[i].currency === cur) return list[i]; }
+  return null;
 }
 
-function getT(){return I18N[curLang]||I18N.en;}
+/* Money is formatted from the server's minor units and the currency the server
+   declares. Nothing is converted from another currency. */
+function money(minor, code){
+  var c = curMeta(code) || { decimals: 2 };
+  var d = (typeof c.decimals === 'number') ? c.decimals : 2;
+  var v = minor / Math.pow(10, d);
+  var s = v.toFixed(Math.min(d, 2));
+  if(c.group) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (c.symbol || '') + s + (c.suffix || '');
+}
+function periodLabel(code){ var p = periodOf(code); return p ? (tr('dur_' + p.code) === 'dur_' + p.code ? p.label : tr('dur_' + p.code)) : ''; }
 
-function renderPrices(){
-  var t=getT();
-  document.querySelectorAll('[data-currency]').forEach(function(x){
-    x.disabled=!CATALOG_TIERS.some(function(tier){return tier.prices&&tier.prices[x.dataset.currency]>0;});
-    x.setAttribute('aria-pressed',x.dataset.currency===curCurrency);
-  });
-  document.getElementById('pricingPreview').hidden=curDuration==='monthly';
-  document.querySelectorAll('[data-duration]').forEach(function(x){x.setAttribute('aria-pressed',x.dataset.duration===curDuration);});
-  if(!CATALOG_TIERS.length)return;
-  var pm=PERIOD_MULT[curDuration]||PERIOD_MULT.monthly;
-  var solo=CATALOG_TIERS[0];
-  var soloBase=(solo&&solo.prices&&solo.prices[curCurrency])?solo.prices[curCurrency]:0;
+function isWired(plan, periodCode, cur){
+  var per = periodOf(periodCode);
+  return !!(plan && per && per.enabled && plan.wired && plan.wired[cur]);
+}
+function whyNot(plan, periodCode, cur){
+  var per = periodOf(periodCode);
+  if(!per || !plan) return tr('why_none');
+  if(!per.enabled) return tr('why_period');
+  if(!(plan.prices && plan.prices[cur] > 0)) return tr('why_noprice');
+  var m = methodOf(cur);
+  if(!m || !m.code) return tr('why_nomethod');
+  if(!m.enabled) return tr('why_details');
+  return tr('why_none');
+}
 
-  document.querySelectorAll('[data-plan]').forEach(function(card){
-    var name=card.dataset.plan;
-    var tier=CATALOG_TIERS.find(function(x){return (x.label||'').toLowerCase()===name.toLowerCase();});
-    if(!tier||!tier.prices||!tier.prices[curCurrency]){
-      card.querySelector('[data-role="price"]').textContent='—';
-      ['per-device','savings','period'].forEach(function(role){
-        card.querySelector('[data-role="'+role+'"]').innerHTML='&nbsp;';
-      });
-      return;
+function renderPricing(){
+  renderCurrencyPills();
+  renderPeriodPills();
+  renderPlans();
+  renderFaqTable();
+  updateDeviceSuggestion();
+}
+function renderPrices(){ renderPricing(); }
+
+function renderCurrencyPills(){
+  var el = document.getElementById('currencyPills');
+  if(!el) return;
+  if(!PRICING){ el.innerHTML = ''; return; }
+  el.innerHTML = (PRICING.currencies || []).map(function(c){
+    var m = methodOf(c.code);
+    var label = c.code + (m && m.short ? ' · ' + m.short : '');
+    var anyPrice = (PRICING.plans || []).some(function(p){ return p.prices && p.prices[c.code] > 0; });
+    return '<button type="button" class="pill' + (anyPrice ? '' : ' off') + '" data-currency="' + c.code + '" aria-pressed="' + (c.code === curCurrency) + '">' + label + '</button>';
+  }).join('');
+}
+function renderPeriodPills(){
+  var el = document.getElementById('periodPills');
+  if(!el) return;
+  if(!PRICING){ el.innerHTML = ''; return; }
+  el.innerHTML = (PRICING.periods || []).map(function(p){
+    return '<button type="button" class="pill" data-period="' + p.code + '" aria-pressed="' + (p.code === curPeriod) + '"' +
+      (p.enabled ? '' : ' aria-disabled="true"') + '>' + periodLabel(p.code) + '</button>';
+  }).join('');
+}
+
+function renderPlans(){
+  var grid = document.getElementById('plansGrid');
+  if(!grid) return;
+  if(!PRICING){ grid.innerHTML = ''; return; }
+  var solo = planOf('solo');
+  var soloPrice = solo && solo.prices ? (solo.prices[curCurrency] || 0) : 0;
+  grid.innerHTML = (PRICING.plans || []).map(function(p){
+    var price = (p.prices && p.prices[curCurrency]) || 0;
+    var perDev = price > 0 ? Math.round(price / p.devices) : 0;
+    var ok = isWired(p, curPeriod, curCurrency);
+    var devLabel = p.devices + ' ' + (p.devices === 1 ? tr('device_sg') : tr('device_pl'));
+    var descKey = 'plan_' + p.code + '_d';
+    var desc = (getT()[descKey] !== undefined) ? getT()[descKey] : (p.description || '');
+    var save = '';
+    if(p.devices > 1 && price > 0 && soloPrice > 0){
+      var pct = Math.round((1 - (price / p.devices) / soloPrice) * 100);
+      if(pct > 0) save = '<div class="sv">' + tr('save_pct').replace('{pct}', pct) + '</div>';
     }
-    var devs=tier.devices||1;
-    var monthlyMinor=tier.prices[curCurrency];
-    var totalMinor=Math.round(monthlyMinor*pm.months*(100-pm.pct)/100);
-    var perDevMinor=Math.round(totalMinor/devs);
-
-    var dvEl=card.querySelector('[data-role="devices"]');
-    if(dvEl)dvEl.textContent=devs+' '+(devs===1?t.device_sg:t.device_pl);
-
-    var priceEl=card.querySelector('[data-role="price"]');
-    if(priceEl)priceEl.textContent=money(fmtMinor(totalMinor,curCurrency),curCurrency);
-
-    var perEl=card.querySelector('[data-role="per-device"]');
-    if(perEl)perEl.textContent=money(fmtMinor(perDevMinor,curCurrency),curCurrency)+' '+t.per_device;
-
-    var svEl=card.querySelector('[data-role="savings"]');
-    if(svEl){
-      if(devs>1&&soloBase>0){
-        var pct=Math.round((1-(monthlyMinor/(soloBase*devs)))*100);
-        if(pct>0){
-          svEl.textContent=(devs===3?t.save_vs:t.save_plain).replace('{pct}',pct).replace('{n}',devs);
-        }else{svEl.innerHTML='&nbsp;';}
-      }else{svEl.innerHTML='&nbsp;';}
-    }
-
-    var pe=card.querySelector('[data-role="period"]');
-    if(pe){
-      if(curDuration==='monthly')pe.innerHTML='&nbsp;';
-      else{
-        var effMonthly=Math.round(totalMinor/pm.months);
-        pe.innerHTML=money(fmtMinor(effMonthly,curCurrency),curCurrency)+'/month · <strong style="color:#4fd8eb">-'+pm.pct+'%</strong>';
-      }
-    }
-  });
-
-  /* Dynamic FAQ pricing table & Telegram Stars */
-  var tbody=document.getElementById('faqPriceBody');
-  if(tbody){
-    tbody.innerHTML=CATALOG_TIERS.map(function(tier){
-      var devs=tier.devices||1;
-      var devLbl=devs+' '+(devs===1?t.device_sg:t.device_pl);
-      var cols=['RUB','USD','NGN','USDT'].map(function(c){
-        return tier.prices&&tier.prices[c]?money(fmtMinor(tier.prices[c],c),c):'—';
-      }).join(' / ');
-      return '<tr><td>'+tier.label+' ('+devLbl+')</td><td>'+cols+'</td></tr>';
-    }).join('');
+    var state = ok
+      ? '<span class="st on">' + tr('st_available') + '</span>'
+      : '<span class="st">' + tr('st_coming') + '</span><div class="why">' + whyNot(p, curPeriod, curCurrency) + '</div>';
+    var btn = '<button type="button" class="btn ' + (p.highlight ? 'btn-p' : 'btn-g') + '" ' +
+      (ok ? 'data-choose="' + p.code + '"' : 'data-coming="' + p.code + '" aria-disabled="true"') + '>' +
+      tr('choose_' + p.code) + '</button>';
+    return '<div class="plan' + (p.highlight ? ' hot' : '') + '" data-plan="' + p.code + '">' +
+      '<div class="hd"><span class="nm">' + p.name + '</span>' + (p.highlight ? '<span class="badge">' + tr('best_value') + '</span>' : '') + '</div>' +
+      '<div class="dv" data-role="devices">' + devLabel + '</div>' +
+      '<div class="pr" data-role="price">' + (price > 0 ? money(price, curCurrency) : '—') + '</div>' +
+      '<div class="pd" data-role="per-device">' + (perDev > 0 ? money(perDev, curCurrency) + ' ' + tr('per_device') : '&nbsp;') + '</div>' +
+      save +
+      '<div class="pe" data-role="period">' + (periodOf(curPeriod) && periodOf(curPeriod).enabled ? periodLabel(curPeriod) : '&nbsp;') + '</div>' +
+      '<div class="ds">' + desc + '</div>' + state + btn + '</div>';
+  }).join('');
+  var status = document.getElementById('pricingStatus');
+  if(status){
+    var any = (PRICING.plans || []).some(function(p){ return isWired(p, curPeriod, curCurrency); });
+    status.textContent = any ? '' : tr('price_none_wired');
+    status.className = 'fine' + (any ? '' : ' err');
   }
-  var starsEl=document.getElementById('faqStarsLine');
-  if(starsEl){
-    starsEl.textContent=CATALOG_TIERS.map(function(tier){
-      var x=tier.prices&&tier.prices.XTR?tier.prices.XTR:null;
-      return x?(tier.label+' '+x+' ★'):'';
-    }).filter(Boolean).join(', ');
-  }
 }
 
+function renderFaqTable(){
+  var body = document.getElementById('faqPriceBody');
+  if(!body || !PRICING) return;
+  body.innerHTML = (PRICING.plans || []).map(function(p){
+    var devLabel = p.devices + ' ' + (p.devices === 1 ? tr('device_sg') : tr('device_pl'));
+    var price = (p.prices && p.prices[curCurrency]) || 0;
+    return '<tr><td>' + p.name + ' (' + devLabel + ')</td><td>' + (price > 0 ? money(price, curCurrency) : '—') + '</td></tr>';
+  }).join('');
+}
+
+function renderDevicePicker(){
+  var el = document.getElementById('devicePicker');
+  if(!el) return;
+  var out = '';
+  for(var i = 1; i <= 11; i++){
+    out += '<button type="button" class="dev" data-devices="' + i + '" aria-pressed="false">' + (i === 11 ? '11+' : i) + '</button>';
+  }
+  el.innerHTML = out;
+}
+function suggestFor(n){
+  var pick = null;
+  (PRICING && PRICING.plans || []).forEach(function(p){ if(!pick && p.devices >= n) pick = p; });
+  suggestedPlan = pick ? pick.name : '__MAX__';
+  document.querySelectorAll('#devicePicker [data-devices]').forEach(function(b){
+    b.setAttribute('aria-pressed', String(Number(b.dataset.devices) === n));
+  });
+  document.querySelectorAll('#plansGrid [data-plan]').forEach(function(c){
+    c.classList.toggle('picked', !!pick && c.dataset.plan === pick.code);
+  });
+  updateDeviceSuggestion();
+}
 function updateDeviceSuggestion(){
-  var t=getT(), el=document.querySelector('[data-helper-result]');
-  if(!el)return;
-  if(!suggestedPlan){el.textContent='';return;}
-  el.textContent=suggestedPlan==='__MAX__'?t.suggest_max:(t.suggest_pre+suggestedPlan+'.');
+  var el = document.querySelector('[data-helper-result]');
+  if(!el) return;
+  if(!suggestedPlan){ el.textContent = ''; return; }
+  el.textContent = (suggestedPlan === '__MAX__') ? tr('suggest_max') : (tr('suggest_pre') + suggestedPlan + '.');
+}
+
+function flashStatus(msg){
+  var st = document.getElementById('pricingStatus');
+  if(!st) return;
+  st.className = 'fine err';
+  st.textContent = msg;
+  setTimeout(function(){ renderPlans(); }, 4000);
 }
 
 function applyLang(lang){
@@ -1294,6 +1687,8 @@ function applyLang(lang){
     gh.textContent=on?t.gs_hint_on:t.gs_hint_off;
   }
   renderPrices();
+  renderNodes();
+  paintDownload(APK_META);
   updateDeviceSuggestion();
 }
 
@@ -1320,89 +1715,401 @@ function applyLang(lang){
   }
 })();
 
-document.addEventListener('click',function(e){
-  var cur=e.target.closest('[data-currency]');if(cur&&!cur.disabled){curCurrency=cur.dataset.currency;renderPrices();return;}
-  var dur=e.target.closest('[data-duration]');if(dur&&!dur.disabled){curDuration=dur.dataset.duration;renderPrices();return;}
-  var b=e.target.closest('[data-devices]');
-  if(b){
-    var n=+b.dataset.devices,plan='';
-    if(CATALOG_TIERS.length){
-      var sorted=CATALOG_TIERS.slice().sort(function(a,c){return (a.devices||1)-(c.devices||1);});
-      var match=sorted.find(function(x){return n<=(x.devices||1);});
-      plan=match?match.label:'';
-    }else{
-      plan=n===1?'Solo':n<=3?PLAN_NAMES[3]:n<=5?PLAN_NAMES[5]:n<=10?'Max':'';
-    }
-    suggestedPlan=plan||'__MAX__';
-    document.querySelectorAll('[data-devices]').forEach(function(x){x.setAttribute('aria-pressed',x===b);});
-    document.querySelectorAll('[data-plan]').forEach(function(c){c.classList.toggle('picked',c.dataset.plan===plan);});
-    updateDeviceSuggestion();
+/* ---------- Account Key ---------- */
+function acctKey(){ try { return localStorage.getItem(KEY_STORE) || ''; } catch(e){ return ''; } }
+function saveAcctKey(k){
+  try { if(k) localStorage.setItem(KEY_STORE, k); else localStorage.removeItem(KEY_STORE); } catch(e){}
+  refreshAcctBtn();
+}
+function refreshAcctBtn(){
+  var b = document.getElementById('acctBtn');
+  if(b) b.classList.toggle('on', !!acctKey());
+}
+function copyText(txt){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    return navigator.clipboard.writeText(txt).catch(function(){ fallbackCopy(txt); });
   }
-});
-
-/* Dynamic catalog, APK metadata & Telegram link */
-function androidDownloadAbi(){
-  var hints=navigator.userAgentData;
-  if(!hints||hints.platform!=='Android'||!hints.getHighEntropyValues)return Promise.resolve('');
-  return hints.getHighEntropyValues(['architecture','bitness']).then(function(device){
-    if(device.architecture!=='arm')return '';
-    if(device.bitness==='64')return 'arm64-v8a';
-    if(device.bitness==='32')return 'armeabi-v7a';
-    return '';
-  }).catch(function(){return '';});
+  fallbackCopy(txt);
+  return Promise.resolve();
+}
+function fallbackCopy(txt){
+  var ta = document.createElement('textarea');
+  ta.value = txt; ta.setAttribute('readonly',''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch(e){}
+  document.body.removeChild(ta);
 }
 
-function wireAndroidDownloads(){
-  var deviceAbi=Promise.race([
-    androidDownloadAbi(),
-    new Promise(function(resolve){setTimeout(function(){resolve('');},700);})
-  ]);
-  document.querySelectorAll('[data-android-download]').forEach(function(link){
-    link.addEventListener('click',function(event){
-      if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
-      event.preventDefault();
-      deviceAbi.then(function(abi){
-        var chosen=Array.from(document.querySelectorAll('[data-apk-abi]:not([hidden])')).find(function(option){
-          return option.dataset.apkAbi===abi;
-        });
-        window.location.assign(chosen?chosen.href:link.href);
-      });
-    });
+/* ---------- checkout sheet ---------- */
+function setSteps(step){
+  document.querySelectorAll('#coSteps li').forEach(function(li){
+    var n = Number(li.dataset.step);
+    li.classList.remove('done','now');
+    if(n < step) li.classList.add('done');
+    if(n === step) li.classList.add('now');
   });
 }
-
-function loadDynamic(){
-  wireAndroidDownloads();
-  fetch('/apk-meta',{cache:'no-store'}).then(function(r){return r.json();}).then(function(m){
-    if(m&&m.mb){
-      document.querySelectorAll('[data-apk-size]').forEach(function(el){el.textContent=m.mb+' MB';});
-    }
-    if(m&&m.version&&m.build){
-      document.querySelectorAll('[data-apk-version]').forEach(function(el){el.textContent='(v'+m.version+'+'+m.build+')';});
-      var a=document.querySelector('a.dl-main');
-      var base=(m.apkUrl||'https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk');
-      if(a)a.href=base+'?v='+encodeURIComponent(m.version+'-'+m.build);
-      document.querySelectorAll('[data-android-download]').forEach(function(link){link.href=a.href;});
-      document.querySelectorAll('[data-apk-abi]').forEach(function(option){
-        option.hidden=option.dataset.apkBuild!==String(m.build);
-      });
-    }
-    if(m&&m.telegramUrl){
-      document.querySelectorAll('[data-tg]').forEach(function(a){a.href=m.telegramUrl;});
-    }
-  }).catch(function(){});
-
-  fetch('/v3/checkout/catalog',{cache:'no-store'}).then(function(r){return r.json();}).then(function(d){
-    if(d&&Array.isArray(d.tiers)){
-      CATALOG_TIERS=d.tiers.filter(function(tier){return PLAN_NAMES[tier.devices];}).map(function(tier){
-        return {label:PLAN_NAMES[tier.devices],devices:tier.devices,prices:tier.prices};
-      }).sort(function(a,b){return a.devices-b.devices;});
-      if(d.minorUnitDigits)MINOR_DIGITS=d.minorUnitDigits;
-      renderPrices();
-    }
-  }).catch(function(){});
+function showPhase(phase){
+  var map = { account:'coAccount', order:'coOrder', pay:'coPay' };
+  ['coAccount','coOrder','coPay'].forEach(function(id){
+    var el = document.getElementById(id);
+    if(el) el.classList.toggle('hide', id !== map[phase]);
+  });
+  setSteps(phase === 'account' ? 1 : (phase === 'order' ? 2 : 3));
 }
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',loadDynamic);}else{loadDynamic();}
+function acctError(msg){ var el = document.getElementById('coAccountError'); if(el) el.textContent = msg || ''; }
+function orderError(msg){ var el = document.getElementById('coOrderError'); if(el) el.textContent = msg || ''; }
+
+function renderAccount(){
+  var key = acctKey();
+  var known = document.getElementById('coKeyKnown'), fresh = document.getElementById('coKeyNew');
+  if(known) known.classList.toggle('hide', !key);
+  if(fresh) fresh.classList.toggle('hide', !!key);
+  var box = document.getElementById('coKeyValue');
+  if(box) box.textContent = key || '';
+  acctError('');
+}
+
+function openSheet(){
+  var dlg = document.getElementById('checkout');
+  if(dlg && !dlg.open){
+    if(typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open','');
+  }
+}
+function closeSheet(){
+  var dlg = document.getElementById('checkout');
+  if(dlg && dlg.open) dlg.close();
+  stopPolling();
+}
+
+function openCheckout(planCode){
+  var plan = planOf(planCode);
+  if(!plan) return;
+  if(!isWired(plan, curPeriod, curCurrency)){ flashStatus(whyNot(plan, curPeriod, curCurrency)); return; }
+  checkoutPlan = planCode;
+  activeOrder = null;
+  var tag = document.getElementById('coPlan');
+  if(tag) tag.textContent = plan.name + ' · ' + plan.devices + ' ' + (plan.devices === 1 ? tr('device_sg') : tr('device_pl'));
+  renderAccount();
+  renderOrderSummary();
+  showPhase(acctKey() ? 'order' : 'account');
+  openSheet();
+}
+function openAccountSheet(){
+  checkoutPlan = '';
+  activeOrder = null;
+  var tag = document.getElementById('coPlan');
+  if(tag) tag.textContent = tr('acct_btn');
+  renderAccount();
+  showPhase('account');
+  openSheet();
+}
+
+function renderOrderSummary(){
+  var plan = planOf(checkoutPlan);
+  var per = periodOf(curPeriod);
+  var m = methodOf(curCurrency);
+  var price = (plan && plan.prices) ? (plan.prices[curCurrency] || 0) : 0;
+  var nameEl = document.getElementById('coPlanName');
+  if(nameEl) nameEl.textContent = plan ? (plan.name + ' · ' + plan.devices + ' ' + (plan.devices === 1 ? tr('device_sg') : tr('device_pl'))) : '—';
+  var perEl = document.getElementById('coPeriod');
+  if(perEl) perEl.textContent = per ? periodLabel(per.code) : '—';
+  var mEl = document.getElementById('coMethod');
+  if(mEl) mEl.textContent = (m && (m.label || m.short)) ? (m.label || m.short) : '—';
+  var totEl = document.getElementById('coTotal');
+  if(totEl) totEl.textContent = price > 0 ? money(price, curCurrency) : '—';
+  var ok = isWired(plan, curPeriod, curCurrency);
+  var why = document.getElementById('coOrderWhy');
+  if(why) why.textContent = ok ? tr('co_exact_hint') : whyNot(plan, curPeriod, curCurrency);
+  var gen = document.getElementById('coGenerate');
+  if(gen){ gen.disabled = !ok; gen.setAttribute('aria-disabled', ok ? 'false' : 'true'); }
+  orderError('');
+}
+
+function createAccount(){
+  acctError('');
+  fetch('/v1/accounts/register', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ deviceId:'web-' + Math.random().toString(36).slice(2,10), deviceName:'Web browser', platform:'web' })
+  }).then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+    .then(function(x){
+      if(!x.ok || !x.d || !x.d.key) throw new Error((x.d && x.d.error) || 'failed');
+      saveAcctKey(x.d.key);
+      renderAccount();
+      renderOrderSummary();
+      showPhase(checkoutPlan ? 'order' : 'account');
+    })
+    .catch(function(e){ acctError(tr('co_bad_key') + ' (' + e.message + ')'); });
+}
+
+function signIn(){
+  var input = document.getElementById('coKeyInput');
+  var key = input ? input.value.trim() : '';
+  if(!key){ acctError(tr('co_need_key')); return; }
+  acctError('');
+  fetch('/v1/accounts/me', { headers:{ 'X-Account-Key':key }, cache:'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error(tr('co_bad_key')); return r.json(); })
+    .then(function(){
+      saveAcctKey(key);
+      renderAccount();
+      renderOrderSummary();
+      showPhase(checkoutPlan ? 'order' : 'account');
+    })
+    .catch(function(e){ acctError(e.message || tr('co_bad_key')); });
+}
+
+function generateOrder(){
+  var key = acctKey();
+  if(!key){ showPhase('account'); renderAccount(); return; }
+  var plan = planOf(checkoutPlan);
+  if(!isWired(plan, curPeriod, curCurrency)){ renderOrderSummary(); return; }
+  var method = methodOf(curCurrency);
+  var body = { plan: checkoutPlan, period: curPeriod, way: method ? method.code : '' };
+  if(method && method.code === 'usdt') body.network = 'bybit_uid';
+  var btn = document.getElementById('coGenerate');
+  if(btn) btn.disabled = true;
+  orderError('');
+  fetch('/v2/orders', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'X-Account-Key':key },
+    body:JSON.stringify(body)
+  }).then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+    .then(function(x){
+      if(btn) btn.disabled = false;
+      if(!x.ok){
+        orderError(x.d && x.d.error === 'coming_soon' ? tr('st_coming') : ((x.d && (x.d.message || x.d.error)) || 'failed'));
+        return;
+      }
+      activeOrder = x.d;
+      renderPay(x.d);
+      showPhase('pay');
+      startPolling();
+    })
+    .catch(function(){ if(btn) btn.disabled = false; orderError(tr('maintenance')); });
+}
+
+var PAYTO_LABELS = { bybit_uid:'Bybit UID', phone:'Phone', bank:'Bank', recipient:'Recipient', account_number:'Account number', account_name:'Account name' };
+function formatPayTo(p){
+  if(!p) return '—';
+  var lines = Object.keys(p).filter(function(k){ return p[k]; }).map(function(k){
+    return (PAYTO_LABELS[k] || k.replace(/_/g,' ')) + ': ' + p[k];
+  });
+  return lines.length ? lines.join('\n') : '—';
+}
+
+var STATUS_KEY = { created:'co_st_created', claimed:'co_st_claimed', partial:'co_st_partial', active:'co_st_active',
+  expired:'co_st_expired', rejected:'co_st_rejected', refunded:'co_st_refunded', void:'co_st_expired' };
+
+function renderPay(o){
+  var code = document.getElementById('payCode'); if(code) code.textContent = o.code || o.id || '—';
+  var amount = document.getElementById('payAmount');
+  if(amount) amount.textContent = (o.amount ? o.amount + ' ' + (o.currency || '') : '—');
+  var payto = document.getElementById('payTo'); if(payto) payto.textContent = formatPayTo(o.payTo);
+  var notice = document.getElementById('payNotice'); if(notice) notice.textContent = o.notice || '';
+  setStatus(o);
+  startCountdown(o.expiresAt);
+}
+function setStatus(o){
+  var badge = document.getElementById('payStatus');
+  var txt = document.getElementById('payStatusText');
+  if(badge){
+    badge.textContent = (o.status || '').toUpperCase();
+    badge.className = 'badge ' + (o.status === 'active' ? 'badge-ok' : ((o.status === 'rejected' || o.status === 'expired') ? 'badge-mut' : 'badge-warn'));
+  }
+  if(txt) txt.textContent = tr(STATUS_KEY[o.status] || 'co_st_created') + (o.rejectReason ? ' · ' + o.rejectReason : '');
+  if(o.status === 'active'){ setSteps(4); stopPolling(); }
+  else setSteps(3);
+  var claim = document.getElementById('payClaim');
+  var open = (o.status === 'created' || o.status === 'partial');
+  if(claim){ claim.disabled = !open; claim.setAttribute('aria-disabled', open ? 'false' : 'true'); }
+}
+function startCountdown(iso){
+  if(tickTimer){ clearInterval(tickTimer); tickTimer = null; }
+  var el = document.getElementById('payExpiry');
+  if(!el) return;
+  function paint(){
+    var t = iso ? (new Date(iso).getTime() - Date.now()) : NaN;
+    if(isNaN(t)){ el.textContent = '—'; return; }
+    if(t <= 0){ el.textContent = tr('co_st_expired'); return; }
+    var m = Math.floor(t / 60000), s = Math.floor((t % 60000) / 1000);
+    el.textContent = new Date(iso).toLocaleString() + ' · ' + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  paint();
+  tickTimer = setInterval(paint, 1000);
+}
+function startPolling(){ stopPolling(); pollTimer = setInterval(fetchOrder, 5000); }
+function stopPolling(){
+  if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+  if(tickTimer){ clearInterval(tickTimer); tickTimer = null; }
+}
+function fetchOrder(){
+  var key = acctKey();
+  if(!activeOrder || !key) return Promise.resolve(null);
+  return fetch('/v2/orders/' + encodeURIComponent(activeOrder.id), { headers:{ 'X-Account-Key':key }, cache:'no-store' })
+    .then(function(r){ if(!r.ok) return null; return r.json(); })
+    .then(function(d){ if(d){ activeOrder = d; setStatus(d); } return d; })
+    .catch(function(){ return null; });
+}
+function submitClaim(){
+  var key = acctKey();
+  if(!activeOrder || !key) return;
+  var noteEl = document.getElementById('payNote');
+  var note = noteEl ? noteEl.value.trim() : '';
+  if(!note){ orderError(''); flashStatus(tr('co_claim_need_ref')); return; }
+  var btn = document.getElementById('payClaim');
+  if(btn) btn.disabled = true;
+  fetch('/v2/orders/' + encodeURIComponent(activeOrder.id) + '/claim', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'X-Account-Key':key },
+    body:JSON.stringify({ note: note })
+  }).then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
+    .then(function(x){
+      if(btn) btn.disabled = false;
+      if(!x.ok){ flashStatus((x.d && (x.d.message || x.d.error)) || 'failed'); return; }
+      activeOrder = x.d;
+      setStatus(x.d);
+      if(noteEl) noteEl.value = '';
+    })
+    .catch(function(){ if(btn) btn.disabled = false; flashStatus(tr('maintenance')); });
+}
+
+/* ---------- catalogue, release metadata, nodes ---------- */
+function maintenance(){
+  var st = document.getElementById('pricingStatus');
+  if(st){ st.className = 'fine err'; st.textContent = tr('maintenance'); }
+  ['currencyPills','periodPills','plansGrid'].forEach(function(id){
+    var el = document.getElementById(id); if(el) el.innerHTML = '';
+  });
+  var sum = document.getElementById('netSummary'); if(sum) sum.textContent = tr('maintenance');
+}
+function loadCatalog(){
+  return fetch('/v1/public/catalog', { cache:'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('catalog'); return r.json(); })
+    .then(function(d){
+      CATALOG = d || {};
+      if(!d || !d.pricing) { maintenance(); return; }
+      PRICING = d.pricing;
+      if(!curMeta(curCurrency) && PRICING.currencies && PRICING.currencies.length) curCurrency = PRICING.currencies[0].code;
+      if(!periodOf(curPeriod)){
+        var on = (PRICING.periods || []).filter(function(p){ return p.enabled; })[0];
+        curPeriod = on ? on.code : ((PRICING.periods || [])[0] || {}).code || '';
+      }
+      renderPricing();
+      renderNodes();
+    })
+    .catch(function(){ maintenance(); });
+}
+function renderNodes(){
+  var grid = document.getElementById('nodesGrid');
+  var sum = document.getElementById('netSummary');
+  if(!grid) return;
+  var nodes = (CATALOG && CATALOG.nodes) || [];
+  if(sum){
+    sum.textContent = nodes.length
+      ? tr('net_count').replace('{n}', nodes.length).replace('{c}', CATALOG.countries || 0)
+      : tr('net_empty');
+  }
+  if(!nodes.length){
+    grid.innerHTML = '<div class="node empty">' + tr('net_empty') + '</div>';
+    return;
+  }
+  grid.innerHTML = nodes.map(function(n){
+    var place = (n.countryName || n.countryCode || '') + (n.city ? ' · ' + n.city : '');
+    var lat = n.latencyMs ? (n.latencyMs + ' ms') : (n.status || '');
+    return '<div class="node"><div><b>' + (n.countryCode || '') + '</b><small>' + place + '</small></div><span class="lat">' + lat + '</span></div>';
+  }).join('');
+}
+function paintDownload(m){
+  m = m || {};
+  var url = m.apkUrl || '';
+  var ver = m.version ? ('v' + m.version + (m.build ? '+' + m.build : '')) : '';
+  document.querySelectorAll('[data-android-download]').forEach(function(a){
+    if(url){
+      var hasV = /[?&]v=/.test(url);
+      a.href = url + (hasV ? '' : ((url.indexOf('?') >= 0 ? '&' : '?') + 'v=' + encodeURIComponent(ver || 'latest')));
+      a.removeAttribute('aria-disabled'); a.removeAttribute('tabindex');
+    } else {
+      a.removeAttribute('href'); a.setAttribute('aria-disabled','true'); a.setAttribute('tabindex','-1');
+    }
+  });
+  document.querySelectorAll('[data-apk-version]').forEach(function(el){ el.textContent = ver ? '(' + ver + ')' : ''; });
+  document.querySelectorAll('[data-apk-size]').forEach(function(el){ el.textContent = m.mb ? (m.mb + ' MB') : ''; });
+  var noteSize = document.getElementById('dlNoteSize');
+  if(noteSize) noteSize.textContent = m.mb ? (', ' + m.mb + ' MB') : '';
+  var un = document.getElementById('dlUnavailable');
+  if(un){ un.hidden = !!url; un.textContent = url ? '' : tr('dl_unavailable'); }
+  if(m.telegramUrl){ document.querySelectorAll('[data-tg]').forEach(function(a){ a.href = m.telegramUrl; }); }
+}
+function loadAPKMeta(){
+  return fetch('/apk-meta', { cache:'no-store' })
+    .then(function(r){ if(!r.ok) throw new Error('meta'); return r.json(); })
+    .then(function(m){ APK_META = m || {}; paintDownload(APK_META); })
+    .catch(function(){ APK_META = null; paintDownload(null); });
+}
+
+/* ---------- wiring ---------- */
+document.addEventListener('click', function(e){
+  var c = e.target.closest('[data-currency]');
+  if(c){ curCurrency = c.dataset.currency; renderPricing(); return; }
+  var p = e.target.closest('[data-period]');
+  if(p){
+    var per = periodOf(p.dataset.period);
+    if(!per || !per.enabled){ flashStatus(tr('why_period')); return; }
+    curPeriod = per.code; renderPricing(); return;
+  }
+  var d = e.target.closest('[data-devices]');
+  if(d){ suggestFor(Number(d.dataset.devices)); return; }
+  var ch = e.target.closest('[data-choose]');
+  if(ch){ openCheckout(ch.dataset.choose); return; }
+  var cm = e.target.closest('[data-coming]');
+  if(cm){ var pl = planOf(cm.dataset.coming); flashStatus(pl ? whyNot(pl, curPeriod, curCurrency) : tr('st_coming')); return; }
+});
+
+function initCheckout(){
+  var dlg = document.getElementById('checkout');
+  var close = document.getElementById('coClose');
+  if(close) close.addEventListener('click', closeSheet);
+  if(dlg) dlg.addEventListener('close', stopPolling);
+  if(dlg) dlg.addEventListener('click', function(e){ if(e.target === dlg) closeSheet(); });
+
+  var acctBtn = document.getElementById('acctBtn');
+  if(acctBtn) acctBtn.addEventListener('click', openAccountSheet);
+  document.querySelectorAll('[data-account]').forEach(function(b){ b.addEventListener('click', openAccountSheet); });
+
+  var create = document.getElementById('coCreate'); if(create) create.addEventListener('click', createAccount);
+  var signin = document.getElementById('coSignin'); if(signin) signin.addEventListener('click', signIn);
+  var input = document.getElementById('coKeyInput');
+  if(input) input.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); signIn(); } });
+  var cont = document.getElementById('coContinue');
+  if(cont) cont.addEventListener('click', function(){
+    if(checkoutPlan){ renderOrderSummary(); showPhase('order'); } else { closeSheet(); }
+  });
+  var copy = document.getElementById('coCopy');
+  if(copy) copy.addEventListener('click', function(){ copyText(acctKey()); flashStatus(tr('co_copied')); });
+  var sw = document.getElementById('coSwitch');
+  if(sw) sw.addEventListener('click', function(e){
+    e.preventDefault();
+    var known = document.getElementById('coKeyKnown'), fresh = document.getElementById('coKeyNew');
+    if(known) known.classList.add('hide');
+    if(fresh) fresh.classList.remove('hide');
+    acctError('');
+  });
+  var gen = document.getElementById('coGenerate'); if(gen) gen.addEventListener('click', generateOrder);
+  var claim = document.getElementById('payClaim'); if(claim) claim.addEventListener('click', submitClaim);
+  var check = document.getElementById('payCheck'); if(check) check.addEventListener('click', fetchOrder);
+  var refresh = document.getElementById('netRefresh'); if(refresh) refresh.addEventListener('click', loadCatalog);
+  refreshAcctBtn();
+}
+
+function initLanding(){
+  renderDevicePicker();
+  initCheckout();
+  loadAPKMeta();
+  loadCatalog();
+}
+if(document.readyState === 'loading'){ document.addEventListener('DOMContentLoaded', initLanding); } else { initLanding(); }
 
 /* Ghost Split interactive diagram */
 (function(){

@@ -57,6 +57,7 @@ const trialsPerIPPerDay = 3
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/apk-meta", s.handleAPKMeta)
 	mux.HandleFunc("GET /v3/checkout/catalog", s.handleCheckoutCatalog)
 	mux.HandleFunc("GET /v3/checkout/orders/latest", s.handleCheckoutOrders)
 	mux.HandleFunc("GET /v3/checkout/orders/{id}", s.handleCheckoutOrders)

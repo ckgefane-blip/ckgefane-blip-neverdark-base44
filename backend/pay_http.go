@@ -103,6 +103,8 @@ func payErr(w http.ResponseWriter, err error) {
 		code, key = 409, "conflict"
 	case errors.Is(err, ErrPayWayOff), errors.Is(err, ErrPayNetworkNotSet), errors.Is(err, ErrPayCapReached), errors.Is(err, ErrPayNoSlot), errors.Is(err, ErrPayNoPrice):
 		code, key = 409, "unavailable"
+	case errors.Is(err, ErrPayComingSoon):
+		code, key = 409, "coming_soon"
 	case errors.Is(err, ErrPayTooManyOpen):
 		code, key = 429, "too_many_open_orders"
 	case errors.Is(err, ErrPayBadPlan), errors.Is(err, ErrPayBadNetwork), errors.Is(err, ErrPayBadNote),
@@ -201,8 +203,14 @@ func (h *PayHTTP) orders(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPost:
-		var in struct{ Plan, Way, Network string }
+		var in struct{ Plan, Way, Network, Period string }
 		if !payBody(w, r, &in) {
+			return
+		}
+		// Only the 1-month period is wired. Anything else is refused before an
+		// order exists, so no estimate can turn into a payable order.
+		if in.Period != "" && in.Period != "1m" {
+			payErr(w, ErrPayComingSoon)
 			return
 		}
 		o, err := h.Svc.CreateOrder(acct, in.Plan, in.Way, in.Network)
