@@ -99,7 +99,7 @@ func priceCurrencyForWay(way string) string {
 	return ""
 }
 
-// cataloguePrices returns the server prices for a device tier, keyed by currency.
+// cataloguePrices returns the built-in prices for a device tier, keyed by currency.
 func cataloguePrices(devices int) map[string]int64 {
 	out := map[string]int64{}
 	for _, tier := range checkoutCatalog {
@@ -110,6 +110,19 @@ func cataloguePrices(devices int) map[string]int64 {
 			if minor > 0 {
 				out[cur] = minor
 			}
+		}
+	}
+	return out
+}
+
+// cataloguePricesFor returns the server prices for a device tier. Prices the owner
+// set in the console (PaySettings.Prices[plan][CURRENCY]) win over the built-in
+// catalogue, so a currency can be sold only once its real price is entered.
+func cataloguePricesFor(st PaySettings, planCode string, devices int) map[string]int64 {
+	out := cataloguePrices(devices)
+	for cur, minor := range st.Prices[planCode] {
+		if minor > 0 {
+			out[cur] = minor
 		}
 	}
 	return out
@@ -162,7 +175,7 @@ func priceQuoteFor(st PaySettings, plan, period, currency string) (q priceQuote,
 		return priceQuote{}, false
 	}
 	q.Method = cur.Method
-	q.PriceMinor = cataloguePrices(pl.Devices)[currency]
+	q.PriceMinor = cataloguePricesFor(st, pl.Code, pl.Devices)[currency]
 	switch {
 	case !per.Enabled:
 		q.Reason = "coming_soon"
@@ -235,7 +248,7 @@ func (s *Server) pricingCatalogue() pricingCatalogue {
 			Devices:     p.Devices,
 			Description: p.Description,
 			Highlight:   p.Highlight,
-			Prices:      cataloguePrices(p.Devices),
+			Prices:      cataloguePricesFor(st, p.Code, p.Devices),
 			Wired:       map[string]bool{},
 		}
 		for _, c := range landingCurrencies {

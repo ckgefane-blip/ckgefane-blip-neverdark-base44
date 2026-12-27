@@ -86,6 +86,40 @@ func TestDevicePlanOrderUsesCataloguePrice(t *testing.T) {
 	}
 }
 
+// A price the owner enters in the console (device plan + currency) is what makes
+// that currency sellable; nothing is converted from another currency.
+func TestOwnerSetDevicePriceWiresCurrency(t *testing.T) {
+	r := newRig(t)
+	if _, err := r.svc.CreateOrder("acc1", "solo", "usdt", ""); err != ErrPayComingSoon {
+		t.Fatalf("before price: got %v, want ErrPayComingSoon", err)
+	}
+	if err := r.svc.UpdateSettings("owner", func(p *PaySettings) {
+		if p.Prices["solo"] == nil {
+			p.Prices["solo"] = map[string]int64{}
+		}
+		p.Prices["solo"]["USDT"] = 8000000
+	}); err != nil {
+		t.Fatalf("owner price rejected: %v", err)
+	}
+	o, err := r.svc.CreateOrder("acc1", "solo", "usdt", "")
+	if err != nil {
+		t.Fatalf("after price: %v", err)
+	}
+	if o.BaseMinor != 8000000 || o.Currency != "USDT" || o.Days != 30 {
+		t.Fatalf("order = base %d %s %d days, want 8000000 USDT 30 days", o.BaseMinor, o.Currency, o.Days)
+	}
+}
+
+func TestOwnerSetDevicePriceRejectsUnknownCurrency(t *testing.T) {
+	r := newRig(t)
+	err := r.svc.UpdateSettings("owner", func(p *PaySettings) {
+		p.Prices["solo"] = map[string]int64{"XAU": 100}
+	})
+	if err != ErrPayBadSettings {
+		t.Fatalf("got %v, want ErrPayBadSettings", err)
+	}
+}
+
 // The HTTP layer refuses an unwired billing period before any order exists.
 func TestOrderHTTPRefusesUnwiredPeriod(t *testing.T) {
 	r := newRig(t)

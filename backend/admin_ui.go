@@ -464,11 +464,117 @@ async function loadCodes(){
 async function genCodes(){ const r=await api('/admin/codes',{method:'POST',body:JSON.stringify({kind:document.getElementById('cKind').value,days:Number(document.getElementById('cDays').value),count:Number(document.getElementById('cCnt').value)})}); const d=await r.json(); await loadCodes(); document.getElementById('newCodes').textContent='COPY NOW (shown once):\n'+(d.codes||[]).join('\n'); }
 async function voidCode(id){ await api('/admin/codes/'+id+'/void',{method:'POST',body:'{}'}); loadCodes(); }
 
-async function loadSettings(){
-  const r = await api('/admin/settings'); if(!r.ok){ showLocked('settings', 'Locked ('+r.status+').'); return; } const s = await r.json();
-  document.getElementById('view-settings').innerHTML = '<div class="card"><div class="card-h"><span>Payment Details, Prices &amp; Caps</span><button class="btn" onclick="saveSettings()">Save &amp; Apply Now</button></div><textarea id="setJson" style="width:100%;height:360px;font-family:monospace">'+JSON.stringify(s,null,2)+'</textarea></div>';
+const SET_CUR = [{c:'RUB',dec:2},{c:'USD',dec:2},{c:'NGN',dec:2},{c:'USDT',dec:6}];
+const SET_WAYS = [{w:'usdt',cur:'USDT',scale:6,show:3},{w:'sbp',cur:'RUB',scale:2,show:2},{w:'ngn',cur:'NGN',scale:0,show:0}];
+const SET_DEV_PLANS = [{code:'solo',name:'Solo',devices:1},{code:'plus',name:'Plus',devices:3},{code:'family',name:'Family',devices:5},{code:'max',name:'Max',devices:10}];
+const SET_DUR_PLANS = [{code:'1m',name:'1 month'},{code:'3m',name:'3 months'},{code:'12m',name:'12 months'}];
+const SET_FIELDS = {
+  usdt: [['bybit_uid','Bybit UID']],
+  sbp: [['phone','Phone'],['bank','Bank'],['recipient','Recipient']],
+  ngn: [['bank','Bank name'],['account_number','Account number'],['account_name','Account name']]
+};
+let settingsRaw = null;
+
+// "149.99" -> minor units for the given scale; -1 when it is not a number.
+function setMinor(str, scale){
+  const s = String(str == null ? '' : str).trim().replace(',', '.');
+  if(!s) return 0;
+  if(!/^[0-9]+(\.[0-9]+)?$/.test(s)) return -1;
+  const parts = s.split('.');
+  const frac = ((parts[1] || '') + '0000000000').slice(0, scale);
+  return Number(parts[0]) * Math.pow(10, scale) + (scale ? Number(frac) : 0);
 }
-async function saveSettings(){ try{ const obj=JSON.parse(document.getElementById('setJson').value); const r=await api('/admin/settings',{method:'PUT',body:JSON.stringify(obj)}); if(!r.ok){ const e=await r.json(); alert(e.message||e.error); return; } alert('Settings applied!'); }catch(e){ alert('Invalid JSON: '+e); } }
+function setMajor(minor, scale, show){
+  if(!minor) return '';
+  return (minor / Math.pow(10, scale)).toFixed(show);
+}
+function setPriceInput(plan, key, minor, scale, show){
+  return '<input data-kind="price" data-plan="'+plan+'" data-key="'+key+'" data-scale="'+scale+'" value="'+setMajor(minor, scale, show)+'" placeholder="—" style="width:110px" inputmode="decimal" />';
+}
+
+async function loadSettings(){
+  const view = document.getElementById('view-settings');
+  const r = await api('/admin/settings');
+  if(!r.ok){ showLocked('settings', 'Could not load settings ('+r.status+').'); return; }
+  const s = await r.json();
+  settingsRaw = s;
+  const prices = s.prices || {};
+  const waysOn = s.waysOn || {};
+  const details = s.details || {};
+
+  let html = '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Prices</span><button class="btn" onclick="saveSettings()">Save &amp; Apply Now</button></div>'
+    + '<div class="subtitle" style="margin-bottom:10px">Enter the price in the currency itself (149.99 RUB, 3.00 USDT). Leave a field empty to keep a combination unpriced: the landing page then answers Coming Soon instead of selling it. Nothing is converted between currencies.</div>'
+    + '<table><thead><tr><th>Device plan</th>' + SET_CUR.map(c => '<th>'+c.c+'</th>').join('') + '</tr></thead><tbody>';
+  SET_DEV_PLANS.forEach(p => {
+    html += '<tr><td><b>'+p.name+'</b> · '+p.devices+' dev</td>' + SET_CUR.map(c => '<td>'+setPriceInput(p.code, c.c, (prices[p.code]||{})[c.c] || 0, c.dec, 2)+'</td>').join('') + '</tr>';
+  });
+  html += '</tbody></table>'
+    + '<div class="subtitle" style="margin:16px 0 8px">App duration plans (Flutter app): priced per payment way. A way can only be switched on when all three of its prices are set.</div>'
+    + '<table><thead><tr><th>Plan</th>' + SET_WAYS.map(w => '<th>'+w.cur+' · '+w.w+'</th>').join('') + '</tr></thead><tbody>';
+  SET_DUR_PLANS.forEach(p => {
+    html += '<tr><td><b>'+p.name+'</b></td>' + SET_WAYS.map(w => '<td>'+setPriceInput(p.code, w.w, (prices[p.code]||{})[w.w] || 0, w.scale, w.show)+'</td>').join('') + '</tr>';
+  });
+  html += '</tbody></table></div>';
+
+  html += '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Receiving details</span></div>'
+    + '<div class="subtitle" style="margin-bottom:10px">A method is offered to customers only when it is switched on here and its details are filled in. These are the exact details the order screen shows.</div>';
+  SET_WAYS.forEach(w => {
+    const d = details[w.w] || {};
+    html += '<div style="padding:10px 0;border-top:1px solid rgba(255,255,255,.07)">'
+      + '<label style="display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:8px"><input type="checkbox" data-way="'+w.w+'" '+(waysOn[w.w]?'checked':'')+' /> '+w.cur+' · '+w.w.toUpperCase()+'</label>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap">'
+      + SET_FIELDS[w.w].map(f => '<label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)">'+f[1]+'<input data-detail="'+w.w+'" data-field="'+f[0]+'" value="'+(d[f[0]]||'')+'" style="min-width:200px" /></label>').join('')
+      + '</div></div>';
+  });
+  html += '</div>';
+
+  html += '<div class="card"><div class="card-h"><span>Order window &amp; caps</span></div><div style="display:flex;gap:14px;flex-wrap:wrap">'
+    + '<label style="font-size:12px;color:var(--muted)">Payment window (min)<input id="setWindow" type="number" value="'+(s.windowMin||60)+'" style="width:100px" /></label>'
+    + '<label style="font-size:12px;color:var(--muted)">Extend window (min)<input id="setExtend" type="number" value="'+(s.extendMin||30)+'" style="width:100px" /></label>'
+    + '<label style="font-size:12px;color:var(--muted)">Claimed hold (hours)<input id="setHold" type="number" value="'+(s.claimedHoldHours||72)+'" style="width:100px" /></label>'
+    + SET_WAYS.map(w => '<label style="font-size:12px;color:var(--muted)">Daily cap '+w.w.toUpperCase()+'<input data-cap="'+w.w+'" type="number" value="'+((s.dailyCapOrders||{})[w.w]||0)+'" style="width:100px" /></label>').join('')
+    + '</div></div>';
+  view.innerHTML = html;
+}
+
+async function saveSettings(){
+  if(!settingsRaw){ return; }
+  const next = JSON.parse(JSON.stringify(settingsRaw));
+  next.prices = next.prices || {};
+  next.waysOn = next.waysOn || {};
+  next.details = next.details || {};
+  next.dailyCapOrders = next.dailyCapOrders || {};
+  let bad = '';
+  document.querySelectorAll('#view-settings input[data-kind="price"]').forEach(inp => {
+    const plan = inp.dataset.plan, key = inp.dataset.key, scale = Number(inp.dataset.scale);
+    const v = setMinor(inp.value, scale);
+    if(v < 0){ bad = bad || (plan + ' ' + key); return; }
+    next.prices[plan] = next.prices[plan] || {};
+    if(v > 0){ next.prices[plan][key] = v; } else { delete next.prices[plan][key]; }
+  });
+  if(bad){ alert('Not a valid price: ' + bad); return; }
+  document.querySelectorAll('#view-settings input[data-way]').forEach(inp => { next.waysOn[inp.dataset.way] = inp.checked; });
+  document.querySelectorAll('#view-settings input[data-detail]').forEach(inp => {
+    const way = inp.dataset.detail, f = inp.dataset.field;
+    next.details[way] = next.details[way] || {};
+    const val = inp.value.trim();
+    if(val){ next.details[way][f] = val; } else { delete next.details[way][f]; }
+  });
+  document.querySelectorAll('#view-settings input[data-cap]').forEach(inp => {
+    next.dailyCapOrders[inp.dataset.cap] = Number(inp.value) || 0;
+  });
+  const w = Number(document.getElementById('setWindow').value);
+  const e = Number(document.getElementById('setExtend').value);
+  const h = Number(document.getElementById('setHold').value);
+  if(w > 0) next.windowMin = w;
+  if(e >= 0) next.extendMin = e;
+  if(h > 0) next.claimedHoldHours = h;
+  const r = await api('/admin/settings', {method:'PUT', body: JSON.stringify(next)});
+  if(!r.ok){ const err = await r.json().catch(() => ({})); alert(err.message || err.error || 'Save failed'); return; }
+  settingsRaw = await r.json();
+  alert('Settings applied.');
+  loadSettings();
+}
 
 function loadAudit(){
   if(!secret){ showLocked('audit'); return; }

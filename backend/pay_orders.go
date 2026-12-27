@@ -1024,11 +1024,25 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 		return ErrPayBadSettings
 	}
 	for plan, m := range c.Prices {
-		if _, ok := payPlanDays[plan]; !ok {
-			return ErrPayBadSettings
+		// Device-tier plans are priced per currency (RUB/USD/NGN/USDT); the legacy
+		// duration plans are priced per payment way (usdt/sbp/ngn).
+		_, isDevicePlan := landingPricePlan(plan)
+		if !isDevicePlan {
+			if _, ok := payPlanDays[plan]; !ok {
+				return ErrPayBadSettings
+			}
 		}
-		for way, v := range m {
-			if _, ok := payWays[way]; !ok || v < 0 {
+		for key, v := range m {
+			if v < 0 {
+				return ErrPayBadSettings
+			}
+			if isDevicePlan {
+				if _, ok := landingCurrency(key); !ok {
+					return ErrPayBadSettings
+				}
+				continue
+			}
+			if _, ok := payWays[key]; !ok {
 				return ErrPayBadSettings
 			}
 		}
