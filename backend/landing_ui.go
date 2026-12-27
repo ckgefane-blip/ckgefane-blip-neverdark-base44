@@ -466,6 +466,31 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
   box-shadow:0 12px 32px rgba(0,0,0,.7);
 }
 
+/* Story sections: problem, how it works, Ghost Split, closing CTA */
+.story{margin:0 0 68px}
+.prob-grid,.steps-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.prob-card,.step-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:22px}
+.prob-tag{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--gold)}
+.prob-card h3,.step-card h3{font-size:16px;font-weight:700;margin:10px 0 6px}
+.prob-card p,.step-card p{font-size:13px;color:var(--muted);line-height:1.6}
+.step-num{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;background:rgba(79,216,235,.12);border:1px solid rgba(79,216,235,.35);color:var(--gold-hi);margin-bottom:4px}
+.ghost-wrap{display:grid;grid-template-columns:1fr 1fr;gap:30px;align-items:center}
+.ghost-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:20px}
+.ghost-card svg{width:100%;height:auto;display:block}
+.ghost-state{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:12.5px;color:var(--muted)}
+.ghost-badge{background:rgba(79,216,235,.14);border:1px solid rgba(79,216,235,.4);color:var(--gold-hi);border-radius:999px;padding:5px 12px;font-weight:700;font-size:12px;white-space:nowrap}
+.lanes{display:grid;gap:10px;margin-top:22px}
+.lane{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:13px 16px}
+.lane b{display:block;font-size:13.5px}
+.lane small{display:block;font-size:11.5px;color:var(--muted)}
+.lane .tag{margin-left:auto;font-size:10.5px;font-weight:800;letter-spacing:.06em;border-radius:999px;padding:4px 10px;white-space:nowrap}
+.tag-p{background:rgba(79,216,235,.14);color:var(--gold-hi);border:1px solid rgba(79,216,235,.4)}
+.tag-d{background:rgba(255,255,255,.06);color:var(--text);border:1px solid rgba(255,255,255,.18)}
+.final-cta{text-align:center;padding:60px 24px;margin:0 0 24px;border-radius:24px;border:1px solid var(--border);background:radial-gradient(circle at 50% 0%, rgba(79,216,235,.16), transparent 65%), var(--card)}
+.final-cta h2{font-size:clamp(28px,4vw,44px);font-weight:800;max-width:720px;margin:0 auto 10px}
+.final-cta p{color:var(--muted);font-size:15px}
+.final-cta .row{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+@media(max-width:960px){.prob-grid,.steps-grid,.ghost-wrap{grid-template-columns:1fr}}
 @media (max-width:960px){
   .hero-grid,.download-banner,.adv-grid{grid-template-columns:1fr}
   .pricing-grid,.assure{grid-template-columns:repeat(2,1fr)}
@@ -490,8 +515,9 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
       <span>NEVERDARK.</span>
     </a>
     <nav class="nav-links">
-      <a href="#features" data-i18n="nav_features">Features</a>
+      <a href="#how" data-i18n="nav_how">How it works</a>
       <a href="#security" data-i18n="nav_security">Security</a>
+      <a href="#ghost" data-i18n="nav_ghost">Ghost Split</a>
       <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
       <a href="#download" data-i18n="nav_download">Download</a>
       <a href="#faq" data-i18n="nav_faq">FAQ</a>
@@ -595,6 +621,58 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     </div>
   </section>
 
+  <!-- PROBLEM -->
+  <section id="problem" class="story">
+    <div class="sec-head">
+      <div class="pill"><span class="pill-dot"></span> <span data-i18n="prob_eyebrow">Sound familiar?</span></div>
+      <h2 data-i18n="prob_h2">Most VPNs fail exactly when you need them</h2>
+      <p data-i18n="prob_sub">Connections get blocked, slowed down, or break the apps you rely on every day. NEVERDARK is built to avoid all three.</p>
+    </div>
+    <div class="prob-grid">
+      <div class="prob-card">
+        <span class="prob-tag" data-i18n="prob_1_tag">PROBLEM 01</span>
+        <h3 data-i18n="prob_1_h">They get blocked</h3>
+        <p data-i18n="prob_1_p">Traditional VPN protocols have a clear signature, which makes them easy for network filters to spot and cut off.</p>
+      </div>
+      <div class="prob-card">
+        <span class="prob-tag" data-i18n="prob_2_tag">PROBLEM 02</span>
+        <h3 data-i18n="prob_2_h">They break your daily apps</h3>
+        <p data-i18n="prob_2_p">Banking, delivery and government services often refuse to work through a VPN, so you end up switching it off again and again.</p>
+      </div>
+      <div class="prob-card">
+        <span class="prob-tag" data-i18n="prob_3_tag">PROBLEM 03</span>
+        <h3 data-i18n="prob_3_h">They want to know who you are</h3>
+        <p data-i18n="prob_3_p">Email, phone number, payment profile. Your privacy tool ends up holding more about you than anyone else.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section id="how" class="story">
+    <div class="sec-head">
+      <div class="pill"><span class="pill-dot"></span> <span data-i18n="how_eyebrow">How it works</span></div>
+      <h2 data-i18n="how_h2">Connected in under a minute</h2>
+      <p data-i18n="how_sub">Three steps. No sign-up form, no password, no waiting for an email.</p>
+    </div>
+    <div class="steps-grid">
+      <div class="step-card">
+        <div class="step-num">1</div>
+        <h3 data-i18n="step_1_h">Install</h3>
+        <p data-i18n="step_1_p">Download the app from this page. No store account needed.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">2</div>
+        <h3 data-i18n="step_2_h">Get your key</h3>
+        <p data-i18n="step_2_p">Create an Account Key inside the app. That key is your whole account.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">3</div>
+        <h3 data-i18n="step_3_h">Tap connect</h3>
+        <p data-i18n="step_3_p">One big button, and you are protected. Leave the location on Automatic and the app picks a live server for you.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- 5 FEATURE CARDS -->
   <section id="features" class="features-strip">
     <div class="feat-card">
@@ -662,6 +740,58 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
         <h3 data-i18n="adv6_t">Direct Crypto, SBP &amp; NGN</h3>
         <p data-i18n="adv6_d">Subscribe directly using USDT (Bybit UID), Russian SBP fast transfer, or NGN bank transfer with unique amount matching — avoiding intrusive third-party ad-tracking payment gateways.</p>
       </div>
+    </div>
+  </section>
+
+  <!-- GHOST SPLIT -->
+  <section id="ghost" class="story">
+    <div class="ghost-wrap">
+      <div>
+        <div class="pill"><span class="pill-dot"></span> <span data-i18n="gs_eyebrow">Ghost Split</span></div>
+        <h2 style="margin:12px 0 10px" data-i18n="gs_h2">Two worlds, one tap</h2>
+        <p style="color:var(--muted);font-size:14.5px" data-i18n="gs_p">Some apps work best outside a VPN, like banking, government services and delivery. Ghost Split sends them straight through and routes the rest through the tunnel. Set it once and forget it.</p>
+        <div style="margin-top:20px">
+          <button class="btn-gold" onclick="openCheckoutModal()" data-i18n="cta_primary">Subscribe &amp; Download →</button>
+        </div>
+      </div>
+      <div class="ghost-card">
+        <svg viewBox="0 0 560 420" role="img" aria-label="Ghost Split routing diagram">
+          <defs><radialGradient id="gsGlow"><stop offset="0" stop-color="#4FD8EB" stop-opacity=".5"/><stop offset="1" stop-color="#4FD8EB" stop-opacity="0"/></radialGradient></defs>
+          <path d="M110,215 L170,215" stroke="#4FD8EB" stroke-width="3" fill="none" stroke-linecap="round"/>
+          <path d="M250,215 C310,215 320,95 380,95" stroke="#4FD8EB" stroke-width="3" fill="none" stroke-linecap="round"/>
+          <path d="M250,215 C310,215 320,335 380,335" stroke="#E8F3F6" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray="7 7"/>
+          <rect x="30" y="170" width="80" height="90" rx="18" fill="#12100E" stroke="#2A3A3E" stroke-width="2"/>
+          <path d="M70,196 v14" stroke="#E8F3F6" stroke-width="4" stroke-linecap="round"/>
+          <path d="M60,208a14 14 0 1 0 20 0" stroke="#E8F3F6" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <text x="70" y="284" text-anchor="middle" font-size="12" fill="#A79E8E">Your phone</text>
+          <circle cx="210" cy="215" r="70" fill="url(#gsGlow)"/>
+          <circle cx="210" cy="215" r="40" fill="#4FD8EB"/>
+          <circle cx="210" cy="215" r="50" fill="none" stroke="#4FD8EB" stroke-opacity=".4"/>
+          <path d="M210,236 V219 M210,219 L194,198 M210,219 L226,198" fill="none" stroke="#0A1A1E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="210" y="292" text-anchor="middle" font-size="13" font-weight="700" fill="#F6F3EC">Ghost Split</text>
+          <rect x="255" y="142" width="120" height="26" rx="13" fill="#12100E" stroke="#4FD8EB" stroke-opacity=".6"/>
+          <text x="315" y="159" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4FD8EB">Encrypted tunnel</text>
+          <rect x="255" y="262" width="120" height="26" rx="13" fill="#12100E" stroke="#8A8378" stroke-opacity=".7"/>
+          <text x="315" y="279" text-anchor="middle" font-size="11.5" font-weight="600" fill="#F6F3EC">Direct route</text>
+          <rect x="380" y="45" width="170" height="100" rx="18" fill="#12100E" stroke="#4FD8EB" stroke-width="2"/>
+          <text x="465" y="85" text-anchor="middle" font-size="15" font-weight="700" fill="#F6F3EC">Open internet</text>
+          <text x="465" y="106" text-anchor="middle" font-size="12" fill="#A79E8E">Social · News · Video</text>
+          <rect x="415" y="116" width="100" height="16" rx="8" fill="#4FD8EB" fill-opacity=".16"/>
+          <text x="465" y="128" text-anchor="middle" font-size="10" font-weight="700" fill="#A8F1F8">PROTECTED</text>
+          <rect x="380" y="285" width="170" height="100" rx="18" fill="#12100E" stroke="#8A8378" stroke-width="2"/>
+          <text x="465" y="325" text-anchor="middle" font-size="15" font-weight="700" fill="#F6F3EC">Local services</text>
+          <text x="465" y="346" text-anchor="middle" font-size="12" fill="#A79E8E">Banks · Gov · Delivery</text>
+          <rect x="415" y="356" width="100" height="16" rx="8" fill="#F6F3EC" fill-opacity=".08"/>
+          <text x="465" y="368" text-anchor="middle" font-size="10" font-weight="700" fill="#F6F3EC">WORKS AS NORMAL</text>
+        </svg>
+        <div class="ghost-state"><span class="ghost-badge" data-i18n="gs_on">Ghost Split ON</span><span data-i18n="gs_hint_on">Local apps work as normal. Everything else stays protected.</span></div>
+      </div>
+    </div>
+    <div class="lanes">
+      <div class="lane"><span style="color:var(--gold)">&#9679;</span><div><b data-i18n="lane_1_h">Social, news, streaming</b><small data-i18n="lane_1_s">Foreign and restricted content</small></div><span class="tag tag-p" data-i18n="tag_protected">Protected</span></div>
+      <div class="lane"><span style="color:var(--muted)">&#9679;</span><div><b data-i18n="lane_2_h">Banking and payments</b><small data-i18n="lane_2_s">Local financial apps</small></div><span class="tag tag-d" data-i18n="tag_direct">Direct</span></div>
+      <div class="lane"><span style="color:var(--muted)">&#9679;</span><div><b data-i18n="lane_3_h">Government and delivery</b><small data-i18n="lane_3_s">Local services and domains</small></div><span class="tag tag-d" data-i18n="tag_direct">Direct</span></div>
+      <div class="lane"><span style="color:var(--gold)">&#9679;</span><div><b data-i18n="lane_4_h">Everything else</b><small data-i18n="lane_4_s">Encrypted and private</small></div><span class="tag tag-p" data-i18n="tag_protected">Protected</span></div>
     </div>
   </section>
 
@@ -766,6 +896,15 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     </div>
     <div class="faq-list" id="faqList"></div>
   </section>
+  <!-- CLOSING CTA -->
+  <section class="final-cta">
+    <h2 data-i18n="final_h2">Privacy shouldn't be a privilege.</h2>
+    <p data-i18n="final_sub">Install, create your key, connect. It takes less than a minute.</p>
+    <div class="row">
+      <button class="btn-gold" onclick="openCheckoutModal()" data-i18n="cta_primary">Subscribe &amp; Download →</button>
+      <a href="https://t.me/neverdark_vpn" class="btn-outline" rel="noopener" data-i18n="cta_tg">Join our Telegram</a>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -775,7 +914,8 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
       <span>NEVERDARK.</span>
     </div>
     <div class="footer-links">
-      <a href="#features" data-i18n="nav_features">Features</a>
+      <a href="#how" data-i18n="nav_how">How it works</a>
+      <a href="#ghost" data-i18n="nav_ghost">Ghost Split</a>
       <a href="#security" data-i18n="nav_security">Security</a>
       <a href="#pricing" data-i18n="nav_pricing">Pricing</a>
       <a href="#download" data-i18n="nav_download">Download</a>
@@ -954,7 +1094,26 @@ const I18N = {
     modal_paid:"✓ I've Sent Payment", modal_back:'← Choose Another Plan / Method',
     sup_title:'NEVERDARK Support', sup_desc:'Need help activating your Account Key, confirming a payment, or installing the APK?',
     toast_ios:'iOS build is in TestFlight review — use your Account Key once released.',
-    toast_win:'Windows desktop client coming soon — Android APK is live now!'
+    toast_win:'Windows desktop client coming soon — Android APK is live now!',
+    nav_how:'How it works', nav_ghost:'Ghost Split', cta_tg:'Join our Telegram',
+    prob_eyebrow:'Sound familiar?', prob_h2:'Most VPNs fail exactly when you need them',
+    prob_sub:'Connections get blocked, slowed down, or break the apps you rely on every day. NEVERDARK is built to avoid all three.',
+    prob_1_tag:'PROBLEM 01', prob_1_h:'They get blocked', prob_1_p:'Traditional VPN protocols have a clear signature, which makes them easy for network filters to spot and cut off.',
+    prob_2_tag:'PROBLEM 02', prob_2_h:'They break your daily apps', prob_2_p:'Banking, delivery and government services often refuse to work through a VPN, so you end up switching it off again and again.',
+    prob_3_tag:'PROBLEM 03', prob_3_h:'They want to know who you are', prob_3_p:'Email, phone number, payment profile. Your privacy tool ends up holding more about you than anyone else.',
+    how_eyebrow:'How it works', how_h2:'Connected in under a minute', how_sub:'Three steps. No sign-up form, no password, no waiting for an email.',
+    step_1_h:'Install', step_1_p:'Download the app from this page. No store account needed.',
+    step_2_h:'Get your key', step_2_p:'Create an Account Key inside the app. That key is your whole account.',
+    step_3_h:'Tap connect', step_3_p:'One big button, and you are protected. Leave the location on Automatic and the app picks a live server for you.',
+    gs_eyebrow:'Ghost Split', gs_h2:'Two worlds, one tap',
+    gs_p:'Some apps work best outside a VPN, like banking, government services and delivery. Ghost Split sends them straight through and routes the rest through the tunnel. Set it once and forget it.',
+    gs_on:'Ghost Split ON', gs_hint_on:'Local apps work as normal. Everything else stays protected.',
+    lane_1_h:'Social, news, streaming', lane_1_s:'Foreign and restricted content',
+    lane_2_h:'Banking and payments', lane_2_s:'Local financial apps',
+    lane_3_h:'Government and delivery', lane_3_s:'Local services and domains',
+    lane_4_h:'Everything else', lane_4_s:'Encrypted and private',
+    tag_protected:'Protected', tag_direct:'Direct',
+    final_h2:"Privacy shouldn't be a privilege.", final_sub:'Install, create your key, connect. It takes less than a minute.'
   },
   ru: {
     nav_features:'Функции', nav_security:'Защита', nav_pricing:'Тарифы', nav_download:'Скачать', nav_faq:'FAQ', nav_support:'Поддержка',
@@ -1016,7 +1175,26 @@ const I18N = {
     modal_paid:'✓ Я оплатил(а)', modal_back:'← Выбрать другой тариф / способ',
     sup_title:'Поддержка NEVERDARK', sup_desc:'Нужна помощь с активацией ключа, подтверждением оплаты или установкой APK?',
     toast_ios:'Версия для iOS проходит проверку TestFlight — ваш ключ подойдёт после релиза.',
-    toast_win:'Клиент для Windows скоро выйдет — сейчас доступен Android APK!'
+    toast_win:'Клиент для Windows скоро выйдет — сейчас доступен Android APK!',
+    nav_how:'Как это работает', nav_ghost:'Ghost Split', cta_tg:'Наш Telegram',
+    prob_eyebrow:'Знакомо?', prob_h2:'Обычные VPN подводят в самый нужный момент',
+    prob_sub:'Соединения блокируются, замедляются или ломают нужные каждый день приложения. NEVERDARK создан, чтобы избежать всех трёх проблем.',
+    prob_1_tag:'ПРОБЛЕМА 01', prob_1_h:'Их блокируют', prob_1_p:'У классических VPN-протоколов заметная сигнатура, поэтому сетевые фильтры легко их распознают и обрывают.',
+    prob_2_tag:'ПРОБЛЕМА 02', prob_2_h:'Они ломают локальные приложения', prob_2_p:'Банки, доставка и госуслуги часто не работают через VPN, и вам приходится постоянно его выключать.',
+    prob_3_tag:'ПРОБЛЕМА 03', prob_3_h:'Они собирают ваши данные', prob_3_p:'Почта, телефон, платёжный профиль. В итоге сервис приватности знает о вас больше остальных.',
+    how_eyebrow:'Как это работает', how_h2:'Подключение меньше чем за минуту', how_sub:'Три шага. Без анкет, паролей и ожидания писем.',
+    step_1_h:'Установите', step_1_p:'Скачайте приложение прямо с этой страницы. Магазины приложений не нужны.',
+    step_2_h:'Получите ключ', step_2_p:'Создайте Account Key внутри приложения. Этот ключ и есть ваш аккаунт.',
+    step_3_h:'Нажмите «Подключить»', step_3_p:'Одна кнопка — и вы под защитой. Оставьте локацию «Автоматически», чтобы приложение само выбрало быстрый сервер.',
+    gs_eyebrow:'Ghost Split', gs_h2:'Два мира в одном касании',
+    gs_p:'Банки, госуслуги и доставка лучше работают без VPN. Ghost Split направляет их напрямую, а всё остальное — через защищённый туннель.',
+    gs_on:'Ghost Split ВКЛ', gs_hint_on:'Локальные приложения работают как обычно. Остальное защищено.',
+    lane_1_h:'Соцсети, новости, видео', lane_1_s:'Зарубежные и ограниченные ресурсы',
+    lane_2_h:'Банки и платежи', lane_2_s:'Локальные финансовые приложения',
+    lane_3_h:'Госуслуги и доставка', lane_3_s:'Местные сервисы и домены',
+    lane_4_h:'Всё остальное', lane_4_s:'Зашифровано и приватно',
+    tag_protected:'Защищено', tag_direct:'Напрямую',
+    final_h2:'Приватность не должна быть привилегией.', final_sub:'Установите приложение, создайте ключ и подключайтесь меньше чем за минуту.'
   },
   es: {
     nav_features:'Funciones', nav_security:'Seguridad', nav_pricing:'Precios', nav_download:'Descargar', nav_faq:'FAQ', nav_support:'Soporte',
@@ -1077,7 +1255,26 @@ const I18N = {
     modal_copy_dest:'Copiar Datos', modal_copy_amt:'Copiar Monto', modal_note:'Tu UID de Bybit o referencia bancaria',
     modal_paid:'✓ Ya Pagué', modal_back:'← Elegir otro plan / método',
     sup_title:'Soporte NEVERDARK', sup_desc:'¿Necesitas ayuda con tu clave, pago o instalación de la APK?',
-    toast_ios:'La versión iOS está en revisión TestFlight.', toast_win:'Cliente Windows próximamente — ¡Android APK ya disponible!'
+    toast_ios:'La versión iOS está en revisión TestFlight.', toast_win:'Cliente Windows próximamente — ¡Android APK ya disponible!',
+    nav_how:'Cómo funciona', nav_ghost:'Ghost Split', cta_tg:'Únete a Telegram',
+    prob_eyebrow:'¿Te suena?', prob_h2:'La mayoría de las VPN fallan justo cuando las necesitas',
+    prob_sub:'Las conexiones se bloquean, se ralentizan o rompen las apps que usas a diario. NEVERDARK está hecho para evitar las tres cosas.',
+    prob_1_tag:'PROBLEMA 01', prob_1_h:'Las bloquean', prob_1_p:'Los protocolos VPN clásicos dejan una firma clara que los filtros de red detectan y cortan con facilidad.',
+    prob_2_tag:'PROBLEMA 02', prob_2_h:'Rompen tus apps del día a día', prob_2_p:'Bancos, entregas y servicios públicos suelen fallar con VPN, así que acabas apagándola una y otra vez.',
+    prob_3_tag:'PROBLEMA 03', prob_3_h:'Quieren saber quién eres', prob_3_p:'Correo, teléfono, perfil de pago. Tu herramienta de privacidad acaba sabiendo más de ti que nadie.',
+    how_eyebrow:'Cómo funciona', how_h2:'Conectado en menos de un minuto', how_sub:'Tres pasos. Sin formularios, sin contraseña y sin esperar correos.',
+    step_1_h:'Instala', step_1_p:'Descarga la app desde esta página. No necesitas cuenta de tienda.',
+    step_2_h:'Obtén tu clave', step_2_p:'Crea una Account Key dentro de la app. Esa clave es toda tu cuenta.',
+    step_3_h:'Pulsa conectar', step_3_p:'Un botón y estarás protegido. Deja la ubicación en Automático y la app elige un servidor activo.',
+    gs_eyebrow:'Ghost Split', gs_h2:'Dos mundos, un toque',
+    gs_p:'Algunas apps funcionan mejor fuera de la VPN, como bancos, servicios públicos y entregas. Ghost Split las envía directas y el resto por el túnel. Configúralo una vez y olvídate.',
+    gs_on:'Ghost Split ACTIVO', gs_hint_on:'Las apps locales funcionan normal. Todo lo demás sigue protegido.',
+    lane_1_h:'Redes, noticias, streaming', lane_1_s:'Contenido extranjero y restringido',
+    lane_2_h:'Banca y pagos', lane_2_s:'Apps financieras locales',
+    lane_3_h:'Servicios públicos y entregas', lane_3_s:'Servicios y dominios locales',
+    lane_4_h:'Todo lo demás', lane_4_s:'Cifrado y privado',
+    tag_protected:'Protegido', tag_direct:'Directo',
+    final_h2:'La privacidad no debería ser un privilegio.', final_sub:'Instala, crea tu clave y conecta. Menos de un minuto.'
   },
   fr: {
     nav_features:'Fonctions', nav_security:'Sécurité', nav_pricing:'Tarifs', nav_download:'Télécharger', nav_faq:'FAQ', nav_support:'Support',
@@ -1138,7 +1335,26 @@ const I18N = {
     modal_copy_dest:'Copier Détails', modal_copy_amt:'Copier Montant', modal_note:'Votre UID Bybit ou référence bancaire',
     modal_paid:'✓ Paiement Envoyé', modal_back:'← Changer d’offre',
     sup_title:'Support NEVERDARK', sup_desc:'Besoin d’aide pour votre clé, paiement ou APK ?',
-    toast_ios:'Version iOS en cours de validation TestFlight.', toast_win:'Client Windows bientôt disponible.'
+    toast_ios:'Version iOS en cours de validation TestFlight.', toast_win:'Client Windows bientôt disponible.',
+    nav_how:'Fonctionnement', nav_ghost:'Ghost Split', cta_tg:'Rejoindre Telegram',
+    prob_eyebrow:'Ça vous dit quelque chose ?', prob_h2:'La plupart des VPN lâchent quand vous en avez besoin',
+    prob_sub:'Connexions bloquées, ralenties ou applications quotidiennes cassées. NEVERDARK évite ces trois pièges.',
+    prob_1_tag:'PROBLÈME 01', prob_1_h:'Ils sont bloqués', prob_1_p:'Les protocoles VPN classiques ont une signature visible, facilement coupée par les filtres.',
+    prob_2_tag:'PROBLÈME 02', prob_2_h:'Ils cassent vos apps locales', prob_2_p:'Banques, livraisons et services publics refusent souvent le VPN, vous le coupez sans arrêt.',
+    prob_3_tag:'PROBLÈME 03', prob_3_h:'Ils veulent savoir qui vous êtes', prob_3_p:'E-mail, téléphone, profil bancaire : votre outil de confidentialité en sait trop sur vous.',
+    how_eyebrow:'Fonctionnement', how_h2:'Connecté en moins d’une minute', how_sub:'Trois étapes. Sans formulaire ni mot de passe.',
+    step_1_h:'Installer', step_1_p:'Téléchargez l’app depuis cette page. Aucun compte de store requis.',
+    step_2_h:'Obtenir votre clé', step_2_p:'Créez une Account Key dans l’app. Cette clé est tout votre compte.',
+    step_3_h:'Appuyer sur connecter', step_3_p:'Un seul bouton et vous êtes protégé. Laissez la localisation sur Automatique.',
+    gs_eyebrow:'Ghost Split', gs_h2:'Deux mondes, un geste',
+    gs_p:'Certaines apps fonctionnent mieux hors VPN : banques, services publics, livraisons. Ghost Split les fait passer en direct et protège le reste.',
+    gs_on:'Ghost Split ACTIVÉ', gs_hint_on:'Les apps locales fonctionnent normalement. Le reste reste protégé.',
+    lane_1_h:'Réseaux, actus, streaming', lane_1_s:'Contenu étranger et restreint',
+    lane_2_h:'Banque et paiements', lane_2_s:'Apps financières locales',
+    lane_3_h:'Services publics et livraisons', lane_3_s:'Services et domaines locaux',
+    lane_4_h:'Tout le reste', lane_4_s:'Chiffré et privé',
+    tag_protected:'Protégé', tag_direct:'Direct',
+    final_h2:'La confidentialité ne devrait pas être un privilège.', final_sub:'Installez, créez votre clé, connectez-vous. Moins d’une minute.'
   },
   tr: {
     nav_features:'Özellikler', nav_security:'Güvenlik', nav_pricing:'Fiyatlar', nav_download:'İndir', nav_faq:'SSS', nav_support:'Destek',
@@ -1199,7 +1415,26 @@ const I18N = {
     modal_copy_dest:'Bilgileri Kopyala', modal_copy_amt:'Tutarı Kopyala', modal_note:'Bybit UID veya banka referansı',
     modal_paid:'✓ Ödemeyi Gönderdim', modal_back:'← Başka Plan Seç',
     sup_title:'NEVERDARK Destek', sup_desc:'Hesap anahtarı, ödeme onayı veya APK kurulumu için yardım mı gerekiyor?',
-    toast_ios:'iOS sürümü TestFlight incelemesinde.', toast_win:'Windows istemcisi yakında — Android APK yayında!'
+    toast_ios:'iOS sürümü TestFlight incelemesinde.', toast_win:'Windows istemcisi yakında — Android APK yayında!',
+    nav_how:'Nasıl çalışır', nav_ghost:'Ghost Split', cta_tg:'Telegram’a katıl',
+    prob_eyebrow:'Tanıdık geldi mi?', prob_h2:'Çoğu VPN tam ihtiyacınız olduğunda çöker',
+    prob_sub:'Bağlantılar engellenir, yavaşlatılır veya her gün kullandığınız uygulamaları bozar. NEVERDARK üçünü de önlemek için tasarlandı.',
+    prob_1_tag:'SORUN 01', prob_1_h:'Engelleniyorlar', prob_1_p:'Klasik VPN protokolleri belirgin bir imza bırakır; ağ filtreleri onları kolayca görüp keser.',
+    prob_2_tag:'SORUN 02', prob_2_h:'Günlük uygulamalarınızı bozuyorlar', prob_2_p:'Bankalar, kargo ve kamu servisleri VPN ile çalışmayı reddeder; sürekli açıp kapatırsınız.',
+    prob_3_tag:'SORUN 03', prob_3_h:'Kim olduğunuzu bilmek istiyorlar', prob_3_p:'E-posta, telefon, ödeme profili. Gizlilik aracınız sizi herkesten çok tanır.',
+    how_eyebrow:'Nasıl çalışır', how_h2:'Bir dakikadan kısa sürede bağlanın', how_sub:'Üç adım. Form yok, şifre yok, e-posta bekleme yok.',
+    step_1_h:'Kur', step_1_p:'Uygulamayı bu sayfadan indirin. Mağaza hesabı gerekmez.',
+    step_2_h:'Anahtarını al', step_2_p:'Uygulama içinde Account Key oluşturun. Bu anahtar tüm hesabınızdır.',
+    step_3_h:'Bağlan’a dokun', step_3_p:'Tek düğme ve korunuyorsunuz. Konumu Otomatik bırakın, uygulama canlı sunucu seçsin.',
+    gs_eyebrow:'Ghost Split', gs_h2:'İki dünya, tek dokunuş',
+    gs_p:'Bazı uygulamalar VPN dışında daha iyi çalışır: bankalar, kamu servisleri, kargo. Ghost Split onları doğrudan gönderir, gerisini tünelden geçirir.',
+    gs_on:'Ghost Split AÇIK', gs_hint_on:'Yerel uygulamalar normal çalışır. Geri kalan her şey korunur.',
+    lane_1_h:'Sosyal, haber, video', lane_1_s:'Yabancı ve kısıtlı içerik',
+    lane_2_h:'Bankacılık ve ödemeler', lane_2_s:'Yerel finans uygulamaları',
+    lane_3_h:'Kamu ve kargo', lane_3_s:'Yerel servisler ve alan adları',
+    lane_4_h:'Geri kalan her şey', lane_4_s:'Şifreli ve özel',
+    tag_protected:'Korumalı', tag_direct:'Doğrudan',
+    final_h2:'Gizlilik bir ayrıcalık olmamalı.', final_sub:'Kurun, anahtarınızı oluşturun, bağlanın. Bir dakikadan kısa sürer.'
   }
 };
 
