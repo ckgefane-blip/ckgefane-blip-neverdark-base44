@@ -10,12 +10,12 @@ import (
 
 func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	srv, accA, accB, _, _ := newWU6Env(t)
-	if err := srv.paySvc.UpdateSettings("owner", func(p *PaySettings) {
-		p.TierPrices = map[int]map[string]map[string]int64{
-			3: {"1m": {"usdt": 6500000}},
-		}
-	}); err != nil {
-		t.Fatal(err)
+	// The sold product: SBP, one month, table prices.
+	srv.paySvc.st.Settings.WaysOn["sbp"] = true
+	srv.paySvc.st.Settings.Details["sbp"] = map[string]string{"phone": "+70000000001", "bank": "Test", "recipient": "Test"}
+	srv.paySvc.st.Settings.Prices["1m"]["sbp"] = 14999
+	srv.paySvc.st.Settings.TierPrices = map[int]map[string]map[string]int64{
+		3: {"1m": {"sbp": 35999}},
 	}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
@@ -39,18 +39,21 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || len(card.Tiers) != 4 {
 		t.Fatalf("expected 200 with 4 tiers, got %d tiers=%d", resp.StatusCode, len(card.Tiers))
 	}
-	if got := card.TierPrices["3"]["1m"]["usdt"]; got != "6.500" {
-		t.Fatalf("expected tierPrices[3][1m][usdt]=6.500, got %q", got)
+	if got := card.TierPrices["3"]["1m"]["sbp"]; got != "359.99" {
+		t.Fatalf("expected tierPrices[3][1m][sbp]=359.99 from the price table, got %q", got)
 	}
-	if _, ok := card.Ways["usdt"]; !ok {
-		t.Fatal("expected enabled usdt way in unified catalog")
+	if _, ok := card.Ways["sbp"]; !ok {
+		t.Fatal("expected the sbp way in the unified catalog")
+	}
+	if _, ok := card.Ways["usdt"]; ok {
+		t.Fatal("only SBP is sold: usdt must not be offered")
 	}
 	if _, ok := card.Ways["ngn"]; ok {
 		t.Fatal("disabled ngn way must not be offered")
 	}
 
 	// 4. Invalid device limit rejected.
-	badBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 99})
+	badBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "sbp", "devices": 99})
 	badReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(badBody))
 	badReq.Header.Set("X-Account-Key", accA.Key)
 	badResp, _ := ts.Client().Do(badReq)
@@ -60,7 +63,7 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	}
 
 	// Unconfigured multi-device tier (devices=10) must fail closed (409) instead of charging flat price.
-	missBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 10})
+	missBody, _ := json.Marshal(map[string]any{"plan": "1m", "way": "sbp", "devices": 10})
 	missReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(missBody))
 	missReq.Header.Set("X-Account-Key", accA.Key)
 	missResp, _ := ts.Client().Do(missReq)
@@ -71,7 +74,7 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 
 	// 5 & 6. Client-supplied price cannot override backend TierPrices; devices & price are snapshotted.
 	ordBody, _ := json.Marshal(map[string]any{
-		"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": 3,
+		"plan": "1m", "way": "sbp", "devices": 3,
 		"amountMinor": 1, "totalMinor": 1, "price": 1,
 	})
 	ordReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(ordBody))
@@ -86,8 +89,8 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	if ordResp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 order created, got %d", ordResp.StatusCode)
 	}
-	if ord.Devices != 3 || ord.AmountMinor < 6500000 || ord.AmountMinor >= 6600000 {
-		t.Fatalf("expected order priced from TierPrices (6.500 USDT + offset), got %+v", ord)
+	if ord.Devices != 3 || ord.AmountMinor < 35999 || ord.AmountMinor >= 36200 {
+		t.Fatalf("expected order priced from TierPrices (359.99 RUB + offset), got %+v", ord)
 	}
 
 	// Legacy duration-only order (devices=0) still uses Settings.Prices[plan][way].
@@ -117,11 +120,7 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 
 	// 11. Settings price change affects only new orders.
 	origAmt := ord.AmountMinor
-	if err := srv.paySvc.UpdateSettings("owner", func(p *PaySettings) {
-		p.Prices["1m"]["usdt"] = 5000000
-	}); err != nil {
-		t.Fatal(err)
-	}
+	srv.paySvc.st.Settings.TierPrices[3]["1m"]["sbp"] = 99999
 	checkA, _ := srv.paySvc.Get(ord.ID, accA.Key)
 	if checkA.TotalMinor != origAmt {
 		t.Fatalf("settings change mutated existing order: got %d want %d", checkA.TotalMinor, origAmt)
@@ -134,8 +133,8 @@ func TestWU7UnifiedCatalogAndOrderSnapshot(t *testing.T) {
 	}
 	_ = json.NewDecoder(catResp.Body).Decode(&compat)
 	_ = catResp.Body.Close()
-	if catResp.StatusCode != http.StatusOK || len(compat.EnabledMethods) != 1 || compat.EnabledMethods[0] != "usdt" {
-		t.Fatalf("expected compat catalog enabledMethods=[usdt], got %d %+v", catResp.StatusCode, compat.EnabledMethods)
+	if catResp.StatusCode != http.StatusOK || len(compat.EnabledMethods) != 1 || compat.EnabledMethods[0] != "sbp" {
+		t.Fatalf("expected compat catalog enabledMethods=[sbp], got %d %+v", catResp.StatusCode, compat.EnabledMethods)
 	}
 
 	// 13. Retired Blueprint POST /v1/orders returns 410 Gone when PAYMENTS_V2_ENABLED=false.

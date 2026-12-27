@@ -16,6 +16,17 @@
 7. Pushing to the work branch is approved. Merging, deploying, publishing, production changes and real payments/messages are NOT.
 8. Commit and push every change immediately; report branch, commit ID and files. If a push fails, stop and tell the owner.
 
+**Approved batch 2026-12-27 (owner approved every remaining fix; one commit per item, pushed as it lands).**
+
+1. **One server-side price table — DONE.** New `backend/price_table.go` is the only price source: 1 month (`1m`, 30 days), RUB, SBP; Solo (1) 14999, Plus (3) 35999, Family (5) 52499, Max (10) 89999 kopecks. `/v3/checkout/catalog`, `/v2/payment-card` (ways + `tierPrices`) and `checkoutCatalog` (v3 order quotes) all read it. `validateNewOrder` rejects any new order that is not 1 month, SBP and a known device tier (HTTP 400). SBP is advertised only when it is switched on **and** real receiving details (phone + recipient) are configured. No USD amount is derived from a rate anywhere in this path.
+2. **One payment engine** (retire Blueprint order creation and Telegram `pay:` buttons, fix the 3 Flutter tests) — in progress.
+3. **Order lookup requires the Account Key** — pending.
+4. **App retries** (order id saved before the retry key is cleared, storage errors surfaced, idempotency key forwarded) — in progress.
+5. **One reviewed refund flow** (Console + Telegram) — pending.
+6. **Console price/SBP form with validation, notification-failure alert** — pending.
+7. **Website keeps the `landing_ui.go` look with live content, plus `/apk-meta`** — in progress.
+8. **Backup paths and failure checks, docs, example settings without secrets — DONE.** `deploy/backup-payments.sh` now defaults to the real data directory `/var/lib/neverdark-cp`, aborts with exit 1 when an expected state file is missing or unreadable (lazily created files can be declared optional), writes a `.sha256` next to the archive, re-extracts and byte-compares every file, discards a bad archive, and keeps the 30-day retention. `deploy/PRODUCTION_LAUNCH.md` has the corrected cron path and the SBP-only 1-month setup; `deploy/neverdark.env.example` and `deploy/node-sync.env.example` no longer carry USDT/TRC20/NGN entries, keep every secret empty, keep SBP details empty (SBP stays off until the owner fills them) and add empty `APK_META_*` keys. `CLAUDE_BRIEF.md` lines about TRC20/USDT/NGN/Stars are corrected. Verified: `sh -n` clean, and the script was exercised on fake data only (missing file → exit 1, happy path → archive + checksum OK, tampered archive → discarded, restore → identical).
+
 **Branch.** Work branch **`payment-fix`**, created by the owner from `source/payment-implementation-001` at **`ba0b8f5`** ("Work Unit 10"). `ba0b8f5` was confirmed as that source branch's latest commit through the GitHub API (`/branches/source/payment-implementation-001` → `ba0b8f53c011282ee649f97c61eccfbe718f4381`, dated 2026-12-26T18:50:05Z); there are no newer commits. No `source/` branch was modified, and no merge or deploy was done.
 
 **Old branch.** The previous work branch was renamed by the owner to **`payment-fix-audit`** (head `2f78c8b`); it keeps the Stage 1 handover and audit report. It is not merged and not deleted.

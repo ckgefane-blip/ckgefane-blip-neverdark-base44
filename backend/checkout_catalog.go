@@ -9,35 +9,26 @@ type checkoutTier struct {
 
 const checkoutPriceVersion = "2026-12-04-v2"
 
-var checkoutCatalog = []checkoutTier{
-	{1, map[string]int64{"RUB": 14999}},
-	{3, map[string]int64{"RUB": 35999}},
-	{5, map[string]int64{"RUB": 52499}},
-	{10, map[string]int64{"RUB": 89999}},
-}
+// checkoutCatalog is the server-side price table rendered for clients
+// (see price_table.go). Clients never compute prices.
+var checkoutCatalog = priceCatalogTiers()
 
 func (s *Server) handleCheckoutCatalog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	methods := []string{}
 	sandbox := s.checkoutSandbox(r)
 	if sandbox {
-		methods = []string{"RUB"}
+		methods = []string{priceCurrency}
 	} else if s.paySvc != nil {
 		st := s.paySvc.Settings()
-		if st.WaysOn["sbp"] {
-			methods = append(methods, "sbp")
-		}
-		if st.WaysOn["usdt"] {
-			methods = append(methods, "usdt")
-		}
-		if st.WaysOn["ngn"] {
-			methods = append(methods, "ngn")
+		if st.WaysOn[priceWay] && sbpDetailsReady(st.Details[priceWay]) {
+			methods = append(methods, priceWay)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":         checkoutPriceVersion,
 		"tiers":           checkoutCatalog,
-		"minorUnitDigits": map[string]int{"RUB": 2},
+		"minorUnitDigits": map[string]int{priceCurrency: 2},
 		"enabledMethods":  methods,
 		"sandbox":         sandbox,
 	})
