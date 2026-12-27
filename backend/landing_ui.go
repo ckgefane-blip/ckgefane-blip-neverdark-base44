@@ -44,7 +44,7 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 		waysOn = st.WaysOn
 	}
 
-	planOrder := []string{"1m", "3m", "12m"}
+	planOrder := []string{"1m", "6m", "12m"}
 	plans := make([]publicPlanInfo, 0, len(planOrder))
 	for _, code := range planOrder {
 		prices := map[string]int64{}
