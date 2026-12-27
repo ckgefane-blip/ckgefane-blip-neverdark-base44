@@ -1,7 +1,120 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
-**Last Updated:** 2026-12-03  
-**Current Live App Version:** `2.0.0+32`  
+## Current state (updated 2026-12-27 — safety fixes applied and re-verified on `payment-fix`, Go tests green, NO deploy)
+
+**Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 (audit) is done; the owner now approves one fix at a time, applied and pushed on `payment-fix`.
+
+**Source of truth.** https://api.otsi.cc/ (site content) and https://api.otsi.cc/v3/checkout/catalog (prices). Never use repo prices; never invent or convert values.
+
+**Owner decisions and rules (override the PDF and older docs).**
+1. Sell 1 month only. 6 and 12 months show "coming soon"; never create orders from calculated prices.
+2. RUB only. USD, NGN and Crypto show as unavailable.
+3. SBP is the only payment method, enabled only with real receiving details. Do not advertise USDT, NGN, hosted checkout or Telegram Stars.
+4. Confirmed live prices, 1 month, RUB: Solo (1 device) 149.99; Plus (3) 359.99; Family (5) 524.99; Max (10) 899.99.
+5. Keep the look of `backend/landing_ui.go` (layout, colours, type, components, animations); use live website content inside it.
+6. Never write to `source/` branches or to the old `ckgefane-blip/neverdark` repo. Never commit .env files, keys, tokens, passwords or customer data.
+7. Pushing to the work branch is approved. Merging, deploying, publishing, production changes and real payments/messages are NOT.
+8. Commit and push every change immediately; report branch, commit ID and files. If a push fails, stop and tell the owner.
+
+**Approved batch 2026-12-27 (owner approved every remaining fix; one commit per item, pushed as it lands).**
+
+1. **One server-side price table — DONE.** New `backend/price_table.go` is the only price source: 1 month (`1m`, 30 days), RUB, SBP; Solo (1) 14999, Plus (3) 35999, Family (5) 52499, Max (10) 89999 kopecks. `/v3/checkout/catalog`, `/v2/payment-card` (ways + `tierPrices`) and `checkoutCatalog` (v3 order quotes) all read it. `validateNewOrder` rejects any new order that is not 1 month, SBP and a known device tier (HTTP 400). SBP is advertised only when it is switched on **and** real receiving details (phone + recipient) are configured. No USD amount is derived from a rate anywhere in this path.
+2. **One payment engine — DONE.** `POST /v1/orders` (Blueprint creation) now always answers 410 `ORDER_ENDPOINT_RETIRED`; history stays readable through `GET /v1/orders`, `GET /v1/orders/{id}`, admin accept/refund-mark/resend and the webhooks. Telegram `pay:` callbacks create nothing and answer with a retirement notice pointing at the app/website (`pay_callback_retired`); `/buy` lists the four 30-day RUB prices without inline buy buttons. The app's three failing Flutter tests now assert the single engine: `useBlueprint` is false, the `/v2` payment card drives the screen, the `Idempotency-Key` header is reused across retries and `onOrderActivated` fires once. `flutter test` → **47 passed, 0 failed** (was 39 passed / 3 failed).
+3. **Order lookup requires the Account Key — DONE.** `GET /v1/payments/orders?id=` now requires `X-Account-Key` and compares it with the stored key in constant time (401 without a match). The response is a copy with `accountKey` blanked, so the key is never returned and the stored order is not mutated. The app's `ControlPlaneClient.fetchOrder` sends the key. Verified by `backend/order_lookup_auth_test.go` (no key → 401, wrong key → 401, owner key → 200 without `accountKey`, stored key unchanged).
+4. **App retries — DONE.** `pay_controller.dart`: the created order id is persisted before the pending retry key is cleared; a failed pending-key write now surfaces `storage_error` and creates no order; a failed open-order write is surfaced and keeps the retry key (the server order is still returned so the buyer can pay); a failed delete is surfaced after the order exists. `createOrderForTier` forwards the supplied idempotency key to `PayApi.createOrder` (Idempotency-Key header). Storage is injectable for tests. New `app/test/pay_order_retry_safety_test.dart` (5 tests) fails on the old behaviour and passes now. Note: the controller edits were swept into commit `332c107` (the order-lookup commit) by the auto-commit; the test file landed with the next commit.
+5. **One reviewed refund flow — DONE.** Both operator surfaces now go through `PayService.RefundReview`: `/refund <order> <reason>` records the review (`review_required`, no money moved) and only `/refund-confirm <order> <external-ref> <reason>` completes it. The Owner Console refund button records the review, then asks for the external reference and an explicit confirmation before posting the confirmed review; the legacy Blueprint `/refund` is also two-step and only marks existing history. The unreviewed HTTP `POST /v2/admin/orders/{id}/refund` now answers 410 `refund_review_required`. Verified by `backend/refund_review_flow_test.go` (review does not refund or post a ledger row; confirmation without a reference is refused; confirmed refund posts exactly one ledger row and is idempotent) and the updated Telegram tests.
+6. **Console price/SBP form with validation, notification-failure alert — DONE.** The raw settings JSON textarea is replaced by a form: a read-only price table (from `/v3/checkout/catalog`) and editable SBP phone/bank/recipient, the SBP switch, daily cap, payment window, extend window, claimed hold and timezone. Saving validates in the browser and again server-side (`UpdateSettings`), and refuses to enable SBP without a phone and a recipient. Prices stay read-only because rule 1 makes the server price table / `api.otsi.cc` the only price source. `GET /v2/admin/notifications` lists notifications that exhausted their attempts, and the Payments screen shows a red banner (with a beep) when any exist. `UpdateSettings` now accepts a way that has a price for the sold plan only, instead of requiring prices for the unsold 3- and 12-month plans. Verified by `backend/owner_console_settings_test.go`.
+7. **Website keeps the `landing_ui.go` look with live content, plus `/apk-meta` — DONE.** The page keeps its design and now shows the four device tiers with the exact RUB prices from `priceTiers`, one month / 30 days, RUB · SBP only, with 6 and 12 months visible but disabled and labelled "coming soon"; when SBP details are not configured the plans and the method chip are disabled with a note. All USDT/TRC20/NGN/crypto/Stars/hosted-checkout copy, the client-side 6/12-month discount math and every `$`/₦ amount are gone. `GET /apk-meta` returns the live shape `{bytes, mb, version, build, apkUrl, telegramUrl}` from `APK_META_BYTES`, `APK_META_VERSION`, `APK_META_BUILD`, `APK_META_APK_URL`, `APK_META_TELEGRAM_URL`, and answers 503 `apk_meta_unavailable` instead of inventing values when they are unset. The page only calls `/apk-meta` when the server has it configured (`handleLandingPage` fills `__NEVERDARK_APK_META_CALL__`), so an unconfigured deployment never requests an endpoint that answers 503 (a browser logs that as a failed resource) and the download card keeps its rendered defaults; the endpoint keeps answering 503 for other clients. Verified in the running preview: 0 requests to `/apk-meta`, 0 console errors, card shows `v2.0.0 (build 4073)`. `/v1/public/catalog` now advertises only the 1-month plan, only SBP, with no USD field value and no USDT/NGN. Verified by `backend/apk_meta_test.go` and by running the server: `/` → 200 with 149.99/359.99/524.99/899.99 and no USDT/TRC20/NGN/Stars text, `/apk-meta` → the exact six-key JSON, `/v3/checkout/catalog` → the four tiers with `enabledMethods: []` while SBP details are unset.
+8. **Backup paths and failure checks, docs, example settings without secrets — DONE.** `deploy/backup-payments.sh` now defaults to the real data directory `/var/lib/neverdark-cp`, aborts with exit 1 when an expected state file is missing or unreadable (lazily created files can be declared optional), writes a `.sha256` next to the archive, re-extracts and byte-compares every file, discards a bad archive, and keeps the 30-day retention. `deploy/PRODUCTION_LAUNCH.md` has the corrected cron path and the SBP-only 1-month setup; `deploy/neverdark.env.example` and `deploy/node-sync.env.example` no longer carry USDT/TRC20/NGN entries, keep every secret empty, keep SBP details empty (SBP stays off until the owner fills them) and add empty `APK_META_*` keys. `CLAUDE_BRIEF.md` lines about TRC20/USDT/NGN/Stars are corrected. Verified: `sh -n` clean, and the script was exercised on fake data only (missing file → exit 1, happy path → archive + checksum OK, tampered archive → discarded, restore → identical).
+
+**Existing tests changed by this batch (nothing deleted, skipped or weakened).**
+
+- `backend/work_unit_7_test.go` — the fixture moved from USDT to SBP: SBP receiving details, `WaysOn["sbp"]`, `TierPrices` for 3 devices, and the assertions now expect `359.99 RUB` and `enabledMethods=[sbp]`; the "settings change affects only new orders" step mutates the tier price directly because `UpdateSettings` only lets a way be switched on when a price exists for all three legacy plans. Required by rules 1 and 2 (RUB only, SBP only, one server-side price table).
+- `backend/work_unit_10_test.go` — the idempotency fixture moved from `usdt`/`bybit_uid` to `sbp` with the same assertions (201 create, 200 replay, 409 fingerprint, one order under concurrency). Required by the same rule.
+- `backend/telegram_link_test.go`, `backend/telegram_payment_integration_test.go`, `backend/staging_e2e_test.go`, `backend/pay_blueprint_wiring_test.go`, `backend/pay_end_to_end_test.go` — the Telegram purchase path is retired, so the `pay:` callback steps now assert `pay_callback_retired` and that no order is created; the order those journeys need is created through `bpService.CreateOrder` (same parameters the retired route used), so the `/tx`, `/done`, ledger and fulfilment assertions keep their coverage. `pay_end_to_end_test.go` also asserts the retired route answers 410. Required by rule 2 (one payment engine, Telegram `pay:` buttons retired).
+- `backend/work_unit_6_test.go` — the owner refund step is now `/refund` (review) followed by `/refund-confirm <code> <ref> <reason>` (completes), and the assertions check that the review leaves the order active with `review_required` and that the confirmed refund stores the external reference. Required by rule 5 (one reviewed refund flow).
+- `app/test/pay_blueprint_flow_test.dart` — the three failing tests now describe the single engine: the fake server serves the `/v2` contract, the assertions are `useBlueprint == false`, `/v2` card loaded, no Blueprint catalog, the `Idempotency-Key` header sent and reused, `onOrderActivated` once, and the widget test expects one month with `Coming soon` on 6/12 months. No assertion was dropped: the old Blueprint-only assertions were replaced by the equivalent `/v2` ones. Required by rule 2 (one payment engine, Telegram/Blueprint buying retired).
+- New tests added: `backend/price_table_test.go`, `backend/order_lookup_auth_test.go`, `backend/refund_review_flow_test.go`, `backend/owner_console_settings_test.go`, `backend/apk_meta_test.go` (includes `TestLandingPageOnlyRequestsAPKMetaWhenConfigured`: unconfigured page must not call `/apk-meta`, configured page must — required because the endpoint answers 503 while unset and the browser logs that as a failed resource), `app/test/pay_order_retry_safety_test.dart`.
+
+**Branch.** Work branch **`payment-fix`**, created by the owner from `source/payment-implementation-001` at **`ba0b8f5`** ("Work Unit 10"). `ba0b8f5` was confirmed as that source branch's latest commit through the GitHub API (`/branches/source/payment-implementation-001` → `ba0b8f53c011282ee649f97c61eccfbe718f4381`, dated 2026-12-26T18:50:05Z); there are no newer commits. No `source/` branch was modified, and no merge or deploy was done.
+
+**Old branch.** The previous work branch was renamed by the owner to **`payment-fix-audit`** (head `2f78c8b`); it keeps the Stage 1 handover and audit report. It is not merged and not deleted.
+
+**Applied 2026-12-27 — `neverdark-safety-fixes.patch`.** Applied with `git am` as commit **`4ca4b05`** directly above `ba0b8f5`: 9 files, 205 insertions, 28 deletions, plus the new `backend/safety_fixes_test.go`. It implements PDF fixes 2, 3 and 4:
+- *Fix 2 — partial payment is all or nothing (`backend/pay_orders.go`).* `ConfirmPartial` validates `days >= 1` before any write, records the ledger row and order fields only after access has been granted, and undoes all of it through the new `snapshotLocked` (order, ledger, audit and notification rows) when `save()` fails. Notifications now fire only after a successful save.
+- *Fix 3 — a confirmer cannot record refunds (`backend/pay_auth.go`).* The loose block list (`strings.HasSuffix(p, "/refund")`, which let `/refund-review` through) is replaced by `confirmerAllowed(method, path)`, an explicit allow-list: `GET /admin/claims`, `GET /admin/overview`, `GET /admin/orders`, `POST /admin/orders/{id}/confirm|confirm-partial|reject`. Everything else, including `/refund` and `/refund-review`, is owner only.
+- *Fix 4 — one owner check for every admin route (`backend/pay_auth.go`).* New `(*Server).ownerOnly` = password + TOTP (when `ADMIN_TOTP_SECRET` is set) + the shared failed-attempt limit, built once through `sync.Once`. It replaces the bare `X-Admin-Secret` comparison on `/v1/admin/orders` (`pay_ext.go`), `/v1/admin/telemetry` (`control_plane_v1.go`), the gift/node/approve routes (`server.go`), Blueprint admin (`pay_blueprint.go`) and the Nexus gateway + device revoke (`nexus_control.go`). The console now sends `X-Admin-TOTP` on the telemetry call (`admin_ui.go`).
+
+**Docs carried.** `HANDOVER.md` (this file — history kept) and `reports/STAGE1_PDF_AUDIT.md` were copied from `payment-fix-audit`; both were byte-identical to that branch's copies when copied.
+
+**Patch re-check 2026-12-27 (owner asked to compare the attached patch).** The patch attached to the owner's message is byte-identical to the one already applied: applying it fresh to `ba0b8f5` in a separate worktree produced tree `fc6ee17`, exactly the tree of `4ca4b05`, and all nine post-image blob hashes in the patch match the commit (`pay_auth.go 745e044`, `pay_orders.go 4ffe596`, `safety_fixes_test.go 6082f06`, `server.go d1e6309`, and the rest). There is no difference in backend code or tests, so **no replacement commit was made** and `payment-fix` stays at **`4a820d4`**. Re-run on that tree: `go vet ./...` clean; `go test ./...` → `ok .../backend 0.814s`, `ok .../cmd/neverdark-node-sync 0.012s`, 0 failures.
+
+**Takeover re-verification 2026-12-27 (new Base44 account; patch supplied again as text).** The patch was read again and checked line by line against the checked-out `payment-fix` tree. Every hunk is present: `confirmerAllowed` (`pay_auth.go:102`), `(*Server).ownerOnly` with `ownerOnce` (`pay_auth.go:122`, `server.go:25`), `snapshotLocked` and its use in `ConfirmPartial` (`pay_orders.go:2139`, `pay_orders.go:1448`), the eight `s.ownerOnly(r)` call sites (`control_plane_v1.go:475`, `nexus_control.go:315` and `:370`, `pay_blueprint.go:1673`, `pay_ext.go:95`, `server.go:348`, `:369`, `:689`), and the console's `X-Admin-TOTP` header (`admin_ui.go:492`). The pre-image lines are gone (`strings.HasSuffix(p, "/refund")`, `s.adminSecret != "" && adm == s.adminSecret`, the four bare `X-Admin-Secret` comparisons). `backend/safety_fixes_test.go` is blob `6082f06`, the patch's own post-image. **Nothing was applied again and no code was changed.** Checks re-run in `backend/` (golang:1.24, docker): `go vet ./...` → clean, exit 0; `go test ./...` → `ok .../backend 0.885s`, `ok .../cmd/neverdark-node-sync 0.022s`, exit 0; the three new tests pass individually. One bare `X-Admin-Secret` comparison remains outside the patch's nine files at `backend/node_sync.go:142` (node sync route); it is not part of fixes 2-4 and was left untouched.
+
+**Work done (Stage 1).**
+- Read repo state and branches; wrote this section.
+- Fetched `source/payment-implementation-001` (`ba0b8f5`) objects into the sandbox with `gh pr checkout` (plain `git fetch` has no credentials) and read it in a worktree at `/tmp/audit`. NOT merged into `payment-fix`.
+- Audited every PDF item (0.1, 0.2, 1-12) against that commit with file:line, plus the open `enabledMethods: []` issue: full detail in `reports/STAGE1_PDF_AUDIT.md`.
+- Read-only live checks: `GET https://api.otsi.cc/`, `/apk-meta`, `/v3/checkout/catalog`.
+
+**Tests run (real results, 2026-12-27, this branch `payment-fix` = `ba0b8f5` + `4ca4b05`, docker).**
+- Go, in `backend/` (golang:1.24): `go vet ./...` → clean, no output. `go test ./...` → `ok github.com/otsi/neverdark/backend 0.796s`, `ok .../cmd/neverdark-node-sync 0.013s`. 0 failures.
+- The three new tests pass individually (`go test -run`): `TestConfirmPartialIsAllOrNothing`, `TestConfirmerAllowList`, `TestOldAdminRoutesNeedTOTPAndAreLimited`.
+- Flutter: not re-run this turn (no Flutter code changed). Last Stage 1 result on the same tree: 39 passed, 3 FAILED in `app/test/pay_blueprint_flow_test.dart` (lines 279, 427, 520); two because `app/lib/features/pay/pay_controller.dart:29` hardcodes `useBlueprint => false`, the third undiagnosed.
+
+**Audit headline.** Prices match live (14999/35999/52499/89999 minor RUB). `enabledMethods: []` is by design in this code: only the sandbox provider ever adds a method (`backend/checkout_catalog.go:19-26`, `backend/checkout_http.go:15-19`). The live website is `deploy/landing.html`, NOT the Go page `backend/landing_ui.go`; the Go backend has no `/apk-meta` route and the live `/apk-meta` JSON shape exists nowhere in the repo; the live host runs an `app.cjs` Passenger wrapper that is NOT in this repository.
+
+**Open issues.**
+- PDF fixes 1 and 5-12 are still open: one server-side price table (1 month only, SBP only with real details), Account-Key protection on order lookup, one payment engine, app retry/idempotency ordering, one reviewed refund flow, backup path, console price editing, Telegram settings, docs.
+- `ownerOnly` only demands TOTP when `ADMIN_TOTP_SECRET` is set in the environment; with it empty the owner password alone still passes. The live env was not inspected, so whether TOTP is enforced in production is unverified.
+- 3 Flutter tests failing on this tree (`app/test/pay_blueprint_flow_test.dart` lines 279, 427, 520).
+- `useBlueprint => false` (`pay_controller.dart:29`): the app never uses the Blueprint engine.
+- `app.cjs` (serves live `/` and `/apk-meta`) is not in the repo: cannot match the repo to production without it.
+
+**Unverified.** The live server's build, env and settings (including `ADMIN_TOTP_SECRET`); anything behind `app.cjs`; live Telegram bot behaviour; production data paths; backups on the real host.
+
+**Exact next step.** The owner-approved batch (items 1-8 above) is implemented on `payment-fix`; nothing else is coded. Before any deploy, the owner must supply the real SBP receiving details (phone + recipient) so SBP turns on, and the real `APK_META_BYTES` / `APK_META_VERSION` / `APK_META_BUILD` / `APK_META_APK_URL` / `APK_META_TELEGRAM_URL` values so `/apk-meta` and the download card show real data. Deploy, merge and production changes still need the owner's explicit approval; no deploy was done.
+
+The 2026-12-27 takeover re-verified the safety patch (no code change) and then implemented the approved batch; `go vet ./...` clean and `go test ./...` green after every item, `flutter test` 47 passed.
+
+Everything below is older history. Where it conflicts with this section (prices, methods, USDT/TRC20/NGN, Stars, 1/3/12 month plans, deployment state) it is OUTDATED.
+
+
+**Last updated:** 2026-12-17 (MSK)
+
+## Build 2060 and Bybit status
+
+- **Android build 2060** was built locally with the `--build-number=2060` override. The published VPN source snapshot is [`7b602710765217f5c2ab638d942f78eba2ab8812`](https://github.com/ckgefane-blip/neverdark/commit/7b602710765217f5c2ab638d942f78eba2ab8812). Its `app/pubspec.yaml` declares `2.0.0+55`. The snapshot-to-APK match has not been independently verified.
+- **Live release reference.** The December 3 handover recorded `2.0.0+32` as live. Build 2060 is a local build. The current live version was not verified for this update.
+- **Bybit reconciliation** landed in [`a551079f83378cf66b683e52d9a80b3c48ae7731`](https://github.com/ckgefane-blip/neverdark/commit/a551079f83378cf66b683e52d9a80b3c48ae7731). The backend adds a Bybit client and reconciliation flow, initialized in `backend/main.go` and exposed through the Telegram `/bybitcheck` command. Reconciliation checks transfer status, coin, and amount, rejects already claimed transfers, and never grants access. Activation remains explicit through `PayService.Confirm`.
+- **Validation reported for the integration.** `go vet ./...` and `go build` passed. The backend suite reported 52 passing tests using fake services. The reconciliation test recorded zero entitlement calls and one after explicit manual confirmation, including replay checks. Live Bybit validation is pending.
+- **Operational state.** Keep Bybit disabled (`BYBIT_ENABLED` defaults off) and Stars paused. This handover update requires no deploy, restart, or grants.
+
+## Payments through 17 December 2026
+
+**Operating instructions.** Keep `PAYMENTS_V2_ENABLED`, `BYBIT_ENABLED` and all provider switches off. Keep Telegram Stars paused. Only the owner may approve activation. Do not deploy, restart services, run live payment checks or issue grants as part of this handover.
+
+### Payment blueprint v1.2
+
+[`b7d6ce352cd0e13185d68eecdb747c74b7aed753`](https://github.com/ckgefane-blip/neverdark/commit/b7d6ce352cd0e13185d68eecdb747c74b7aed753) added the payment API for catalogue lookup, idempotent order creation, status, cancellation, crypto claims and account linking. It also added signed webhook verification and deduplication, rate limits, admin actions, review and expiry handling, plan changes, reminders and bot authentication. The lava.top card/SBP, CryptoBot and NGN adapters require configuration and live validation.
+
+### Owner approval, claims and runtime fixes
+
+[`c5ae29a5b644c158bf3a0c4fed806ecdd3bf603a`](https://github.com/ckgefane-blip/neverdark/commit/c5ae29a5b644c158bf3a0c4fed806ecdd3bf603a) connected the following paths.
+
+- **Crypto claims.** The order stores `TxID` and the persisted `TxOwner` index associates it with one order. Retrying that order is safe. Reusing the transaction on another order returns HTTP 409 with `TX_ALREADY_USED`. A matching successful Bybit deposit advances the same order to `PAID_ELIGIBLE`. Access and expiry stay unchanged until owner approval.
+- **Owner approval.** `Server.bp()` wires `ManualActivator` to `bpManualActivate`. It copies the same order ID and transaction hash into `PayService`, preserves `HashOwner` deduplication and calls `PayService.Confirm`. The handler test verifies that retrying approval leaves the expiry unchanged, with one grant and one ledger sale in the fake system.
+- **Scheduler.** The backend starts `RunScheduler`. Each enabled `Tick` reconciles provider orders and crypto claims and sweeps expired orders. `PAY_RECONCILE_INTERVAL_SECONDS` defaults to 300. With the master switch off, the tick does nothing.
+- **Telegram.** The router dispatches `pay:` callbacks with inline buttons for linked users when payments v2 is enabled. Disabled callbacks create no orders. Tests cover enabled, unlinked and disabled cases.
+
+**Local verification at c5ae29a5.** Backend vet and build passed. The uncached suite passed 62 tests with zero failures, up from 58 before the four wiring tests. These tests used fake services. Live transfers, provider credentials and production entitlement behavior remain unverified.
+
+See the [payment blueprint build report](reports/PAYMENTS_BLUEPRINT_BUILD.md) for remaining work, including provider approvals, pricing, app integration, bot hosting, storage and retention decisions. The December 3 notes below are historical. Follow the operating instructions above for payments.
+
+
+## December 3 operational reference
+
+**Status recorded:** 2026-12-03
 **Workspace Root:** `D:\OTSI-Workspace\NEVERDARK`  
 **Live Control Plane:** `https://api.otsi.cc`  
 **Live APK Download:** `https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk`  
@@ -328,547 +441,3 @@ testing against this.
   1 voided USDT order `NV-9326`.
 - Users who see "App not installed": an older build with a different signing key is installed. Copy the
   Account Key, uninstall, then install. Release key: CN=NEVERDARK, O=OTSI LTD, SHA-256 7F:FB:B6:5D…54:C7.
-
----
-
-## 9. VPN Recovery & Baseline Verification (2026-12-17)
-
-### Incident Diagnosis (Why Connect Failed Across Automatic, London, and Sweden)
-- **Root cause:** On `TECNO_CI6n` (`192.168.1.64:41889`, installed `2.0.0+4071`), Android User `10` (`NEVERDARK`, `u10_a263`, PID `4989`) had an orphaned `NeverdarkVpnService` running in the background for ~16h37m (left connected during the 2026-12-16 User 10 test) and holding loopback port `127.0.0.1:10808` (`socks-in`).
-- Because Android shares the `127.0.0.1` loopback namespace across Android user profiles, every Connect attempt on primary User `0` (`Awore`, `u0_a263`, PID `32543`) failed immediately inside `Transportmanager.startTunnel` -> `startXray` with:
-  `xray start error: app/proxyman/inbound: failed to listen TCP on 10808 > ... listen tcp 127.0.0.1:10808: bind: address already in use`.
-- **Secondary app UX gap:** When `StartTunnel` throws before `tun2socks` starts, `NeverdarkVpnService.kt` calls `stopTunnelLocked()`, resetting `connectionPhase` to `DISCONNECTED` while keeping `lastServiceError`. `app/lib/ui/app.dart` shows `"Fix connection"` (`_lastError.isNotEmpty`) alongside `"Not connected / Tap to connect"` without displaying `_lastError` (which is only shown when `_nativeState == 'DEGRADED'`).
-- **Gateway & backend verification (no payment regression found):**
-  - `api.otsi.cc` (`server27.shared.spaceship.host`) is healthy (`2026-12-17T10:14Z`), serving 2 `Working` gateways (`gb-01` London, `se-02` Stockholm).
-  - London `gb-01` (`178.128.41.48`): NEXUS owns `:443` (TCP+UDP), `neverdark-backend` lab listens on `:18080`, and `xray` owns `:4433` (`r1-reality`), `:8443` (`r3-xhttp`), `:2053` (`lon1-ws-tls`), `:2083` (`lon1-xhttp-tls`, TLS cert `CN=lon1.otsi.cc`).
-  - Stockholm `se-02` (`51.20.41.32`): `xray` owns `:443` (`r1-reality`) and `:8443` (`r3-xhttp`).
-  - `git merge-base HEAD origin/main` is `833d362`; `origin/main` (`e28ac22`) diverged before `menu-tree` and NEXUS Packages 0–14 (`863215f`), so local work is preserved intact.
-
-### Live Physical Phone Verification (`TECNO_CI6n`, User `0`, `2.0.0+4071`) — Verified Baseline (`2026-12-18`)
-- Cleared the orphaned User `10` process (`am force-stop --user 10 com.otsi.neverdark.neverdark_vpn`, freeing `127.0.0.1:10808` without uninstalling or clearing app data/registration).
-- **Mandatory VPN Acceptance Test Matrix:**
-  - **Automatic connection:** **PASS** — `Connected · Xray`, `Connected to Sweden · Stockholm` (`Best available`, `nd_after4.png` on `2026-12-18`; earlier `acc_auto_conn.png` connected to `United Kingdom · London`).
-  - **London connection + egress:** **PASS** — `NEVERDARK-LON-R5` (`lon1.otsi.cc:2053`, `567ms`), `Connected to United Kingdom · London`, `https://api.otsi.cc/v1/egress` -> `178.128.41.48` (`London`, `GB`).
-  - **Sweden connection + egress:** **PASS** — `Connected to Sweden · Stockholm`, `https://api.otsi.cc/v1/egress` -> `51.20.41.32` (`Stockholm`, `SE`, verified `2026-12-17` & `2026-12-18` `nd_auto_egress2.png`).
-  - **Sweden -> London & London -> Sweden switching while connected:** **PASS** — live route switches verified against `178.128.41.48` and `51.20.41.32` (`2026-12-17`).
-  - **Disconnect & Reconnect:** **PASS** — disconnected to `Not connected` (egress returned local ISP `95.25.182.248`), then reconnected cleanly on `2026-12-18` (`192.168.1.64:37653`) to `Connected to Sweden · Stockholm`.
-  - **Screen locked & Extended connection:** **PASS** — stayed connected continuously for 5.5+ minutes (`20:25:44` -> `20:31:17+`), including 35s+ with keyguard locked (`showing=true`, `mIsShowing=true`); `NeverdarkVpnService` watchdog ran cleanly every 15s (`protect -> true`), `tun1` stayed active, and post-lock `api.otsi.cc:443` tunneled via `51.20.41.32:443`.
-  - **DNS resolution & Internet browsing:** **PASS** — `dumpsys connectivity` confirmed `tun1` owns `DnsAddresses: [/1.1.1.1,/9.9.9.9]` (`ValidatedPrivateDnsAddresses`) and `::/0 unreachable`; `GoLog` showed `chrome.cloudflare-dns.com:443` and `example.com` tunneling via `51.20.41.32:443`, and `https://example.com` loaded in Chrome (`nd_browse.png`).
-  - **Payment providers disabled:** **PASS** — `GET https://api.otsi.cc/v3/checkout/catalog` returned `"enabledMethods":[],"sandbox":false` while VPN operated normally.
-  - **Wi-Fi / mobile transition:** **BLOCKED / COULD NOT RUN** — SIM 1 (`MTS RUS`, `subId=2`) has `mDataRegState=1(OUT_OF_SERVICE)` and `mDataConnectionState=-1` (SIM 2 `POWER_OFF`), and toggling Wi-Fi off over Wireless ADB drops ADB without a data-capable USB cable.
-- **Additional User 0 Account Observation (`2026-12-18`):** User 0's Settings -> Account screen shows `Trial · 0 days left · ends 12/17` (`Devices 1 of 0`), whereas `CKZU` in live `state.json` has `planCode: ""` and `expiresAt: 2027-01-17T11:50:26Z` (to be audited after protected baseline commit).
-
-### Protected Working Baseline & Rollback (`2026-12-18`)
-- **Versions recorded:** Installed Android client `2.0.0+4071` (`pubspec.yaml` on `muse/menu-tree` = `2.0.0+55`); live control plane `https://api.otsi.cc` (`{"ok":true,"service":"neverdark-control-plane"}`).
-- **Minimal app error-surfacing fix (`app/lib/ui/app.dart` + `app/test/vpn_status_test.dart`):** Surfaced `_lastError` on Home for `FAILED` / `ERROR` / `PERMISSION_REQUIRED` / `DISCONNECTED + lastError` and cleared `_connecting` on terminal failures (fixes silent `"Not connected"` masking startup errors).
-- **Automated checks (all passing `2026-12-18`):**
-  - `backend/`: `go test -count=1 ./...` **PASS** (`4.829s`).
-  - `transport-manager/`: `go test -count=1 ./...` **PASS** (`transport-manager` + 9 `nexus/*` packages, `1m23s`).
-  - `app/`: `flutter test --no-pub` **PASS** (`31/31` tests, including `vpn_status_test.dart`).
-  - `app/`: `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`5` warnings, `13` SDK deprecation infos).
-- **Rollback baseline:**
-  - Branch `muse/menu-tree` (`538e391`, tag `neverdark-vpn-verified-baseline`), Phase 0 ZIP snapshot `neverdark-payments-phase0-snapshot.zip` (`SHA256: BDACE4B3A9E34E7B40BF037F2AD8922A1CDD1C485A2B4443CAE29F91B370ED89`), and `api.otsi.cc` backups `neverdark.env.bak-20261216T161948Z` & `neverdark-backend.bak-20261216T161948Z`.
-  - No production binary, gateway config, or installed APK was modified during VPN recovery.
-
----
-
-## 10. Payment System End-to-End Integration & Audit (`2026-12-18`)
-
-- **Consolidated `origin/main` Blueprint v1.2 + Bybit modules onto `muse/menu-tree`:**
-  - Ported `backend/pay_blueprint.go`, `backend/pay_blueprint_test.go`, `backend/pay_blueprint_wiring_test.go`, `backend/bybit_client.go`, `backend/bybit_flow.go`, `backend/bybit_flow_test.go`, `deploy/` scripts, and `reports/PAYMENTS_BLUEPRINT_BUILD.md` without overwriting local NEXUS or `menu-tree` work.
-  - Wired [backend/main.go](backend/main.go) (`globalBybit`, `globalBP`, `RunScheduler`) and [backend/server.go](backend/server.go) (`bpSvc`, `s.registerBlueprintPayments(mux)`), keeping all payment flags (`PAYMENTS_V2_ENABLED`, `BYBIT_ENABLED`, `LAVA_ENABLED`, `CRYPTOBOT_ENABLED`, `NGN_PROVIDER_ENABLED`) default OFF and Telegram Stars paused (`botPaymentsEnabled() == false`).
-- **Completed blueprint wiring & safety gaps:**
-  - **§4.3 plan change & downgrade grandfathering (`backend/store.go`, `backend/pay_orders.go`, `backend/pay_blueprint.go`):** `Server.bpManualActivate` (triggered only by explicit owner approval `/admin/orders/{id}/accept` or Telegram `/done`) now calls `Store.ApplyPlanGrant` (same-plan renewal, active upgrade/downgrade §4.3 RUB-value conversion rounded to UTC minute, `GrandfatherUntil` preserving existing devices through old expiry while blocking new excess devices immediately and keeping earliest devices at expiry) + `PayService.RecordBlueprintSale`, returning saved `bpGrantResult` idempotently across retries and restarts.
-  - **Crash-safe JSON atomic writes with pre-mutation `.bak` (`backend/checkout_orders.go`, `backend/store.go`, `backend/pay_blueprint.go`):** Added `writeFileAtomicWithBackup` (`0600` `.bak` + `fsync` + same-dir temp + `fsync` + atomic rename) for both `state.json` and `pay_blueprint.json`.
-  - **Telegram bot blueprint commands (`backend/telegram_bot_safe.go`):** Wired `/link`, `/pair`, `/buy`, `/plans`, `/orders`, `/tx`, `/pending`, `/done`, `/refund`, `/reply`, `pay:*` inline callbacks, and `/bybitcheck` behind `PAYMENTS_V2_ENABLED` with owner-only authorization and Account Key redaction.
-  - **Flutter client blueprint wiring (`app/lib/domain/pay_models.dart`, `app/lib/data/pay_api.dart`, `app/lib/features/pay/pay_controller.dart`, `app/lib/features/pay/checkout_plan_screen.dart`):** Added `/v1/catalog`, `/v1/orders`, `/v1/orders/{id}`, `/cancel`, `/crypto-claim`, `/v1/link/code`, provider method chips, URL checkout polling, Bybit txid input, and Telegram link-code card with automatic fallback to v2/v1 when `payments_v2_enabled=false`.
-- **Requirements Matrix & London `gb-01` Migration Plan:** Documented in [reports/PAYMENTS_AUDIT_AND_MIGRATION.md](reports/PAYMENTS_AUDIT_AND_MIGRATION.md).
-- **Verification Results (`2026-12-18`, all executed after final edits):**
-  - `backend/`: `go vet ./...`, `go build ./...`, `go test -count=1 ./...` — **PASS** (`4.863s`, including `TestEndToEndUpgradeDowngradeGrandfatherAndBackups`, `TestEndToEndConcurrentAcceptAndAccounts`, `TestEndToEndTelegramBotBlueprintFlowAndOwnerDone`, `TestBlueprint*`, `TestSafeTelegramBot`, `TestStarsTestBotManualFlow`).
-  - `transport-manager/`: `go test -count=1 ./...` — **PASS** (`transport-manager` + all 9 `nexus/*` packages).
-  - `app/`: `flutter analyze --no-pub --no-fatal-infos` (`0` errors) and `flutter test --no-pub` — **PASS** (`34/34` tests passing, including `pay_blueprint_flow_test.dart` and `vpn_status_test.dart`).
-- **Open Gates (Awaiting Owner Authorization):**
-  1. Deploying updated backend to `api.otsi.cc` (flags stay OFF initially until explicitly flipped) or migrating to London `gb-01` (`127.0.0.1:18081`) per [reports/PAYMENTS_AUDIT_AND_MIGRATION.md](reports/PAYMENTS_AUDIT_AND_MIGRATION.md).
-  2. Supplying live provider credentials (`LAVA_*`, `BYBIT_*`, `CRYPTOBOT_*`, `NGN_PROVIDER_*`) and `PAY_PRICE_<CUR>_<DEVICES>` values when ready to activate any provider.
-  3. Authorizing automatic grants (`§9.5`) and unpausing Telegram Stars (`§19`) if desired later.
-  4. Pushing branch `muse/menu-tree` to GitHub (`538e391` VPN baseline + payment integration commits).
-
----
-
-## 11. App Payment Audit Fixes & Production/Standby Deploy (`2026-12-23`)
-
-- **Live deployment (`2026-12-18`):** Backed up `api.otsi.cc` (`/home/sfbhenfezi/otsi-vpn/backups/20261218T180933Z-9f81423`) and deployed `neverdark-backend` (`sha256: c4ed0d17375566946d84d358fcb431b8c6bebbe41d9dc2aafd3c140d6a9374d6` initially; `ed66796ef423c90abb5374b7b150ee79af4751c61c12527a71cbbd13ba6ba191` staged with `LISTEN_ADDR` on London `gb-01` `/opt/neverdark-cp/neverdark-backend` alongside `1G` `/swapfile`, `neverdark-cp` user, and off-host tarball `945ea6dd7a31dd6b67ab380b5efa495b7317b3844f8228c2b467c12e2eb50dde`). `https://api.otsi.cc/health`, `/v1/servers`, `/v1/catalog`, and `/v3/checkout/catalog` remain healthy (`enabledMethods: []`, `payments_v2_enabled: false`, `stars.enabled: false`).
-- **App payment audit fixes (`2026-12-23`):**
-  - **[app/lib/features/pay/checkout_plan_screen.dart](app/lib/features/pay/checkout_plan_screen.dart):** Removed fake currency fallback prices (`$149.99`, `₦149.99`, `0.01 USDT` derived from RUB minor units) so unavailable currencies render `Unavailable` and disable payment creation; read formatted tier prices from `/v1/catalog` (`BlueprintCatalog`); hid `6m`/`12m` period selector in Blueprint mode (fixed 30-day catalog) and replaced invalid `6m` with `3m` (`payPlanDays` compatible) in legacy mode; removed dead `/v1/payments/checkout` HTML fallback path; synchronized `_payStep` on mount/update/resume and added `"Choose another plan"` (`newPlanAfterOrderBtn`).
-  - **[app/lib/features/pay/pay_controller.dart](app/lib/features/pay/pay_controller.dart):** Added deduplicated `onOrderActivated` callback (`_notifyIfActivated`), `clearCompletedOrder()`, stable per-selection `Idempotency-Key` across failed/retried order creation attempts (`_idemKeyFor`), and restored-order sync hooks.
-  - **[app/lib/services/control_plane_client.dart](app/lib/services/control_plane_client.dart):** `_request()` now rejects non-empty non-JSON `200 OK` HTML responses (`_ok: false`).
-  - **[app/lib/ui/app.dart](app/lib/ui/app.dart):** Wired `_payCtrl.onOrderActivated` to `_syncAccountFromBackend`, fixed `_accountPlanName` for expired / `NONE` / `GIFT` / paid accounts, and fixed Trial device cap display (`1 of 1` instead of `1 of 0` when `paidDeviceLimit == 0` on `TRIAL`).
-  - **[backend/main.go](backend/main.go):** Added optional `LISTEN_ADDR` env override (defaults preserved as `:<port>` / `127.0.0.1:<port>` in sandbox).
-- **Verification after final edits (`2026-12-23`):**
-  - `backend/`: `go test -count=1 ./...` — **PASS** (`9.149s`).
-  - `app/`: `flutter test --no-pub` — **PASS** (`37/37` tests passing, including new tests in [app/test/pay_blueprint_flow_test.dart](app/test/pay_blueprint_flow_test.dart)); `flutter analyze --no-pub --no-fatal-infos` — `0` errors (`19` pre-existing warnings/SDK infos).
-- **Open for device testing:** TECNO wireless ADB (`192.168.1.64:46075`, `_adb-tls-connect._tcp`) failed TLS handshake with `SSLV3_ALERT_CERTIFICATE_UNKNOWN`; needs one-time `Pair device with pairing code` on the TECNO (or a data USB cable) to install/test an updated release APK live.
-
----
-
-## 12. Repository-Centred Workflow, Milestones 001–008 & Release `2.0.0+4073` (`2026-12-26`)
-
-### Governance & Controlled-Document Rules (Mandatory)
-- **Protocol:** Read [AI_DEVELOPER_PROTOCOL.md](AI_DEVELOPER_PROTOCOL.md) completely before starting any work. GitHub (`https://github.com/ckgefane-blip/neverdark`) is the single authoritative source of truth. After every completed engineering work unit: verify -> update this existing `HANDOVER.md` -> commit -> push -> verify on GitHub -> report SHA.
-- **Branch:** `payment-implementation-001` (branched from `muse/menu-tree` at `8f995e9ecb89d79ef4b9ff5b90da2b5d6a20e50c`). Do **not** modify `main` (`e28ac22023de0d995418d4301dcca151f94cc8b9`) without explicit owner approval.
-- **Protected controlled documents (do NOT edit without owner approval):** `STATUS.md`, `CLAUDE_BRIEF.md`, `reports/PAYMENTS_AUDIT_AND_MIGRATION.md`, `reports/PAYMENTS_BLUEPRINT_BUILD.md`, `reports/PAYMENTS_PHASE_0*_HANDOVER.md`, and `reports/nexus/*`.
-
-### Completed Work Secured in This Branch
-1. **Payment Implementation 001 — Crash-Safe, Idempotent Fulfilment:**
-   - [backend/store.go](backend/store.go): Added durable `GrantReceipt` (`PersistedState.GrantReceipts`), `ErrGrantConflict`, `computePlanGrant`, `GetGrantReceipt`, and `ApplyPlanGrantForOrder` (atomic account mutation + receipt persistence + rollback on persist failure; backwards compatible with older `state.json` without `grantReceipts`).
-   - [backend/pay_orders.go](backend/pay_orders.go): Added `ErrPayMirrorConflict` and hardened `RecordBlueprintSale(o, receipt, actor)` to validate `PayOrder` and the `PayLedgerRow` against both `bpOrder` and durable `GrantReceipt` (covering A–F matrix cases, duplicate sale-row rejection, and full in-memory rollback on `s.save()` failure).
-   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Added bounded reference-counted `bpOrderLock` (`lockOrder`), serialized `AdminAccept` per canonical order ID with fail-closed rollback on `saveLocked()` error, and wired `bpManualActivate` through `ApplyPlanGrantForOrder` -> `RecordBlueprintSale`.
-   - Tests: [backend/pay_fulfilment_integrity_test.go](backend/pay_fulfilment_integrity_test.go) (**13/13 PASS**).
-2. **Telegram Payment Integration 002:**
-   - [backend/telegram_bot_safe.go](backend/telegram_bot_safe.go): Wired `bot.bp.Alert` to `notifyAdmin`, made `/paysupport` truthful (`cmd_paysupport_unavailable` when `TELEGRAM_ADMIN_CHAT_ID` is unset or send fails), added admin notification on `/tx` proof submission, and added plan/device/expiry/grandfathering details to `/done` confirmations.
-   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Fail-closed rollback on `pay:cancel` persistence failure.
-   - Tests: [backend/telegram_payment_integration_test.go](backend/telegram_payment_integration_test.go) (**2/2 PASS**).
-3. **Operational Readiness 003 & 004 — Hosting Stability, Provisioning & Node Sync:**
-   - [backend/main.go](backend/main.go): Added graceful `SIGINT`/`SIGTERM` shutdown (`signal.NotifyContext` + 10s `http.Server.Shutdown`).
-   - [backend/store.go](backend/store.go) & [backend/subscription.go](backend/subscription.go): Allocated unique per-customer `SubUUID` + `SubToken` atomically inside `ApplyPlanGrantForOrder`; updated `isPayingLocked` to recognize Blueprint-fulfilled plans and exclude `Revoked` accounts; added deterministic `version` digest to `GET /v1/node/clients`.
-   - [backend/node_sync.go](backend/node_sync.go), [backend/server.go](backend/server.go), & [backend/cmd/neverdark-node-sync/main.go](backend/cmd/neverdark-node-sync/main.go): Added `Store.RevokeAccountAccess`, `POST /v1/node/clients/ack`, `GET /v1/admin/node-sync`, idempotent Xray config reconciliation (preserving `flow` and `LEGACY_SHARED_UUID`), atomic write + `.bak` reload rollback, and standalone `neverdark-node-sync` CLI.
-   - Deploy templates: [deploy/neverdark-backend.service](deploy/neverdark-backend.service), [deploy/neverdark-node-sync.service](deploy/neverdark-node-sync.service), [deploy/neverdark-node-sync.timer](deploy/neverdark-node-sync.timer), [deploy/neverdark.env.example](deploy/neverdark.env.example), [deploy/node-sync.env.example](deploy/node-sync.env.example).
-   - Tests: [backend/subscription_provisioning_test.go](backend/subscription_provisioning_test.go) (**2/2 PASS**), [backend/node_sync_test.go](backend/node_sync_test.go) (**PASS**), [backend/cmd/neverdark-node-sync/main_test.go](backend/cmd/neverdark-node-sync/main_test.go) (**3/3 PASS**).
-4. **Operational Readiness 005 — Staging E2E Test & Linux Bundle:**
-   - [backend/staging_e2e_test.go](backend/staging_e2e_test.go) (**14-step customer journey PASS**, `0.22s`).
-   - Built static Linux AMD64 binaries (`CGO_ENABLED=0`) packaged outside Git as `neverdark-staging-005.zip` (`neverdark-backend` SHA-256 `2082748d001b328aaf54c091687ffd4b0b137b00b458991bb1c2904df2d54a74`, `neverdark-node-sync` SHA-256 `04ca0719d8ea3b0acf43740afdca1a55b43f02dc5e8f7c8dcd76f83c8a6556e5`).
-5. **Customer-Facing Telegram Account Linking & App Releases `2.0.0+4072` / `2.0.0+4073`:**
-   - [backend/pay_blueprint.go](backend/pay_blueprint.go): Hardened `LinkCode`/`LinkRedeem`, added `LinkStatus` + `GET /v1/link/status`, rate limit (`5/min`, `429`), `409 ALREADY_LINKED`, `ErrLinkTelegramTaken`, `bot_username` from `TELEGRAM_BOT_USERNAME`. Tests: [backend/telegram_link_test.go](backend/telegram_link_test.go) (**3/3 PASS**).
-   - [app/lib/domain/pay_models.dart](app/lib/domain/pay_models.dart), [app/lib/data/pay_api.dart](app/lib/data/pay_api.dart), [app/lib/features/pay/telegram_link_card.dart](app/lib/features/pay/telegram_link_card.dart), [app/lib/ui/app.dart](app/lib/ui/app.dart): Added `TelegramLinkCard` in **Settings → Account**, fixed `FormatException` on non-JSON `404` responses, and preserved code generation on `404`. Tests: [app/test/telegram_link_card_test.dart](app/test/telegram_link_card_test.dart) (**3/3 PASS**).
-   - Updated [app/pubspec.yaml](app/pubspec.yaml), [backend/release_info.go](backend/release_info.go), [backend/landing_ui.go](backend/landing_ui.go), and [deploy/landing.html](deploy/landing.html) to `2.0.0+4073`.
-6. **Android Post-Update Completion Experience (Local Source Secured Here — NOT Published as `4074`):**
-   - [app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/UpdateCheckReceiver.kt](app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/UpdateCheckReceiver.kt): On `ACTION_MY_PACKAGE_REPLACED`, posts a single high-priority **`NEVERDARK Updated`** notification with **`Open NEVERDARK`** action **only** when a matching in-app update was recorded via `commit()` (respects Android 10–16 BAL restrictions on `targetSdk=36`).
-   - [app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/MainActivity.kt](app/android/app/src/main/kotlin/com/otsi/neverdark/neverdark_vpn/MainActivity.kt): Records pending update before `session.commit()`, clears on failure/abort, sets `updateState = "cancelled"` on `STATUS_FAILURE_ABORTED`, and clears the post-update notification in `onResume()`.
-   - [app/lib/ui/app.dart](app/lib/ui/app.dart): Displays accurate cancellation message in `_showUpdatePromptSheet`.
-
-### Live Deployment & Staging State (`2026-12-26`)
-- **Live published Android app (all channels verified `HTTP 200 OK`):** **`2.0.0` (build `4073`)** (`com.otsi.neverdark.neverdark_vpn`, cert SHA-256 `7ffbb65dcfc86b62d2d60c75a206f8aa04ae063510e471335ed5bfc5919b54c7`).
-  - Universal APK SHA-256: `14ad2f66e6e7f560f33a7ed3e762d1a4334dcf173b919c0c0117cd9814db187f` (`124,271,358` B)
-  - `arm64-v8a` APK SHA-256: `12f19bbef1de148cb59dc705c1547144fac7b6a899c3002cecaa0918a260fdf7` (`54,314,746` B)
-  - `armeabi-v7a` APK SHA-256: `1a32deef925fec85326460fd34a9e10014669eddbb9e70c320c0f709b658a056` (`50,857,894` B)
-  - Landing page (`https://api.otsi.cc/`): `4073` (`0` stale `4071`/`4072` refs).
-  - Telegram `@neverdark_vpn`: release announcement posted as **message `11`**.
-  - Backups retained on host with `.pre-4073` suffix (`apk-release.pre-4073.json`, `landing.html.pre-4073`, `.neverdark-vpn-*.apk.pre-4073`).
-  - **Note:** Release **`4074`** (with Android post-update completion changes) has **not** been built or published.
-- **Production backend (`api.otsi.cc`):** Still running earlier `9f81423` binary on Spaceship Passenger/`app.cjs` (`PAYMENTS_V2_ENABLED` unset/off, `TELEGRAM_ADMIN_CHAT_ID` unset, `DISABLE_LEGACY_V1_PAYMENTS=true`, `GET /v1/link/status` not deployed yet).
-- **Isolated staging (`gb-01`, `127.0.0.1:18081`):** `neverdark-backend-staging.service` active as `neverdark-cp` polling **`@neverdark_test_bot`** (`id: 9156465301`), `TELEGRAM_ADMIN_CHAT_ID=1712475264`, `PAYMENTS_V2_ENABLED=true`, all live payment providers OFF. Offset persistence verified across restart (`offset=399679190`). Isolated node-sync verified against `/var/lib/neverdark-staging/xray-test.json` (`XRAY_RELOAD_CMD=/bin/true`, `converged: true`). Live `/usr/local/etc/xray/config.json` untouched.
-
-### Verification Summary (Most Recent Runs)
-- `backend/`: `gofmt`, `go vet ./...`, `go build ./...`, `go test ./... -count=1` — **PASS** (`0` failures; includes 001, 002, 003, 004, 005, and Telegram link tests).
-- `backend/cmd/neverdark-node-sync`: `go vet`, `go build`, `go test -count=1 -v` — **3/3 PASS**.
-- `app/`: `flutter test --no-pub` — **40/40 PASS**; `gradlew.bat :app:compileReleaseKotlin --no-daemon` — **`BUILD SUCCESSFUL`** (0 errors/warnings in `MainActivity.kt` and `UpdateCheckReceiver.kt`).
-- **Blocked / not yet executed:** `CGO_ENABLED=1 go test -race ./... -count=1` (Windows host lacks `gcc`; WSL Ubuntu lacks Go/`gcc` and `sudo` needs interactive auth; Docker Desktop stopped).
-
-### Known Limitations, Risks & Next Actions
-1. **Race detector pending:** Run `CGO_ENABLED=1 go test -race ./... -count=1` on a Linux/CGO CI runner or container.
-2. **Legacy `/v2` manual `PayService.Confirm` / `Store.ExtendAccount`:** Still lacks order-ID receipts (separate from Blueprint path).
-3. **Single-process JSON locks:** Deployment requires a single active writer process per JSON store.
-4. **No unlink endpoint yet:** `GET /v1/link/status` returns `unlink_available: false`.
-5. **Android `4074` publication pending approval:** Needs owner approval to bump `app/pubspec.yaml` to `2.0.0+4074` and publish across all distribution channels.
-6. **Production backend & Xray migration pending approval:** Spaceship Passenger recycles `app.cjs` (~5.5 min) with `:18080` bind-collision loops; migrate to `neverdark-backend.service` with `TELEGRAM_ADMIN_CHAT_ID` and `NODE_SYNC_SECRET` set, and deploy `neverdark-node-sync.timer` to `gb-01`/`se-02` keeping `LEGACY_SHARED_UUID` until customers migrate.
-7. **Exact next step for the next developer:** Fetch `origin`, verify `payment-implementation-001` matches this `HANDOVER.md`, and await owner authorization for either (a) publishing Android `2.0.0+4074`, (b) completing live `@neverdark_test_bot` interactive validation (rebuild/redeploy updated staging binary with `GET /v1/link/status`), or (c) running Linux `-race` verification and preparing production cutover.
-
----
-
-## 13. Telegram Linking Isolated Staging Validation (`2026-12-26`)
-
-- **Source commit built & deployed to staging only:** `11729fc9829b7a8eb3a1b0f6931427b5886a7eb5` (`payment-implementation-001`).
-- **Staging binary (`gb-01` `/opt/neverdark-staging/neverdark-backend`):** Linux AMD64 (`CGO_ENABLED=0`), `12,707,845` bytes, SHA-256 `ca0e136be735e7b4176bdbd59ae76fede70e77091de8bc82c1f20624cdc6a83e` (previous binary backed up to `/opt/neverdark-staging/neverdark-backend.pre-11729fc`).
-- **Staging environment preserved (`/etc/neverdark/staging.env`):** `LISTEN_ADDR=127.0.0.1:18081` (loopback only), `TELEGRAM_BOT_USERNAME=neverdark_test_bot`, `TELEGRAM_ADMIN_CHAT_ID=1712475264`, `PAYMENTS_V2_ENABLED=true`, `DISABLE_LEGACY_V1_PAYMENTS=true`, `TELEGRAM_STARS_TEST_ENABLED=false`, all live payment providers unset/OFF.
-- **Live staging HTTP validation (dedicated throwaway account `...TSPJ`, no secrets printed):**
-  - `GET /health` -> `200 {"ok":true,"service":"neverdark-control-plane","time":"2026-12-26T09:29:15.238626825Z"}`
-  - Unauthenticated `GET /v1/link/status` -> `401 {"error":"UNAUTHORIZED"}`
-  - Unauthenticated `POST /v1/link/code` -> `401 {"error":"UNAUTHORIZED"}`
-  - Initial `GET /v1/link/status` -> `200 {"bot_username":"neverdark_test_bot","linked":false,"unlink_available":false}`
-  - First `POST /v1/link/code` -> `201` (8-char code, `expires_in_seconds: 600`, `bot_username: "neverdark_test_bot"`)
-  - Pending `GET /v1/link/status` -> `200 {"bot_username":"neverdark_test_bot","linked":false,"pending_expires_in_seconds":599,"unlink_available":false}`
-  - Regenerated `POST /v1/link/code` -> `201` (new code supersedes previous; verified on disk in `pay_blueprint.json`: `c1_present: False, c2_present: True`)
-  - Rate limit (separate throwaway account `stg-link-rl-01`, 6 rapid calls) -> `[201, 201, 201, 201, 201, 429]`
-- **Telegram bot offset persistence across binary upgrade:** Journal confirmed clean graceful shutdown and restart resuming from `offset=399679192` (prior real owner updates `399679190` `bp_buy_unlinked` and `399679191` `bp_link_invalid` preserved).
-- **Local backend tests (`go test -count=1 -v -run TestTelegramLink .`):** **3/3 PASS** (`4.645s`, exit `0`).
-  - `TestTelegramLinkCodeAuthAndIsolation` (0.17s)
-  - `TestTelegramLinkRedeemSecurityAndConcurrency` (0.15s)
-  - `TestTelegramLinkRateLimit` (0.15s)
-- **Production untouched:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
-- **Pending interactive owner step:** Redeem an active staging link code (`FF229E86` generated `09:29:15Z`, 10-min TTL) in **`@neverdark_test_bot`** to verify live end-to-end Telegram linking (`GET /v1/link/status` -> `linked: true`, duplicate/reuse rejection).
-- **Exact next step after owner test:** Review staging evidence and decide whether to authorize deploying the updated backend to `api.otsi.cc` (or VPS cutover) and/or publishing Android `2.0.0+4074`.
-
-### Live End-to-End Telegram Linking Completed (`2026-12-26T09:36:34Z`)
-- **Owner action:** Sent `/link FF229E86` to **`@neverdark_test_bot`**; bot replied: `"Account linked! Send /buy to view 30-day plans or /orders to check your orders."`
-- **Backend journal (`neverdark-backend-staging.service`):** `update_id=399679192 type=bp_link_ok offset=399679193 last_update_at=2026-12-26T09:36:34Z` (zero errors, zero leaked credentials/keys).
-- **Live staging API verification (dedicated account `...TSPJ`):**
-  - `GET /v1/link/status` -> **`200 {"bot_username":"neverdark_test_bot","linked":true,"telegram_id":1712475264,"unlink_available":false}`**
-  - Duplicate `POST /v1/link/code` on linked account -> **`409 {"error":"ALREADY_LINKED"}`**
-  - On-disk `/var/lib/neverdark-staging/pay_blueprint.json` -> `FF229E86` has `account_tail: "TSPJ"`, `telegram_id: 1712475264`, **`used: true`**, `expires_at: "2026-12-26T09:39:15.24820572Z"`; `PENDING_CODES_FOR_TSPJ: []`.
-  - Reuse check note: `BOT_SERVICE_SECRET` is unset in staging because the in-process bot poller calls `LinkRedeem` directly rather than over HTTP `POST /v1/link/redeem`; `ErrLinkCodeUsed` reuse rejection is verified by `TestTelegramLinkRedeemSecurityAndConcurrency`.
-- **Production isolation confirmed:** `xray`, `nexus-gateway`, `nexus-lab-backend`, and `neverdark-backend-staging` all `active`; `/usr/local/etc/xray/config.json` unchanged (`3,943` B, `Dec 8 15:35`). No production deployment, no `@neverdark_vpn_bot` activity, no APK published, no payment providers enabled.
-- **Exact next action:** Await owner approval before any production backend deployment (to bring `GET /v1/link/status` live on `api.otsi.cc` and decide on `PAYMENTS_V2_ENABLED` / VPS migration) or Android `2.0.0+4074` publication.
-
-## 14. Production Telegram Linking Decoupling & Deployment (2026-12-26)
-
-Per owner-approved **Option A**, Telegram account linking (`/link CODE`) was decoupled from `PAYMENTS_V2_ENABLED` behind a dedicated `TELEGRAM_LINK_ENABLED` flag (default `false`) and deployed to production (`api.otsi.cc`) for `@neverdark_vpn_bot` with **all payment systems remaining disabled**.
-
-### Code changes
-- `backend/pay_blueprint.go`: Added `TelegramLinkEnabled bool` to `bpConfig`, loaded via `envBool("TELEGRAM_LINK_ENABLED")` (default `false`).
-- `backend/telegram_bot_safe.go`: Added `telegramLinkEnabled()` and `handleLinkCommand()`. Routed `/link` independently when `TELEGRAM_LINK_ENABLED=true`. When `PAYMENTS_V2_ENABLED=false`, `/link` confirmation text omits `/buy` and `/orders` and directs the user back to the app. `/pair`, `/buy`, `/plans`, `/orders`, `/tx`, `/pending`, `/done`, `/refund`, `/reply`, `pay:*` callbacks, and `RunScheduler` remain strictly gated behind `PAYMENTS_V2_ENABLED`.
-- `backend/telegram_link_test.go`: Added `TestTelegramLinkFeatureFlagDecoupling` verifying default `false`, `/link` disabled when `false`, `/link` enabled independently when `true`, `/pair` and all Blueprint payment commands/callbacks remaining disabled, `/v1/catalog` returning `payments_v2_enabled: false`, `POST /v1/orders` blocked, and all payment providers disabled.
-- `deploy/neverdark.env.example`: Documented `TELEGRAM_LINK_ENABLED=false`.
-
-### Verification tests (local, before deploy)
-- `gofmt -l pay_blueprint.go telegram_bot_safe.go telegram_link_test.go`: clean.
-- `go vet ./...`: exit `0`.
-- `go test -v -run "TestTelegramLink|TestTelegramPaymentIntegration002" ./... -count=1`: **5/5 PASS** (`TestTelegramLinkCodeAuthAndIsolation`, `TestTelegramLinkRedeemSecurityAndConcurrency`, `TestTelegramLinkRateLimit`, `TestTelegramLinkFeatureFlagDecoupling`, `TestTelegramPaymentIntegration002EndToEnd`).
-- `go test ./... -count=1`: **pre-existing unrelated failure** — `TestSignedPolicyCarriesAppUpdate` (`control_plane_v1_test.go:78`: `latestAppBuild = 4073, want 39`, left untouched out of scope). `backend/cmd/neverdark-node-sync` PASS.
-
-### Production deployment (`server27.shared.spaceship.host`)
-- **Binary:** `/home/sfbhenfezi/otsi-vpn/neverdark-backend` (`12,708,711` B, SHA-256 `52d76c349a51429959547eb7dbcf7ed5f2f4eeba945f3f166bb561d795f993e5`).
-- **Backups (`BACKUP_TS=20261226T095841Z`):**
-  - `~/otsi-vpn/neverdark-backend.bak-20261226T095841Z` (`8,720,544` B, `c4ed0d17...`)
-  - `~/private_vpn/neverdark.env.bak-20261226T095841Z` (`456` B)
-  - `~/private_vpn/neverdark-data/state.json.bak-20261226T095841Z` (`23,621` B)
-- **Rollback:**
-  `cp -p ~/otsi-vpn/neverdark-backend.bak-20261226T095841Z ~/otsi-vpn/neverdark-backend && cp -p ~/private_vpn/neverdark.env.bak-20261226T095841Z ~/private_vpn/neverdark.env && touch ~/otsi-vpn/tmp/restart.txt`
-- **Production env flags (secrets masked):**
-  - `TELEGRAM_BOT_USERNAME=neverdark_vpn_bot`
-  - `TELEGRAM_LINK_ENABLED=true`
-  - `DISABLE_LEGACY_V1_PAYMENTS=true`
-  - `PAYMENTS_V2_ENABLED`, `TELEGRAM_ADMIN_CHAT_ID`, `LAVA_ENABLED`, `BYBIT_ENABLED`, `CRYPTOBOT_ENABLED`, `NGN_PROVIDER_ENABLED`, `TELEGRAM_STARS_TEST_ENABLED`: all unset/disabled.
-
-### Live production verification
-- `GET https://api.otsi.cc/health` → `200 {"ok":true,"service":"neverdark-control-plane","time":"2026-12-26T10:00:56.924615226Z"}`
-- `GET https://api.otsi.cc/v1/catalog` → `200` (`payments_v2_enabled: false`; `NGN`, `RUB`, `USD`, `USDT` all `enabled: false, methods: []`)
-- `GET https://api.otsi.cc/v1/link/status` (unauth) → `401 {"error":"UNAUTHORIZED"}` (previously `404` on `9f81423`)
-- `POST https://api.otsi.cc/v1/link/code` (unauth) → `401 {"error":"UNAUTHORIZED"}`
-- `POST https://api.otsi.cc/v1/orders` (unauth) → `401 {"error":"UNAUTHORIZED"}`
-- Telegram `getMe`: `ok=True`, `username=neverdark_vpn_bot`, `id=9047954072`, `is_bot=True`.
-- Processes: 1 `lsnode:/home/sfbhenfezi/otsi-vpn/` (`PID 2967739`) + 1 `/home/sfbhenfezi/otsi-vpn/neverdark-backend` (`PID 2988968`); `RECENT_409_COUNT=0` in `passenger.log`.
-- `state.json` size preserved (`23,621` B).
-- **Exact next action:** Owner performs live end-to-end Telegram linking test from the NEVERDARK app (`Settings -> Account -> Link Telegram`) against `@neverdark_vpn_bot`. No linking code was generated on the owner's account during deployment.
-
-## 15. Work Unit 1: Real Production Payment Journey Audit (2026-12-26)
-
-Read-only audit establishing the actual customer payment journey, production payment state, `TestSignedPolicyCarriesAppUpdate` diagnosis, and next Android release scope. No production files, flags, providers, records, or APKs were modified.
-
-### Actual production payment status (three stacks)
-1. **Legacy `/v1/payments/*` (`backend/server.go:76-92`):** **DISABLED** in production (`DISABLE_LEGACY_V1_PAYMENTS=true`; `GET /v1/payments/providers` → `404`). Includes USD hosted checkout.
-2. **Blueprint `/v1/catalog`, `/v1/orders`, `/v1/webhooks/{provider}` (`backend/pay_blueprint.go:1323-1337`):** **DISABLED** in production (`PAYMENTS_V2_ENABLED` unset/false; all provider flags unset/false). `GET /v1/catalog` → `200` with `payments_v2_enabled: false` and all 4 currencies (`NGN`, `RUB`, `USD`, `USDT`) `enabled: false, methods: []`.
-3. **Owner-confirmed `/v2/*` manual payments (`backend/pay_orders.go`, `backend/pay_http.go`, `backend/pay_ext.go`):** **LIVE AND OPERATIONAL.** Verified read-only against production `~/private_vpn/neverdark-data/payments.json` (masked booleans only, no secrets/PII):
-   - `waysOn`: `sbp: true`, `usdt: true`, `ngn: false`.
-   - `details` populated: `sbp` (`bank`/`phone`/`recipient` all true), `usdt` (`bybit_uid` true), `ngn` (`bank`/`account_name`/`account_number` all true, switched off in `waysOn`).
-   - `dailyCapOrders`: `{"sbp": 15}`; `windowMin`: `60`; `claimedHoldHours`: `72`; `version`: `10751`.
-   - Historical orders: `28` total (`void`: 19, `expired`: 6, `rejected`: 1, **`active`: 2** — both `sbp:active`); `ledger`: `2`.
-
-### Working customer payment journey (must be preserved)
-- `CheckoutPlanScreen` (`app/lib/features/pay/checkout_plan_screen.dart`) → `PayController` (`app/lib/features/pay/pay_controller.dart`) → `PayApi` (`app/lib/data/pay_api.dart`).
-- On load: calls `GET /v3/checkout/catalog` (`200`, `tiers` 1/3/5/10 devices, RUB `14999`/`35999`/`52499`/`89999`), `GET /v1/catalog` (`payments_v2_enabled: false` keeps `controller.useBlueprint == false`), and `GET /v2/payment-card` (`401` unauth; authenticated returns `waysOn` + receiving details + prices).
-- Customer creates order via `POST /v2/orders` (unique amount slot, 60-min window, rate-locked), pays externally (SBP or USDT Bybit UID), taps **I paid** (`POST /v2/orders/{id}/claim`), and app polls `GET /v2/orders/{id}` (and on resume via `didChangeAppLifecycleState`).
-- Owner manually confirms in Owner Console (`GET /v2/admin/claims`, `POST /v2/admin/orders/{id}/confirm` — **note:** `TELEGRAM_ADMIN_CHAT_ID` is unset in production, so claimed orders do not send Telegram alerts to the owner).
-- On confirm, backend marks order `active`, writes ledger row, and activates/extends the customer account; app detects `PayStatus.active` and invokes `onActivated`.
-- **Can a real customer pay today?** **Yes, via manual SBP or USDT (Bybit UID)** with manual owner confirmation in the Owner Console. **No** for NGN (`waysOn.ngn=false`), USD hosted checkout (`DISABLE_LEGACY_V1_PAYMENTS=true`), or Blueprint automated providers (`PAYMENTS_V2_ENABLED=false`).
-
-### `TestSignedPolicyCarriesAppUpdate` diagnosis
-- **Stale test expectation (NOT a production regression).**
-- `backend/release_info.go:13` updated fallback `androidAPKVersion` from `2.0.0+39` to `2.0.0+4073` in commit `11729fc` when aligning repo refs with the live `4073` release.
-- `backend/control_plane_v1_test.go:78` still asserts `latestAppBuild == 39` (from commit `cf9dc5a`).
-
-### Next Android release scope (preserve + unblocked)
-- Live published APK: `2.0.0+4073` (`app/pubspec.yaml` still at `2.0.0+4073`).
-- Local/GitHub changes ready for the next release (`4074`, **not yet published**): Android post-update completion (`UpdateCheckReceiver.kt`, `MainActivity.kt`, `app/lib/ui/app.dart`).
-- Must preserve: `/v2` manual payment flow (`CheckoutPlanScreen`, `PayController`, `PayApi`) and Telegram account linking (`GET /v1/link/status` now live on prod via `4ec13cc`).
-- Notable risks/blockers: `TELEGRAM_ADMIN_CHAT_ID` unset (no Telegram claim alerts), Passenger 300s idle recycles, `payments.json` size (`15.9` MB with `28` orders / `PRICES_VERSION: 10751`), and stale `control_plane_v1_test.go:78` expectation.
-- **Next smallest implementation unit:** Update the stale test expectation in `backend/control_plane_v1_test.go:78` (or derive expected build/version from `androidAPKVersion`) so `go test ./... -count=1` returns green, OR proceed with owner-approved `2.0.0+4074` Android release packaging.
-
-
-## 16. Work Unit 2: Signed Policy Test Uses Active Release Metadata (2026-12-26)
-
-### Source change
-- **File changed:** `backend/control_plane_v1_test.go`.
-- **Commit:** `eb844a4c037157c486e62ae27d33e5817a2be932` — `Make signed policy test follow active APK release metadata`.
-- Replaced hardcoded expectations for `latestAppVersion == "2.0.0"`, `latestAppBuild == 39`, the APK URL, and empty minimum version with values returned by `loadAPKReleaseInfo()`, the same release-metadata loader called by `handleSignedPolicy`.
-- The test therefore follows both compiled fallback metadata and an available `apk-release.json` override instead of freezing a historical build number into the test.
-- Existing non-empty release-notes checks and Ed25519 verification over the exact served policy bytes remain intact.
-
-### Verification and limitations (verified 2026-12-26)
-- Fast-forwarded local `payment-implementation-001` cleanly from `d3b9c60da6c95baaa28e87bf4a2a6dacbc31b1fa` to `ac32873dba4a82fffa3d2bfcbd7912208165917a` (contains `eb844a4c037157c486e62ae27d33e5817a2be932`). All 5 untracked files (`NIKA-Hub-*`, `backend/backend.exe`) left untouched.
-- Commands run from `backend/` with Go (`D:\DevTools\go\bin`):
-  - `go test -count=1 -run '^TestSignedPolicyCarriesAppUpdate$' ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 4.465s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 3.966s [no tests to run]`)
-  - `go test ./... -count=1` → **exit `0`** (`ok github.com/otsi/neverdark/backend 7.155s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.982s`)
-  - `go vet ./...` → **exit `0`** (no output)
-  - `gofmt -l control_plane_v1_test.go` → **exit `0`**, printed `control_plane_v1_test.go` **solely due to CRLF (`\r\n`) checkout line endings** on Windows (`gofmt -d` showed identical content, LF-only diff; `DIFF_EXIT=1`). No source file was modified.
-- `CGO_ENABLED=1 go test -race ./... -count=1` remains blocked on this host (no `gcc` on Windows / WSL).
-- No production files, flags, providers, customer records, entitlements, deployment, or APKs were changed.
-
-### Exact next action
-- Work Unit 2 is **verified passing**. Ready for owner decision on next unit (e.g., owner live `/link` test on `@neverdark_vpn_bot`, setting `TELEGRAM_ADMIN_CHAT_ID` for claim alerts, or `2.0.0+4074` Android release packaging).
-
-## 17. Work Unit 5: Unified Payment Engine — Core Safety (2026-12-26)
-
-Implemented the owner-approved core safety foundation for the authoritative `PayService` (`/v2`) + `Store` (`state.json`) payment engine. **Repository code only** — no production/staging changes, no deployment, no payment flag changes, no audit compaction executed, no real Telegram sends.
-
-### Files changed
-- `backend/store.go`:
-  - Extended `GrantReceipt` with backward-compatible fields (`Kind`, `Days`, `RefundedAt`, `RefundActor`, `RefundReason`) and added `ErrGrantNotFound` and `ErrRefundNeedsManual`.
-  - Added `ApplyDayGrantForOrder(orderID, key, days, now)` — atomically persists day-based entitlement extension and durable receipt in `state.json` via `persistStateLocked()`, rolls back in-memory on write failure, returns existing receipt on matching retry, and fails closed with `ErrGrantConflict` on mismatched details.
-  - Added `ApplyRefundForOrder(orderID, key, actor, reason, now)` — idempotent compensating refund persisted atomically with `RefundedAt`; preserves unrelated subsequent day-based purchases; fails closed with `ErrRefundNeedsManual` if a subsequent non-refunded plan/tier grant exists (or if the refunded receipt itself is a plan grant); rolls back in-memory on write failure.
-  - Updated `ExtendAccount()` and `ReduceAccount()` to call `persistStateLocked()` and roll back on error (previously called `saveLocked()` and discarded errors).
-- `backend/pay_orders.go`:
-  - Added `PayDurableEntitler` interface (implemented by `*Store`) and wired `confirmLocked()`, `ConfirmPartial(..., creditDays=true)`, and `Refund()` to durable grant/refund receipts with P1 partial-payment semantics (`creditDays=true` closes as `PayActive`; `creditDays=false` stays `PayPartial` with no receipt until full `Confirm()`).
-  - Added `ReconcileDurableReceipts()` to detect durable `state.json` grant or refund receipts whose `payments.json` ledger/status/outbox update did not complete and repair them without re-granting or re-reversing. Safe to run repeatedly; never invents a grant or refund without a receipt.
-  - Added durable `PayNotification` outbox inside `payments.json` (`<orderID>:<event>` deterministic ID deduplication, `claim_admin` / `active_customer` / `rejected_customer` / `refunded_customer`, `DispatchNotifications()` with bounded exponential backoff up to 10 attempts, visible logging when `chat_id` is missing). Wired into `Claim()`, `confirmLocked()`, `ConfirmPartial()`, `Reject()`, `Refund()`, and `ReconcileDurableReceipts()`.
-  - Added canonical no-op check in `UpdateSettings()` (ignoring `Version`): identical effective settings produce **0 version bumps, 0 audit entries, and 0 disk writes**.
-- `backend/pay_ext.go`:
-  - Updated `seedPaySettingsFromEnv()` to bootstrap **missing/empty** receiver details only (never overwrites owner-managed runtime settings).
-  - Updated `wirePayNotify()` to log visibly when `TELEGRAM_ADMIN_CHAT_ID`/token is unset or HTTP delivery fails.
-- `backend/server.go`:
-  - Calls `paySvc.ReconcileDurableReceipts()` on startup before accepting traffic.
-- `backend/pay_core_safety_test.go`:
-  - Added 7 test functions covering all 20 required scenarios (day grants, duplicate/conflict, failed `state.json` write rollback, grant crash recovery, duplicate `Confirm()`, P1 partial credit + non-crediting partial, refunds preserving unrelated purchases, refund after plan change → `ErrRefundNeedsManual`, refund crash recovery, failed refund rollback, settings no-op + bootstrap-only, genuine settings change, notification dedup + retry backoff).
-
-### Verification results (run from `backend/`)
-- `go vet ./...` → **exit `0`**
-- `go build ./...` → **exit `0`**
-- `go test -v -count=1 -run '^TestCoreSafety' ./...` → **exit `0`** (`7/7 PASS`, `2.663s`)
-- `go test ./... -count=1` → **exit `0`** (`ok github.com/otsi/neverdark/backend 5.802s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.218s`)
-- `CGO_ENABLED=1 go test -race ./... -count=1`: remains blocked on this host (no `gcc` on Windows / WSL).
-
-### Remaining before full unification (Stage B & C)
-- Migrate `bpState.Links` (`pay_blueprint.json`) into `PayService` with fail-closed JSON loading.
-- Wire `safeTelegramBot` (`/orders`, `/pending`, `/done`, `/refund`, `/buy` directing to App) and a background outbox dispatcher ticker to `PayService`.
-- Unify App catalog/order endpoints (`GET /v2/payment-card` + retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint order code after soak).
-- Separate owner-approved production operations: deploy hardened binary, set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.
-
-## 18. Work Unit 6: Unified Telegram Payment Integration (2026-12-26)
-
-Implemented the single unified Telegram payment integration routing `@neverdark_vpn_bot` (`safeTelegramBot`) directly through `PayService`, migrating Telegram account linking into `PayService` (`payments.json`), making startup reconciliation fail-closed, and connecting the durable notification outbox worker. **Repository code only** — no production/staging changes, no deployment, no payment flag changes, no `pay_blueprint.json` deletion, no audit compaction, and no real Telegram sends.
-
-### Files changed
-- `backend/main.go`: Fails fast (`log.Fatalf`) if `srv.payInitErr != nil`; passes `srv.paySvc` and `stop` channel into `StartTelegramBotWithPayService(store, srv.paySvc, stop)`.
-- `backend/server.go`: Tracks `payInitErr`; runs `paySvc.MigrateBlueprintLinks(bpPath)` and `paySvc.ReconcileDurableReceipts()` on startup before serving traffic (fail-closed: sets `paySvc = nil` and `payInitErr` on error, returning HTTP `503` on `/v2/*` payment routes if instantiated directly in tests/embedders).
-- `backend/pay_orders.go`:
-  - Added `PayTelegramLink` and `payState.TelegramLinks` (`payments.json`).
-  - Added `FindOrder`, `FindOrderForAccount`, `ListPendingClaims`, `TelegramForAccount`, `AccountForTelegram`, `LinkCode`, `LinkRedeem`, `LinkStatus`, and `MigrateBlueprintLinks` (fail-closed on non-ENOENT read errors, empty/malformed JSON, invalid/nil entries, and conflicting duplicate Telegram IDs; idempotent; never overwrites existing `PayService` links or deletes `pay_blueprint.json`).
-  - Updated `resolveCustomerChatID()` to check `telegramForAccountLocked()` directly under `s.mu` (fixing a self-deadlock when called from locked methods).
-- `backend/pay_blueprint.go`: Repointed `handleBPLinkCode`, `handleBPLinkStatus`, and `handleBPLinkRedeem` to `s.paySvc` when initialized (falling back to `s.bp()` only if `paySvc == nil`). Blueprint payment routes remain intact for later controlled retirement.
-- `backend/telegram_bot_safe.go`:
-  - Added `StartTelegramBotWithPayService(store, paySvc, stop)` and `StartNotificationWorker(stop, interval)` guarded by `sync.Once` to prevent duplicate workers.
-  - Added `sendTextErr()` and `handlePayServiceCommand()` routing active Telegram commands directly through `PayService`:
-    - Customer: `/link` (`paySvc.LinkRedeem`), `/orders` (`paySvc.ListForAccount`), `/buy` & `/plans` (direct to App), `/tx` (`paySvc.FindOrderForAccount` + `paySvc.Claim`), `/paysupport` (existing support flow).
-    - Owner (numeric `TELEGRAM_ADMIN_CHAT_ID`): `/pending` (`paySvc.ListPendingClaims`), `/done` (`paySvc.FindOrder` + `paySvc.Confirm`), `/refund` (`paySvc.FindOrder` + `paySvc.Refund`), `/reply`.
-  - When `b.paySvc != nil`, `handleBlueprintCommand` is bypassed entirely for active Telegram payment commands.
-  - Updated `telegramLinkEnabled()` to read `TELEGRAM_LINK_ENABLED` env directly.
-- `backend/telegram_link_test.go`: Updated `TestTelegramLinkCodeAuthAndIsolation` to redeem via `srv.paySvc.LinkRedeem`.
-- `backend/work_unit_6_test.go` *(new)*: Added `TestWU6FailClosedStartupReconciliation`, `TestWU6LinkMigrationAndFailClosedCases`, `TestWU6UnifiedTelegramCommandsAndAuth`, and `TestWU6NotificationWorkerLifecycleAndDelivery`.
-
-### Verification results (run from `backend/`)
-- `go vet ./...` → **exit `0`**
-- `go build ./...` → **exit `0`**
-- `go test -v -count=1 -timeout 30s -run '^(TestWU6|TestTelegramLink|TestCoreSafety)' ./...` → **exit `0`** (**15/15 PASS**, `3.649s`)
-- `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.481s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.235s`)
-- `CGO_ENABLED=1 go test -race ./... -count=1`: remains blocked on this host (no `gcc` on Windows / WSL).
-
-### Remaining before full unification & production
-- Unify App catalog/order endpoints (`GET /v2/payment-card` carrying tier metadata) and retire `/v1/payments/*`, `/v3/checkout/*`, and Blueprint payment order/webhook code after soak.
-- Note on delivery guarantee: Telegram `sendMessage` has no idempotency key; outbox delivers **at-least-once** across restarts with deterministic `<orderID>:<event>` enqueue deduplication.
-- Separate owner-approved production operations: deploy unified binary, run backed-up link migration check (`pay_blueprint.json` preserved), set `TELEGRAM_ADMIN_CHAT_ID`, and run backed-up archival of duplicate `system` audit entries in production `payments.json`.
-
-## 19. Work Unit 7: Unified App Payment Journey (2026-12-26)
-
-Unified the active App payment journey onto `PayService` (`/v2/payment-card`, `/v2/orders*`, `/v1/link/*`). **Repository code only** — no deployment, no production/staging changes, no payment flag changes, no price changes, and no deletion of `pay_blueprint.json` or compatibility shims.
-
-### Backend changes
-- `backend/pay_orders.go`: Added `Devices int` (`json:"devices,omitempty"`) to `PayOrder` and `PayOrderView` (backward-compatible). Added `CreateOrderForProduct(acct, plan, way, network, devices)` validating `devices` is `0` or a known tier (`1, 3, 5, 10`) and snapshotting `devices` + backend-computed price immutably into `PayOrder` (client-supplied prices ignored). `CreateOrder()` delegates with `devices=0`.
-- `backend/pay_http.go`: Extended `GET /v2/payment-card` to return `tiers` (`checkoutCatalog`), `minorUnitDigits`, and `version` alongside enabled `ways`/`networks`. Extended `POST /v2/orders` to accept optional `devices`.
-- `backend/checkout_catalog.go`: Made `GET /v3/checkout/catalog` a read-only compatibility shim deriving `enabledMethods` from `s.paySvc.Settings().WaysOn` (preserves `sandbox` behaviour).
-- `backend/pay_blueprint.go`: Retired `POST /v1/orders` with HTTP `410 Gone` (`ORDER_ENDPOINT_RETIRED`) when `s.paySvc != nil && !s.bp().cfg.MasterEnabled`.
-- `backend/work_unit_7_test.go` *(new)*: Added `TestWU7UnifiedCatalogAndOrderSnapshot`.
-
-### App changes
-- `app/lib/data/pay_api.dart`: Extended `createOrder()` with optional `devices`.
-- `app/lib/domain/pay_models.dart`: Added `tiers` and `minorUnitDigits` parsing to `PayCardResponse`.
-- `app/lib/features/pay/pay_controller.dart`: Unified `useBlueprint => false`; routed `loadPaymentCard()`, `restoreOpenOrderIfAny()`, `refreshOrders()`, `createOrderForTier()`, and `claimCryptoTx()` exclusively through `/v2/payment-card` and `/v2/orders*`.
-- `app/lib/features/pay/checkout_plan_screen.dart`: Migrated `_load()` from `ControlPlaneClient.fetchCheckoutCatalog` to `PayApi.fetchPaymentCard` and `_recoverOrder()` from `ControlPlaneClient.latestCheckoutOrder` to `controller.restoreOpenOrderIfAny()`.
-- `app/test/unified_payment_flow_test.dart` *(new)*: Tests unified `/v2/payment-card`, `POST /v2/orders` (with `devices`), `GET /v2/orders`, `GET /v2/orders/{id}`, `POST /v2/orders/{id}/claim`, and `CheckoutPlanScreen` tier rendering.
-
-### Post-migration caller check
-- `Select-String -Path app\lib\features\**\*.dart -Pattern '/v1/catalog|/v1/orders|/v1/payments/|/v3/checkout/'` returned **0 matches**.
-- Dormant helper methods remain in `pay_api.dart` and `control_plane_client.dart` only for rollback safety / compatibility until the next Android release (`2.0.0+4074+`) ships.
-
-### Verification results
-- Backend (`backend/`):
-  - `go vet ./...` → **exit `0`**
-  - `go build ./...` → **exit `0`**
-  - `go test -v -count=1 -timeout 30s -run '^TestWU7' ./...` → **exit `0`** (`PASS`, `0.13s`)
-  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok backend 6.223s`, `ok cmd/neverdark-node-sync 2.192s`)
-- App (`app/`):
-  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**)
-  - Known expected failures in legacy test file `app/test/pay_blueprint_flow_test.dart` (3 tests assert `ctrl.useBlueprint == true` against the retired Blueprint `/v1/catalog` + `/v1/orders` flow, left unweakened for owner review).
-
-### Minimum unified App build & remaining before deployment
-- Current published live APK remains `2.0.0+4073`; the unified App changes require publishing `2.0.0+4074+`.
-- Compatibility shims `GET /v3/checkout/catalog` and `GET /v1/catalog` stay active until installed `4073` users upgrade.
-- Separate owner-approved production actions: deploy unified backend binary, verify link migration, set `TELEGRAM_ADMIN_CHAT_ID`, publish Android `2.0.0+4074+`, and archive historical `system` audit churn in `payments.json`.
-
-## 20. Device-Tier Pricing Mismatch Fix (2026-12-26)
-
-### Root cause
-1. **Backend:** `PayService.createOrderCore()` ignored `devices` and always priced orders from the flat duration-only map `Settings.Prices[plan][way]` (bootstrap: `1m/sbp = 280.00 RUB`, `1m/usdt = 3.000 USDT`). Meanwhile, `GET /v2/payment-card` exposed `checkoutCatalog` device-tier RUB prices (`149.99 / 359.99 / 524.99 / 899.99 RUB` for `1/3/5/10` devices). A customer choosing Max (`899.99 RUB`) or Solo (`149.99 RUB`) would be billed the flat `Settings.Prices` amount instead.
-2. **App:** `CheckoutPlanScreen._formatTierPrice()` used `checkoutCatalog` + client-side `×3×0.95` / `×12×0.80` math instead of authoritative server prices, and `_isSelectedCurrencyPayable()` checked only `waysOn` without verifying a price exists for the selected `(devices, plan, way)`.
-3. **Entitlement note (open owner decision):** `confirmLocked()` still calls `ApplyDayGrantForOrder()` and does not automatically update `acc.PaidDeviceLimit` when `o.Devices > 0` (left unchanged so tier-change / downgrade grandfathering rules are not guessed).
-
-### Changes made
-- `backend/pay_orders.go`:
-  - Added optional `TierPrices map[int]map[string]map[string]int64` (`devices -> plan -> way -> minor units`) to `PaySettings`.
-  - Added `resolveBasePriceLocked(plan, way, devices)`: `devices == 0` preserves legacy `Settings.Prices[plan][way]`; `devices > 0` **requires** an explicit `TierPrices[devices][plan][way]` entry and fails closed with `ErrPayNoPrice` (`409`) otherwise — never falls back silently to a flat price.
-  - Wired `CreateOrderForProduct()` directly into `createOrderCore()` and persisted `Devices` in the same creation write.
-- `backend/pay_http.go`: `GET /v2/payment-card` now returns authoritative `tierPrices` (`devices -> plan -> way -> formatted amount`) filtered to enabled ways (and ready USDT networks).
-- `app/lib/domain/pay_models.dart`: Parsed `tierPrices` into `PayCardResponse` and added `tierPriceFor(devices, plan, way)`.
-- `app/lib/features/pay/checkout_plan_screen.dart`: `_formatTierPrice()` displays the exact server `tierPriceFor(...)` value (shows `Unavailable` when `tierPrices` is present but omits the selected combination); `_isSelectedCurrencyPayable()` disables **Continue to payment** unless `waysOn` and a server `tierPriceFor(...)` entry both exist.
-- `backend/work_unit_7_test.go`: Updated `TestWU7UnifiedCatalogAndOrderSnapshot` to verify `tierPrices` matches order `amountMinor` (`6.500 USDT + offset`), unconfigured `devices=10` fails closed with HTTP `409`, and legacy `devices=0` orders still use `Settings.Prices`.
-- `app/test/unified_payment_flow_test.dart`: Added `tierPrices` to unified catalog test payload.
-
-### Failing legacy Flutter tests diagnosis (`app/test/pay_blueprint_flow_test.dart`)
-- All 3 assertions fail solely because those tests mock `/v1/catalog` with `payments_v2_enabled: true` and assert `expect(ctrl.useBlueprint, isTrue)` against the Blueprint payment engine retired from the active App path in WU7. Not a pricing regression; left unweakened for owner decision on retiring the obsolete test file.
-
-### Verification results
-- Backend (`backend/`):
-  - `go vet ./...` → **exit `0`**
-  - `go build ./...` → **exit `0`**
-  - `go test -v -count=1 -timeout 30s -run '^TestWU7' ./...` → **exit `0`** (`PASS`, `0.10s`)
-  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok backend 5.400s`, `ok cmd/neverdark-node-sync 2.180s`)
-- App (`app/`): `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
-
-### Open owner decisions
-1. Confirm exact authoritative `TierPrices` table for `(1, 3, 5, 10 devices) × (1m, 3m, 12m) × (sbp, usdt, ngn)` before enabling device-tier orders in production.
-2. Confirm whether confirming a `PayOrder` with `Devices > 0` should also update `Account.PaidDeviceLimit` (and apply §4.3 downgrade grandfathering) or remain duration-only until Blueprint plan grants are merged.
-3. Confirm whether to retire/remove the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.
-
-## 21. Unified Device-Tier Entitlement Fulfilment & Owner Adjustment Persistence (2026-12-26)
-
-Completed the entitlement side of the unified device-tier payment journey, preserved the default 72-hour trial across trial-to-paid transitions, and fixed ignored persistence errors on Owner Console adjustment endpoints. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
-
-### Root cause
-1. `PayService.confirmLocked()` and `ConfirmPartial(..., creditDays=true)` called `ApplyDayGrantForOrder()` even when `o.Devices > 0`, extending expiry without setting `Account.PaidDeviceLimit`, `Account.PlanCode`, or downgrade grandfathering.
-2. `computePlanGrant()` / `bpPlanChangeDays()` hardcoded `30` days instead of supporting `1m` (`30`), `3m` (`90`), `12m` (`365`), and proportional partial-credit durations.
-3. `POST /v2/admin/customers/{last4}/adjust` (add/reduce days) and `reset-devices` discarded `ExtendAccount` / `ReduceAccount` / `saveLocked()` persistence errors and returned HTTP `200 OK` regardless.
-
-### Changes made
-- `backend/pay_blueprint.go`: Added `bpPlanChangeDaysWithDuration(oldDevices, newDevices, remainingDays, durationDays)`; `bpPlanChangeDays()` delegates with `30` (Blueprint 30-day behaviour preserved).
-- `backend/store.go`:
-  - Added `computePlanGrantWithDuration(acc, devices, planCode, durationDays, now)`: preserves active trial time (`PaidDeviceLimit == 0`) without §4.3 paid-tier value conversion; starts expired accounts from `now`; extends same-tier renewals by `durationDays`; applies §4.3 `bpRUBMinor` conversion + downgrade grandfathering for tier changes. `computePlanGrant()` delegates with `30`.
-  - Added `ApplyPlanGrantForOrderWithDuration(orderID, key, devices, planCode, durationDays, now)` persisting `Kind: "plan"` and `Days: durationDays` atomically in `GrantReceipt`. Enforces strict `ErrGrantConflict` on mismatched `AccountKey`, `DeviceLimit`, `PlanCode`, or `Days` (historical empty-`Kind` / zero-`Days` plan receipts remain treated as `"plan"` / `30`). `ApplyPlanGrantForOrder()` delegates with `30`.
-- `backend/pay_orders.go`:
-  - Added `ApplyPlanGrantForOrderWithDuration` to `PayDurableEntitler`.
-  - Wired `confirmLocked()` and `ConfirmPartial(..., creditDays=true)` to call `ApplyPlanGrantForOrderWithDuration(o.ID, o.AccountKey, o.Devices, bpPlanCodeForDevices(o.Devices), days, now)` when `o.Devices > 0`; `Devices == 0` retains `ApplyDayGrantForOrder()`.
-  - Updated `ReconcileDurableReceipts()` to validate and recover both `"days"` and `"plan"` receipts (account, kind, device limit, plan code, duration) without re-granting; fails closed on mismatches.
-  - Refunds on plan/tier grants fail closed with `ErrRefundNeedsManual` (leaving order `PayActive`).
-- `backend/pay_ext.go`: Checked and returned HTTP `500 persist_failed` on persistence errors in `/v2/admin/customers/{last4}/adjust` (add/reduce) and `reset-devices` (with in-memory rollback).
-- `backend/work_unit_8_test.go` *(new)*: Added `TestWU8DeviceTierGrantsDurationsAndRenewal`, `TestWU8TrialPreservationAndConversion`, `TestWU8UpgradeDowngradeGrandfatheringAndRefundGuard`, and `TestWU8PartialCreditCrashRecoveryAndLegacyCompat`.
-
-### Verification results (run from `backend/`)
-- `go vet ./...` → **exit `0`**
-- `go build ./...` → **exit `0`**
-- `go test -v -count=1 -timeout 30s -run '^TestWU8' ./...` → **exit `0`** (`4/4 PASS`, `2.429s`)
-- `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.913s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 2.214s`)
-
-### Still requiring owner approval / separate operations
-1. Authoritative `TierPrices` values for `(1, 3, 5, 10 devices) × (1m, 3m, 12m) × (sbp, usdt, ngn)`.
-2. Deployment of unified backend binary, setting `TELEGRAM_ADMIN_CHAT_ID`, publishing Android `2.0.0+4074+` across all update channels, and backed-up archival of duplicate `system` audit entries in production `payments.json`.
-3. Owner decision on retiring the 3 obsolete Blueprint-mode assertions in `app/test/pay_blueprint_flow_test.dart`.
-4. Note: `POST /v2/admin/customers/{last4}/adjust` updates expiry directly (preserving existing Owner Console contract) and does not create payment ledger rows; owner day-adjustment receipt/audit tracking and reconciling the deployed `+7d` Owner Console UI vs source `+/- Days` control remain separate follow-up items.
-
-
-## 22. Work Unit 9: Owner Console Contracts, XSS Fix, Persistence Hardening & TierPrices Settings (2026-12-26)
-
-Implemented the core WU9 defects across backend, Owner Console, App currency guard, and backup script. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
-
-### Files changed
-- `backend/pay_http.go`:
-  - Wrapped `GET /v2/admin/claims` as `{"claims": [...]}` and `GET /v2/admin/unmatched` as `{"unmatched": [...]}` to match Owner Console expectations.
-  - Fixed `PUT /v2/admin/settings` to deep-copy and persist `TierPrices` (preserving existing `TierPrices` when omitted).
-- `backend/pay_orders.go`:
-  - Added `TierPrices` validation (allowed device tiers `1/3/5/10`, plans `1m/3m/12m`, ways `sbp/usdt/ngn`, positive values) and in-memory rollback in `UpdateSettings()` on save failure.
-  - Updated `ReconcileDurableReceipts()` to accept historical Blueprint mirrored `PayOrder` records where `Devices == 0` while the durable receipt carries `DeviceLimit > 0` and `PlanCode != ""`.
-- `backend/pay_ext.go`:
-  - Removed duplicate direct Telegram claim sending from `wirePayNotify()` (durable `PayNotification` outbox is the single notification path; logs a visible warning when `TELEGRAM_ADMIN_CHAT_ID` is unset).
-  - Hardened `NewPayCodeStore` (`LoadErr` on corrupt/unreadable JSON), atomic `saveLocked()` returning errors, `CreateBatchErr()`, `Void()` rollback on save error, and idempotent `Redeem()` via durable `ApplyDayGrantForOrder("code:"+c.ID, ...)`.
-  - Updated `GET /v2/admin/customers` (`deviceAllowance`, `revoked`), added `GET /v2/admin/customers/{last4}` (safe detail with `entitlementEvents`, no full key), rejected ambiguous last-4 suffixes with HTTP `409 ambiguous_suffix`, wired `adjust` through durable `ApplyAdjustmentForEvent()` (preserving `TRIAL` `PlanCode`, requiring reason, idempotent via `idempotencyKey`), and audited `reset-devices` with rollback on write failure.
-- `backend/store.go`:
-  - Made `NewStore()` fail closed on corrupt JSON in `state.json`.
-  - Added `EntitlementEvent` journal in `PersistedState`.
-  - Added `RegisterAccountWithTrialErr()` (atomic account + `TrialDevices` + `trial` event with rollback on failure) and `ApplyAdjustmentForEvent()` (signed bounded non-zero adjustment, mandatory reason, idempotency, rollback on failure).
-- `backend/admin_ui.go`:
-  - Added `esc()` HTML escaping across claims, unmatched payments, orders, customers, and customer detail (fixes stored XSS via `claimNote`).
-  - Reconciled API/UI contracts (`claims` flat/nested, `unmatched.id` on Match & Confirm).
-  - Completed customer table with `Status`, real `deviceAllowance`, `Open`, `+7d`, `-7d`, `+/- Days`, `Reset Devices`, and `Revoke Key`.
-  - Added response/error checking and `alert()` feedback on every owner action.
-- `app/lib/features/pay/checkout_plan_screen.dart`:
-  - Stopped mapping `USD` (or unknown currencies) to `sbp`; returns empty way and disables payment when currency is unsupported.
-- `deploy/backup-payments.sh`: Added `pay_blueprint.json` and `telegram_bot_state.json`.
-- `backend/work_unit_9_test.go` *(new)*: Added `TestWU9AdminContractsAndXSSDefense`, `TestWU9TierPricesSettingsPersistenceAndValidation`, and `TestWU9PersistenceFailClosedTrialAdjustCodesAndLegacyBP`.
-
-### Verification results
-- Backend (`backend/`):
-  - `go vet ./...` → **exit `0`**
-  - `go build ./...` → **exit `0`**
-  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 6.295s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.609s`)
-- App (`app/`):
-  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
-  - `CGO_ENABLED=1 go test -race ./...`: unavailable on this host (no `gcc`).
-
-### Remaining items (not yet completed in this pass)
-- Full `PayOrder` HTTP `Idempotency-Key` persistence + secure-storage retry in App (`POST /v2/orders`).
-- Enforcing `Revoked` across all remaining auth/subscription/node endpoints without deleting historical account records.
-- Owner-reviewed refund state machine for device-tier plan grants (currently fails closed with `ErrRefundNeedsManual`, now surfaced visibly in Owner Console).
-- Retiring remaining legacy `/v1/payments/*` mutating routes at code level (currently gated by `DISABLE_LEGACY_V1_PAYMENTS=true` in production) and updating stale `app/test/pay_blueprint_flow_test.dart`.
-- Persisting per-IP trial abuse limits to disk (hashed IP).
-- Production Passenger hosting limitation (300s idle recycle) remains an operations blocker for long-poll Telegram workers.
-
-## 23. Work Unit 10: V2 Idempotency, Soft Revocation, Owner-Reviewed Refunds, Legacy 410 & Persistent Trial IP Cap (2026-12-26)
-
-Completed the WU10 payment, account-access, and entitlement integrity items across backend and App. **Repository code only** — no production/staging changes, no deployments, no APK publication, and no real Telegram sends.
-
-### Files changed
-- `backend/pay_orders.go`:
-  - Added `IdempotencyKey`, `ReqFingerprint`, `RefundStatus`, `RefundRef`, and `RefundDecision` on `PayOrder`, plus `ErrIdemConflict`.
-  - Added `CreateOrderWithIdempotency()` (account-scoped, re-checked under `s.mu` for concurrency, returns existing order on matching fingerprint, `ErrIdemConflict` on mismatch, rolls back on save failure).
-  - Enforced `IsAccountRevoked()` inside `createOrderCore()` so revoked accounts cannot create orders.
-  - Added `RefundReview()` requiring explicit external refund confirmation, external reference, reason, and `"preserve_entitlement"` decision before marking `PayRefunded` and appending a negative `refund` ledger entry (without confirmation, records `refundStatus="review_required"` and leaves order `PayActive`).
-- `backend/pay_http.go`:
-  - Wired `Idempotency-Key` header in `POST /v2/orders` (`201` created / `200` replayed / `409` conflict).
-  - Mapped `ErrIdemConflict` and `ErrRefundNeedsManual` to HTTP `409` and `ErrAccountRevoked` to HTTP `403`.
-  - Added `POST /v2/admin/orders/{id}/refund-review`.
-- `backend/store.go`:
-  - Added `ErrAccountRevoked`, `IsAccountRevoked()`, and `TrialIPDaily` (keyed-HMAC `"YYYY-MM-DD:<hmac>"`; raw IP never persisted).
-  - Added `RegisterAccountWithTrialAndIPErr()` atomically persisting account, `TrialDevices`, `trial` event, and `TrialIPDaily` with full rollback on failure (and denying trials for empty `deviceID` to match `DeviceHadTrial("")`).
-  - Hardened `GetAccount()`, `RemoveDevice()`, `CreateVoucherErr()`, and `RedeemVoucher()` to enforce `Revoked`, roll back on write failure, and record durable `GrantReceipt` + `EntitlementEvent` (`"voucher:"+code`).
-  - Removed `acc.Revoked = false` from `ApplyPlanGrantForOrderWithDuration()` and blocked revoked accounts in both `ApplyPlanGrantForOrderWithDuration()` and `ApplyDayGrantForOrder()`.
-- `backend/pay_ext.go`:
-  - Converted `revokeAccountBySuffix()` to **soft revocation** (`acc.Revoked = true`, preserves Account record, orders, and receipts; records `revoke` `EntitlementEvent`; idempotent on repeat; rolls back on write failure).
-  - Added `restoreAccountBySuffix()` and `POST /v2/admin/customers/{last4}/restore` (requires explicit owner reason, records `restore` event).
-- `backend/server.go`:
-  - Retired legacy `/v1/payments/*` mutating routes at code level (`410 Gone` regardless of `DISABLE_LEGACY_V1_PAYMENTS`); kept historical read endpoints (`/v1/payments/orders`, `/v1/admin/orders`).
-  - Wired `handleRegister()` to `RegisterAccountWithTrialAndIPErr()` returning HTTP `500` on persistence failure.
-- `backend/subscription.go`: Rejected revoked accounts on `/sub/` subscription URLs.
-- `app/lib/data/pay_api.dart`: Sent `Idempotency-Key` header in `createOrder()`.
-- `app/lib/features/pay/pay_controller.dart`: Persisted pending idempotency signature & key in `FlutterSecureStorage` before calling `POST /v2/orders`; clears key only on success or definitive 4xx rejection (retains on timeout/408/429/5xx).
-- `backend/server_test.go`: Updated legacy `/v1/payments/*` mutation tests to assert `410 Gone` (preserving store-level `CompleteOrderWithTx` replay protection).
-- `backend/work_unit_10_test.go` *(new)*: Added `TestWU10V2OrderIdempotencyAndConcurrency`, `TestWU10SoftRevocationAndEnforcement`, `TestWU10RefundReviewAndLegacyRetirement`, and `TestWU10PersistentTrialIPAndVoucherHardening`.
-
-### Verification results
-- Backend (`backend/`):
-  - `go vet ./...` → **exit `0`**
-  - `go build ./...` → **exit `0`**
-  - `go test -count=1 -timeout 60s ./...` → **exit `0`** (`ok github.com/otsi/neverdark/backend 7.049s`, `ok github.com/otsi/neverdark/backend/cmd/neverdark-node-sync 1.132s`)
-- App (`app/`):
-  - `flutter test --no-pub test/unified_payment_flow_test.dart test/telegram_link_card_test.dart test/menu_tree_test.dart` → **exit `0`** (**12/12 PASS**).
-  - `CGO_ENABLED=1 go test -race ./...`: unavailable on this host (no `gcc`).
-
-### Remaining follow-ups
-- Legacy test file `app/test/pay_blueprint_flow_test.dart` still holds 3 obsolete Blueprint-mode expectations (`useBlueprint == true`).
-- Owner Console HTML buttons for the new `POST /v2/admin/orders/{id}/refund-review` and `POST /v2/admin/customers/{last4}/restore` endpoints can be added as a small UI follow-up.
-- Production Passenger hosting limitation (300s idle recycle) remains an operations blocker for long-poll Telegram workers.

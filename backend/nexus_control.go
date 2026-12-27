@@ -312,7 +312,7 @@ func (s *Server) authorizeGateway(r *http.Request) bool {
 	nc := s.ensureNexus()
 	tok := strings.TrimSpace(r.Header.Get("X-Gateway-Token"))
 	adm := strings.TrimSpace(r.Header.Get("X-Admin-Secret"))
-	if s.adminSecret != "" && adm == s.adminSecret {
+	if adm != "" && s.ownerOnly(r) {
 		return true
 	}
 	if nc != nil && nc.gatewayToken != "" && tok == nc.gatewayToken {
@@ -367,7 +367,7 @@ func (s *Server) handleNexusRevokeDevice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	key := strings.TrimSpace(r.Header.Get("X-Account-Key"))
-	isAdmin := s.adminSecret != "" && r.Header.Get("X-Admin-Secret") == s.adminSecret
+	isAdmin := r.Header.Get("X-Admin-Secret") != "" && s.ownerOnly(r)
 	if !isAdmin {
 		if _, k, ok := s.authenticateAccount(w, r); !ok {
 			return

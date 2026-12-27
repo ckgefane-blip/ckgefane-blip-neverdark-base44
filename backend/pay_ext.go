@@ -92,7 +92,7 @@ func (s *Server) handleAdminListOrders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}

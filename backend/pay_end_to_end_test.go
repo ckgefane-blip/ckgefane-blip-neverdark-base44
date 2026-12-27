@@ -52,18 +52,20 @@ func TestEndToEndUpgradeDowngradeGrandfatherAndBackups(t *testing.T) {
 
 	h := srv.Handler()
 
-	// 1. Upgrade Plus (3) -> Family (5) via API create + webhook + admin accept.
-	req := httptest.NewRequest("POST", "/v1/orders", strings.NewReader(`{"devices":5,"currency":"RUB","method":"sbp","client":"app"}`))
-	req.Header.Set("X-Account-Key", acc.Key)
-	req.Header.Set("Idempotency-Key", "up-family-1")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != 201 {
-		t.Fatalf("create order code=%d body=%s", rec.Code, rec.Body.String())
+	// 1. Upgrade Plus (3) -> Family (5). The public /v1/orders route is retired,
+	// so the order is created through the engine, then webhook + admin accept.
+	retired := httptest.NewRequest("POST", "/v1/orders", strings.NewReader(`{"devices":5,"currency":"RUB","method":"sbp","client":"app"}`))
+	retired.Header.Set("X-Account-Key", acc.Key)
+	retiredRec := httptest.NewRecorder()
+	h.ServeHTTP(retiredRec, retired)
+	if retiredRec.Code != http.StatusGone {
+		t.Fatalf("retired create route code=%d body=%s", retiredRec.Code, retiredRec.Body.String())
 	}
-	var ordRes map[string]any
-	_ = json.Unmarshal(rec.Body.Bytes(), &ordRes)
-	oid := ordRes["order_id"].(string)
+	created, _, err := srv.bp().CreateOrder(context.Background(), acc.Key, 5, "RUB", "sbp", "app", "up-family-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oid := created.ID
 
 	// Verified webhook moves state to PAID_ELIGIBLE (must NOT grant access yet).
 	whBody := `{"event_id":"ev-up","order_id":"","client_reference":"` + oid + `","status":"paid","amount":"524.99","currency":"RUB"}`
@@ -293,8 +295,14 @@ func TestEndToEndTelegramBotBlueprintFlowAndOwnerDone(t *testing.T) {
 	if k := bot.handleUpdate(mkMsg(1001, "/buy")); k != "bp_buy" {
 		t.Fatalf("/buy kind=%s", k)
 	}
-	if k := bot.handleUpdate(mkCB(1001, "pay:method:bybit_uid:USDT:3")); k != "pay_callback" {
+	if k := bot.handleUpdate(mkCB(1001, "pay:method:bybit_uid:USDT:3")); k != "pay_callback_retired" {
 		t.Fatalf("pay:method kind=%s", k)
+	}
+	if got := len(bp.OrdersForAccount(acc.Key)); got != 0 {
+		t.Fatalf("telegram must not create orders, got %d", got)
+	}
+	if _, _, err := bp.CreateOrder(context.Background(), acc.Key, 3, "USDT", "bybit_uid", "telegram", "tg-e2e-bybit-3", ""); err != nil {
+		t.Fatalf("create order: %v", err)
 	}
 	orders := bp.OrdersForAccount(acc.Key)
 	if len(orders) != 1 || orders[0].State != bpAwaiting {

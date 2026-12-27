@@ -72,7 +72,8 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
   /// order flow; USD pays through the hosted checkout order.
   String _currency = 'RUB';
   String _bpMethod = '';
-  String _planPeriod = '1m'; // 1m (Monthly) | 3m (3 Months) | 12m (Annually)
+  // Only 1m (Monthly, 30 days) is on sale; 6m and 12m are "coming soon".
+  String _planPeriod = '1m';
   String _payStep = 'tiers'; // tiers | card | paid | status
   final _noteCtrl = TextEditingController();
   final _senderUidCtrl = TextEditingController();
@@ -269,55 +270,16 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     }
   }
 
-  /// Amount in the selected currency for one month, from the v2 payment
-  /// card when the server has sent it; null when unknown (the exact
-  /// amount always comes from the created order).
+  /// Headline for the only period on sale: one month (30 days).
   String get _periodHeadline {
     final ru = widget.langCode == 'ru';
-    if (widget.controller.useBlueprint) {
-      return ru ? '30 дней доступа к VPN' : '30 days of VPN access';
-    }
-    switch (_planPeriod) {
-      case '3m':
-        return ru
-            ? '3 месяца доступа к VPN · Скидка 5%'
-            : '3 months of VPN access · Save 5%';
-      case '12m':
-        return ru
-            ? '12 месяцев доступа к VPN · Скидка 20%'
-            : '12 months of VPN access · Save 20%';
-      default:
-        return ru ? 'Один месяц доступа к VPN' : 'One month of VPN access';
-    }
+    return ru ? 'Один месяц доступа к VPN' : 'One month of VPN access';
   }
 
-  String get _periodUnit {
-    if (widget.controller.useBlueprint) {
-      return '30 days';
-    }
-    switch (_planPeriod) {
-      case '3m':
-        return '3 months';
-      case '12m':
-        return '12 months';
-      default:
-        return '1 month';
-    }
-  }
+  /// The only period on sale is one month (30 days).
+  String get _periodUnit => '30 days';
 
   String _catalogCurrencyKey() => _currency == 'Crypto' ? 'USDT' : _currency;
-
-  int _tierAmountForPeriod(int monthlyMinor) {
-    if (widget.controller.useBlueprint) return monthlyMinor;
-    switch (_planPeriod) {
-      case '3m':
-        return (monthlyMinor * 3 * 95) ~/ 100;
-      case '12m':
-        return (monthlyMinor * 12 * 80) ~/ 100;
-      default:
-        return monthlyMinor;
-    }
-  }
 
   String? _bpFormattedPrice(int devices, String cur) {
     final bp = widget.controller.bpCatalog;
@@ -345,57 +307,35 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
     return null;
   }
 
+  /// Price for a device tier, always taken from the server catalogue: the
+  /// authoritative `tierPrices` display string when the server sends it,
+  /// otherwise the server `tiers` minor-unit amount formatted with the
+  /// server-provided minor unit digits. No client-side discount and no
+  /// invented or converted price.
   String _formatTierPrice(_Tier tier) {
     final cur = _catalogCurrencyKey();
     final ru = widget.langCode == 'ru';
-    final serverPrice =
-        widget.controller.card?.tierPriceFor(tier.devices, _planPeriod, _wayForCurrency);
+    final serverPrice = widget.controller.card
+        ?.tierPriceFor(tier.devices, _planPeriod, _wayForCurrency);
     if (serverPrice != null && serverPrice.isNotEmpty) {
-      switch (cur) {
-        case 'USD':
-          return '\$$serverPrice';
-        case 'NGN':
-          return '₦$serverPrice';
-        case 'USDT':
-          return '$serverPrice USDT';
-        default:
-          return '$serverPrice $cur';
-      }
-    }
-    if (widget.controller.card != null &&
-        widget.controller.card!.tierPrices.isNotEmpty) {
-      return ru ? 'Недоступно' : 'Unavailable';
+      return '$serverPrice $cur';
     }
     final baseMinor = tier.prices[cur];
     if (baseMinor == null || baseMinor <= 0) {
       return ru ? 'Недоступно' : 'Unavailable';
     }
-    final minor = _tierAmountForPeriod(baseMinor);
     final digits = _minorUnitDigits[cur] ?? 2;
     if (digits == 0) {
-      return '$minor $cur';
+      return '$baseMinor $cur';
     }
     var factor = 1;
     for (var i = 0; i < digits; i++) {
       factor *= 10;
     }
-    final whole = minor ~/ factor;
-    final frac = (minor % factor).toString().padLeft(digits, '0');
+    final whole = baseMinor ~/ factor;
+    final frac = (baseMinor % factor).toString().padLeft(digits, '0');
     final displayFrac = digits > 2 ? frac.substring(0, 2) : frac;
-    switch (cur) {
-      case 'USD':
-        return '\$$whole.$displayFrac';
-      case 'NGN':
-        final w = whole.toString().replaceAllMapped(
-              RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-              (m) => '${m[1]},',
-            );
-        return '₦$w.$displayFrac';
-      case 'USDT':
-        return '$whole.$displayFrac USDT';
-      default:
-        return '$whole.$displayFrac RUB';
-    }
+    return '$whole.$displayFrac $cur';
   }
 
   List<String> _bpMethodsForCurrency() {
@@ -598,14 +538,20 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
             ),
             child: Row(
               children: [
-                ('1m', label('1 month', '1 мес.')),
-                ('3m', label('3 months', '3 мес.')),
-                ('12m', label('12 months', '12 мес.')),
+                ('1m', label('1 month', '1 мес.'), false),
+                ('6m', label('6 months', '6 мес.'), true),
+                ('12m', label('12 months', '12 мес.'), true),
               ].map((item) {
-                final selected = _planPeriod == item.$1;
+                final period = item.$1;
+                final comingSoon = item.$3;
+                final selected = _planPeriod == period;
                 return Expanded(
                   child: GestureDetector(
-                    onTap: () => setState(() => _planPeriod = item.$1),
+                    // Only the one-month plan is selectable; 6 and 12
+                    // months stay visible but are not offered yet.
+                    onTap: comingSoon
+                        ? null
+                        : () => setState(() => _planPeriod = period),
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       decoration: BoxDecoration(
@@ -615,14 +561,32 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                         borderRadius: BorderRadius.circular(7),
                       ),
                       alignment: Alignment.center,
-                      child: Text(
-                        item.$2,
-                        style: TextStyle(
-                          color: selected ? c.accentSoft : c.textSecondary,
-                          fontSize: 11.5,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.$2,
+                            style: TextStyle(
+                              color: comingSoon
+                                  ? c.textMuted
+                                  : (selected
+                                      ? c.accentSoft
+                                      : c.textSecondary),
+                              fontSize: 11.5,
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                          if (comingSoon)
+                            Text(
+                              label('Coming soon', 'Скоро'),
+                              style: TextStyle(
+                                color: c.textMuted,
+                                fontSize: 9,
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -682,11 +646,9 @@ class _CheckoutPlanScreenState extends State<CheckoutPlanScreen>
                           soloBase > 0 &&
                           tierBase != null &&
                           tierBase > 0) {
-                        final soloTotal = _tierAmountForPeriod(soloBase);
-                        final tierTotal = _tierAmountForPeriod(tierBase);
-                        final baseline = soloTotal * tier.devices;
-                        savings = baseline > 0 && tierTotal < baseline
-                            ? ((baseline - tierTotal) * 100 / baseline).round()
+                        final baseline = soloBase * tier.devices;
+                        savings = baseline > 0 && tierBase < baseline
+                            ? ((baseline - tierBase) * 100 / baseline).round()
                             : 0;
                       } else {
                         savings = 0;

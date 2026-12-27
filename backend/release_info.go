@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -27,6 +29,60 @@ type apkReleaseManifest struct {
 	APKURL       string   `json:"apkUrl"`
 	MinVersion   string   `json:"minVersion"`
 	ReleaseNotes []string `json:"releaseNotes"`
+}
+
+// apkMeta is the exact JSON shape served by the live GET https://api.otsi.cc/apk-meta
+// endpoint: {"bytes":124271358,"mb":"124.3","version":"2.0.0","build":4073,
+// "apkUrl":"...","telegramUrl":"..."}.
+type apkMeta struct {
+	Bytes       int64  `json:"bytes"`
+	MB          string `json:"mb"`
+	Version     string `json:"version"`
+	Build       int    `json:"build"`
+	APKURL      string `json:"apkUrl"`
+	TelegramURL string `json:"telegramUrl"`
+}
+
+// loadAPKMeta builds the /apk-meta payload from APK_META_* settings only.
+// It reports false unless bytes, version, build, apkUrl and telegramUrl are all
+// configured: the endpoint never invents a size, a version or a download URL.
+func loadAPKMeta() (apkMeta, bool) {
+	var m apkMeta
+	rawBytes := strings.TrimSpace(os.Getenv("APK_META_BYTES"))
+	rawBuild := strings.TrimSpace(os.Getenv("APK_META_BUILD"))
+	m.Version = strings.TrimSpace(os.Getenv("APK_META_VERSION"))
+	m.APKURL = strings.TrimSpace(os.Getenv("APK_META_APK_URL"))
+	m.TelegramURL = strings.TrimSpace(os.Getenv("APK_META_TELEGRAM_URL"))
+
+	bytes, err := strconv.ParseInt(rawBytes, 10, 64)
+	if err != nil || bytes <= 0 {
+		return apkMeta{}, false
+	}
+	build, err := strconv.Atoi(rawBuild)
+	if err != nil || build <= 0 {
+		return apkMeta{}, false
+	}
+	if m.Version == "" || m.APKURL == "" || m.TelegramURL == "" {
+		return apkMeta{}, false
+	}
+
+	m.Bytes = bytes
+	m.Build = build
+	// One decimal, decimal megabytes (124271358 → "124.3"), same as live.
+	m.MB = strconv.FormatFloat(float64(bytes)/1e6, 'f', 1, 64)
+	return m, true
+}
+
+// handleAPKMeta serves GET /apk-meta. Values are configuration, never guesses:
+// until every required key is set the answer is 503 apk_meta_unavailable.
+func handleAPKMeta(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	m, ok := loadAPKMeta()
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "apk_meta_unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
 }
 
 // loadAPKReleaseInfo reads apk-release.json dynamically so bumping the release

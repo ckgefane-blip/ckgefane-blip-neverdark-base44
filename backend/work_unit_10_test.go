@@ -16,20 +16,19 @@ import (
 
 func TestWU10V2OrderIdempotencyAndConcurrency(t *testing.T) {
 	srv, accA, _, _, _ := newWU6Env(t)
-	if err := srv.paySvc.UpdateSettings("owner", func(p *PaySettings) {
-		p.TierPrices = map[int]map[string]map[string]int64{
-			3: {"1m": {"usdt": 6500000}},
-			5: {"1m": {"usdt": 9500000}},
-		}
-	}); err != nil {
-		t.Fatal(err)
+	// The sold product: SBP, one month, table prices.
+	srv.paySvc.st.Settings.WaysOn["sbp"] = true
+	srv.paySvc.st.Settings.Details["sbp"] = map[string]string{"phone": "+70000000001", "bank": "Test", "recipient": "Test"}
+	srv.paySvc.st.Settings.TierPrices = map[int]map[string]map[string]int64{
+		3: {"1m": {"sbp": 35999}},
+		5: {"1m": {"sbp": 52499}},
 	}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
 	// Normal creation + replay with same key & same request returns original order.
 	makeOrder := func(key string, devices int) (*http.Response, PayOrderView) {
-		body, _ := json.Marshal(map[string]any{"plan": "1m", "way": "usdt", "network": "bybit_uid", "devices": devices})
+		body, _ := json.Marshal(map[string]any{"plan": "1m", "way": "sbp", "devices": devices})
 		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v2/orders", bytes.NewReader(body))
 		req.Header.Set("X-Account-Key", accA.Key)
 		req.Header.Set("Idempotency-Key", key)
@@ -65,7 +64,7 @@ func TestWU10V2OrderIdempotencyAndConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			o, _, err := srv.paySvc.CreateOrderWithIdempotency(accA.Key, "1m", "usdt", "bybit_uid", 3, "idem-concurrent")
+			o, _, err := srv.paySvc.CreateOrderWithIdempotency(accA.Key, "1m", "sbp", "", 3, "idem-concurrent")
 			if err != nil {
 				t.Errorf("concurrent create error: %v", err)
 				return

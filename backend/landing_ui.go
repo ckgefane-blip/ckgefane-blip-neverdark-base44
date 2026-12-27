@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 )
 
 type publicPlanInfo struct {
@@ -22,44 +25,104 @@ type publicNodeInfo struct {
 	LatencyMs   int    `json:"latencyMs"`
 }
 
+// landingPriceTier is one server-rendered plan card on the landing page.
+type landingPriceTier struct {
+	Devices int    `json:"devices"`
+	Name    string `json:"name"`
+	Minor   int64  `json:"minor"`
+	Amount  string `json:"amount"`
+}
+
+// landingPricing is the only price block the landing page renders. It is built
+// from priceTiers (price_table.go) on every request, so the page never keeps a
+// second price table, never converts a price and never offers another currency.
+type landingPricing struct {
+	Plan           string             `json:"plan"`
+	Days           int                `json:"days"`
+	Currency       string             `json:"currency"`
+	CurrencySymbol string             `json:"currencySymbol"`
+	Way            string             `json:"way"`
+	SBPReady       bool               `json:"sbpReady"`
+	Tiers          []landingPriceTier `json:"tiers"`
+}
+
+// landingPricingMarker is replaced in landingPageHTML with landingPricingJSON.
+const landingPricingMarker = "__NEVERDARK_PRICING__"
+
+// landingAPKMetaCallMarker is replaced with the loadAPKMeta() call only when
+// /apk-meta is configured. An unconfigured deployment answers 503, and the page
+// must not request it then: the download card keeps its server-rendered values.
+const landingAPKMetaCallMarker = "__NEVERDARK_APK_META_CALL__"
+
+// landingTierNames are display names for the sold device tiers.
+var landingTierNames = map[int]string{1: "Solo", 3: "Plus", 5: "Family", 10: "Max"}
+
+// landingPricingPayload renders the price table for the page.
+func landingPricingPayload(sbpReady bool) landingPricing {
+	symbol := priceCurrency
+	if priceCurrency == "RUB" {
+		symbol = "₽"
+	}
+	p := landingPricing{
+		Plan:           pricePlan,
+		Days:           priceDays,
+		Currency:       priceCurrency,
+		CurrencySymbol: symbol,
+		Way:            priceWay,
+		SBPReady:       sbpReady,
+		Tiers:          make([]landingPriceTier, 0, len(priceTiers)),
+	}
+	for _, t := range priceTiers {
+		name := landingTierNames[t.Devices]
+		if name == "" {
+			name = fmt.Sprintf("%d devices", t.Devices)
+		}
+		p.Tiers = append(p.Tiers, landingPriceTier{
+			Devices: t.Devices,
+			Name:    name,
+			Minor:   t.Minor,
+			Amount:  fmt.Sprintf("%d.%02d", t.Minor/100, t.Minor%100),
+		})
+	}
+	return p
+}
+
+// landingSBPReady reports whether SBP can actually be paid right now.
+func (s *Server) landingSBPReady() bool {
+	if s == nil || s.paySvc == nil {
+		return false
+	}
+	st := s.paySvc.Settings()
+	return st.WaysOn[priceWay] && sbpDetailsReady(st.Details[priceWay])
+}
+
 func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
 
-	waysOn := map[string]bool{"usdt": true, "sbp": false, "ngn": false}
+	waysOn := map[string]bool{}
 	var st PaySettings
 	if s.paySvc != nil {
 		st = s.paySvc.Settings()
 		waysOn = st.WaysOn
 	}
 
-	planOrder := []string{"1m", "3m", "12m"}
-	plans := make([]publicPlanInfo, 0, len(planOrder))
-	for _, code := range planOrder {
-		prices := map[string]int64{}
-		showDec := map[string]int{}
-		currencies := map[string]string{}
-		for way, cfg := range payWays {
-			showDec[way] = cfg.ShowDec
-			currencies[way] = cfg.Currency
-			if st.Prices != nil && st.Prices[code] != nil && st.Prices[code][way] > 0 {
-				prices[way] = st.Prices[code][way]
-			}
+	// One plan, one currency, one method, from the server price table.
+	prices := map[string]int64{}
+	if waysOn[priceWay] && sbpDetailsReady(st.Details[priceWay]) {
+		if v, ok := priceTierMinor(1); ok {
+			prices[priceWay] = v
 		}
-		if prices["usdt"] == 0 {
-			prices["usdt"] = payPlanUSD[code] * 1000000
-		}
-		plans = append(plans, publicPlanInfo{
-			Code:       code,
-			Days:       payPlanDays[code],
-			USD:        payPlanUSD[code],
-			Prices:     prices,
-			ShowDec:    showDec,
-			Currencies: currencies,
-		})
 	}
+	plans := []publicPlanInfo{{
+		Code:       pricePlan,
+		Days:       priceDays,
+		Prices:     prices,
+		ShowDec:    map[string]int{priceWay: payWays[priceWay].ShowDec},
+		Currencies: map[string]string{priceWay: payWays[priceWay].Currency},
+	}}
 
 	rawNodes := s.store.ListNodes()
 	nodes := make([]publicNodeInfo, 0, len(rawNodes))
@@ -86,10 +149,11 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 		return nodes[i].CountryCode < nodes[j].CountryCode
 	})
 
+	// Only the sold method is advertised, and only when it is actually usable.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"brand":     "NEVERDARK",
 		"version":   androidAPKVersion,
-		"waysOn":    waysOn,
+		"waysOn":    map[string]bool{priceWay: len(prices) > 0},
 		"plans":     plans,
 		"nodes":     nodes,
 		"nodeCount": len(nodes),
@@ -108,9 +172,19 @@ func (s *Server) handleLandingPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	payload, err := json.Marshal(landingPricingPayload(s.landingSBPReady()))
+	if err != nil {
+		payload = []byte(`{"plan":"1m","days":30,"currency":"RUB","way":"sbp","sbpReady":false,"tiers":[]}`)
+	}
+	page := strings.Replace(landingPageHTML, landingPricingMarker, string(payload), 1)
+	apkCall := ""
+	if _, ok := loadAPKMeta(); ok {
+		apkCall = "loadAPKMeta();"
+	}
+	page = strings.Replace(page, landingAPKMetaCallMarker, apkCall, 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(landingPageHTML))
+	_, _ = w.Write([]byte(page))
 }
 
 const landingPageHTML = `<!doctype html>
@@ -339,8 +413,10 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
   color:var(--muted);cursor:pointer;transition:all .15s;
 }
 .seg-btn.active{background:rgba(79,216,235,.18);border-color:var(--gold);color:var(--gold-hi)}
+.seg-btn[disabled]{opacity:.45;cursor:not-allowed}
+.sbp-note{text-align:center;font-size:13px;color:var(--muted);margin:-10px 0 22px;display:none}
 
-.pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+.pricing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;align-items:stretch}
 .plan-card{
   position:relative;background:var(--card);border:1px solid var(--border);
   border-radius:18px;padding:28px 24px;display:flex;flex-direction:column;
@@ -641,8 +717,8 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
       </div>
       <div class="adv-card">
         <span class="adv-tag" data-i18n="adv6_tag">Private Billing</span>
-        <h3 data-i18n="adv6_t">Direct Crypto, SBP &amp; NGN</h3>
-        <p data-i18n="adv6_d">Subscribe directly using USDT (Bybit UID), Russian SBP fast transfer, or NGN bank transfer with unique amount matching — avoiding intrusive third-party ad-tracking payment gateways.</p>
+        <h3 data-i18n="adv6_t">Russian Rubles by SBP Only</h3>
+        <p data-i18n="adv6_d">You pay in Russian rubles with an SBP transfer straight to our receiving details — no card form, no wallet, no third-party payment gateway, and no ad tracker ever sees your purchase.</p>
       </div>
     </div>
   </section>
@@ -650,16 +726,20 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
   <!-- PRICING -->
   <section id="pricing">
     <div class="sec-head">
-      <div class="pill"><span class="pill-dot"></span> <span data-i18n="price_badge">Simple, Transparent Pricing</span></div>
-      <h2 data-i18n="price_title">Choose Your Plan</h2>
-      <p data-i18n="price_sub">Flexible plans. No hidden fees. Instant activation after confirmation.</p>
+      <div class="pill"><span class="pill-dot"></span> <span data-i18n="price_badge">Pricing</span></div>
+      <h2 data-i18n="price_title">One key. Pick how many devices.</h2>
+      <p data-i18n="price_sub">One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.</p>
     </div>
 
     <div class="toolbar" id="currencyBar">
-      <button class="seg-btn active" data-way="usdt" onclick="selectCurrency('usdt')">USDT · Bybit UID</button>
-      <button class="seg-btn" data-way="sbp" onclick="selectCurrency('sbp')">RUB · SBP Russia</button>
-      <button class="seg-btn" data-way="ngn" onclick="selectCurrency('ngn')">NGN · Bank Transfer</button>
+      <button class="seg-btn active" data-way="sbp" onclick="selectCurrency('sbp')">RUB · SBP</button>
     </div>
+    <div class="toolbar" id="durationBar">
+      <button class="seg-btn active" data-duration="1m" data-i18n="dur_1m">1 month · 30 days</button>
+      <button class="seg-btn" data-duration="6m" disabled aria-disabled="true" data-i18n="dur_6m_soon">6 months · coming soon</button>
+      <button class="seg-btn" data-duration="12m" disabled aria-disabled="true" data-i18n="dur_12m_soon">12 months · coming soon</button>
+    </div>
+    <p class="sbp-note" id="sbpNote"></p>
 
     <div class="pricing-grid" id="pricingGrid"></div>
 
@@ -784,27 +864,24 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     <div id="orderBuilder">
       <div class="field">
         <label data-i18n="modal_plan">Selected Plan</label>
-        <select id="modalPlan">
-          <option value="1m">1M · 30 Days</option>
-          <option value="3m" selected>3M · 90 Days</option>
-          <option value="12m">12M · 365 Days</option>
-        </select>
+        <select id="modalPlan"></select>
       </div>
       <div class="field">
         <label data-i18n="modal_way">Payment Method</label>
-        <select id="modalWay" onchange="toggleNetworkField()">
-          <option value="usdt">USDT · Bybit UID</option>
+        <select id="modalWay">
           <option value="sbp">RUB · SBP Fast Transfer</option>
-          <option value="ngn">NGN · Bank Transfer</option>
         </select>
       </div>
-      <div class="field" id="networkField">
-        <label data-i18n="modal_net">USDT Network</label>
-        <select id="modalNetwork">
-          <option value="bybit_uid">Bybit UID transfer (free, instant)</option>
+      <div class="field">
+        <label data-i18n="modal_duration">Duration</label>
+        <select id="modalDuration">
+          <option value="1m" selected data-i18n="dur_1m">1 month · 30 days</option>
+          <option value="6m" disabled aria-disabled="true" data-i18n="dur_6m_soon">6 months · coming soon</option>
+          <option value="12m" disabled aria-disabled="true" data-i18n="dur_12m_soon">12 months · coming soon</option>
         </select>
       </div>
-      <button class="btn-gold" style="width:100%" onclick="createOrder()" data-i18n="modal_gen">Generate Payment Details →</button>
+      <p class="sbp-note" id="modalSBPNote"></p>
+      <button class="btn-gold" style="width:100%" id="createOrderBtn" onclick="createOrder()" data-i18n="modal_gen">Generate Payment Details →</button>
     </div>
 
     <div id="orderPaymentBox" style="display:none;margin-top:14px">
@@ -823,8 +900,8 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
         </div>
       </div>
       <div class="field">
-        <label data-i18n="modal_note">Your Bybit UID or bank reference</label>
-        <input id="claimNote" placeholder="Your Bybit UID / sender name / last 4 digits"/>
+        <label data-i18n="modal_note">Your SBP reference</label>
+        <input id="claimNote" placeholder="SBP reference / sender name / last 4 digits"/>
       </div>
       <button class="btn-gold" style="width:100%" onclick="submitOrderClaim()" data-i18n="modal_paid">✓ I've Sent Payment</button>
       <button class="btn-outline" style="width:100%;margin-top:8px" onclick="resetOrderView()" data-i18n="modal_back">← Choose Another Plan / Method</button>
@@ -842,8 +919,8 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     <p style="color:var(--muted);font-size:14px" data-i18n="sup_desc">Need help activating your Account Key, confirming a payment, or installing the APK?</p>
     <div class="box-info">
       <div><strong>Control Plane:</strong> <span class="mono">https://api.otsi.cc</span></div>
-      <div style="margin-top:6px"><strong>Telegram Support:</strong> <span class="mono">@neverdark_pay_bot</span></div>
-      <div style="margin-top:6px"><strong>Direct APK:</strong> <a href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-4073" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
+      <div style="margin-top:6px"><strong>Telegram Support:</strong> <a class="mono" data-tg href="https://t.me/neverdark_pay_bot" style="color:var(--gold-hi);text-decoration:underline">@neverdark_pay_bot</a></div>
+      <div style="margin-top:6px"><strong>Direct APK:</strong> <a id="supportApkLink" href="https://otsi.cc/downloads/neverdark-vpn/neverdark-vpn-release.apk?v=2.0.0-4073" style="color:var(--gold-hi);text-decoration:underline">neverdark-vpn-release.apk</a></div>
     </div>
   </div>
 </div>
@@ -852,13 +929,17 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
 
 <script>
 const API = '';
+// Server-rendered price table (see landingPricingPayload in landing_ui.go,
+// built from priceTiers). The page never holds a second price table.
+const PRICING = __NEVERDARK_PRICING__;
 let catalog = null;
-let selectedWay = 'usdt';
+let selectedWay = 'sbp';
 let currentLang = 'en';
 let faqFilter = 'all';
 let mockOn = true;
 let activeOrderId = null;
 let pollTimer = null;
+let apkSizeMB = '';
 
 const I18N = {
   en: {
@@ -888,11 +969,13 @@ const I18N = {
     adv4_d:'Enable Kill Switch in Settings to block unencrypted traffic if your tunnel drops momentarily. All tunneled DNS queries resolve inside the encrypted VPN path so your ISP cannot inspect which foreign sites you visit.',
     adv5_tag:'Resilience', adv5_t:'Survival Mode & Route Hunter',
     adv5_d:'Switching between Wi-Fi and 4G/LTE mobile data will not leave you stranded. Route Hunter tests active exit paths and Survival Mode keeps your connection alive under strict mobile carrier filtering.',
-    adv6_tag:'Private Billing', adv6_t:'Direct Crypto, SBP & NGN',
-    adv6_d:'Subscribe directly using USDT (Bybit UID), Russian SBP fast transfer, or NGN bank transfer with unique amount matching — avoiding intrusive third-party ad-tracking payment gateways.',
-    price_badge:'Simple, Transparent Pricing', price_title:'Choose Your Plan',
-    price_sub:'Flexible plans. No hidden fees. Instant activation after confirmation.',
-    plan_1m:'Monthly', plan_3m:'Quarterly', plan_12m:'Yearly', plan_pop:'Most Popular', plan_days:'Days',
+    adv6_tag:'Private Billing', adv6_t:'Russian Rubles by SBP Only',
+    adv6_d:'You pay in Russian rubles with an SBP transfer straight to our receiving details — no card form, no wallet, no third-party payment gateway, and no ad tracker ever sees your purchase.',
+    price_badge:'Pricing', price_title:'One key. Pick how many devices.',
+    price_sub:'One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.',
+    dur_1m:'1 month · 30 days', dur_6m_soon:'6 months · coming soon', dur_12m_soon:'12 months · coming soon',
+    plan_pop:'Best value for most', plan_days:'Days', device_sg:'device', device_pl:'devices',
+    sbp_unavailable:'SBP is not available yet — receiving details are not set up.',
     plan_sub_btn:'Subscribe Now', plan_f1:'All VPN Features', plan_f2:'Live Global Exit Nodes', plan_f3:'Ghost Split (.ru Bypass)', plan_f4:'Priority Support & Updates',
     have_code:'Have an Access / Gift Code?', redeem_btn:'Redeem',
     net_title:'Live Global Server Network', net_syncing:'Syncing live node inventory from NEVERDARK Control Plane...', refresh_nodes:'↻ Refresh Nodes',
@@ -905,8 +988,8 @@ const I18N = {
     footer_copy:'2026 © OTSI LTD. All rights reserved. · Stay Private. Stay Free.',
     modal_title:'NEVERDARK · Account & Subscribe', modal_your_key:'Your Account Key', modal_not_signed:'Not signed in yet',
     modal_new_key:'+ New Key', modal_copy:'Copy', modal_signin:'Sign In', modal_plan:'Selected Plan', modal_way:'Payment Method',
-    modal_net:'USDT Network', modal_gen:'Generate Payment Details →', modal_send_to:'Send exact amount to:',
-    modal_copy_dest:'Copy Details', modal_copy_amt:'Copy Amount', modal_note:'Your Bybit UID or bank reference',
+    modal_duration:'Duration', modal_gen:'Generate Payment Details →', modal_send_to:'Send exact amount to:',
+    modal_copy_dest:'Copy Details', modal_copy_amt:'Copy Amount', modal_note:'Your SBP reference',
     modal_paid:"✓ I've Sent Payment", modal_back:'← Choose Another Plan / Method',
     sup_title:'NEVERDARK Support', sup_desc:'Need help activating your Account Key, confirming a payment, or installing the APK?',
     toast_ios:'iOS build is in TestFlight review — use your Account Key once released.',
@@ -939,11 +1022,13 @@ const I18N = {
     adv4_d:'Включите Kill Switch в настройках, чтобы заблокировать незашифрованный трафик при обрыве связи. Все DNS-запросы для зарубежных сайтов проходят внутри зашифрованного туннеля.',
     adv5_tag:'Отказоустойчивость', adv5_t:'Survival Mode и Route Hunter',
     adv5_d:'Переключение между Wi-Fi и 4G/LTE не разорвёт защиту. Route Hunter проверяет доступность узлов, а Survival Mode удерживает соединение даже при жёстких ограничениях мобильных операторов.',
-    adv6_tag:'Удобная оплата', adv6_t:'USDT, СБП и банковские переводы',
-    adv6_d:'Оплачивайте напрямую через USDT (Bybit UID), СБП (по копейкам для точной сверки) или перевод NGN без сторонних рекламных трекеров.',
-    price_badge:'Прозрачные тарифы', price_title:'Выберите тариф',
-    price_sub:'Гибкие планы. Без скрытых комиссий. Мгновенная активация после подтверждения.',
-    plan_1m:'1 Месяц', plan_3m:'3 Месяца', plan_12m:'1 Год', plan_pop:'Популярный', plan_days:'дн.',
+    adv6_tag:'Удобная оплата', adv6_t:'Только рубли через СБП',
+    adv6_d:'Оплата в рублях переводом через СБП напрямую на наши реквизиты — без карты, без кошелька, без платёжных агрегаторов: рекламные трекеры не видят вашу покупку.',
+    price_badge:'Тарифы', price_title:'Один ключ. Выберите число устройств.',
+    price_sub:'Оплата один раз. Без автопродления и скрытых списаний. Подписка включается сразу после подтверждения оплаты.',
+    dur_1m:'1 месяц · 30 дней', dur_6m_soon:'6 месяцев · скоро', dur_12m_soon:'12 месяцев · скоро',
+    plan_pop:'Самый выгодный', plan_days:'дн.', device_sg:'устройство', device_pl:'устройств',
+    sbp_unavailable:'СБП пока недоступен — реквизиты для приёма платежей не настроены.',
     plan_sub_btn:'Оформить подписку', plan_f1:'Все функции VPN', plan_f2:'Быстрые зарубежные узлы', plan_f3:'Ghost Split (обход .ru)', plan_f4:'Приоритетная поддержка',
     have_code:'Есть промокод или ключ доступа?', redeem_btn:'Активировать',
     net_title:'Серверы онлайн', net_syncing:'Синхронизация списка активных серверов...', refresh_nodes:'↻ Обновить серверы',
@@ -956,8 +1041,8 @@ const I18N = {
     footer_copy:'2026 © OTSI LTD. Все права защищены. · Оставайтесь свободными.',
     modal_title:'NEVERDARK · Аккаунт и оплата', modal_your_key:'Ваш ключ аккаунта', modal_not_signed:'Вход не выполнен',
     modal_new_key:'+ Новый ключ', modal_copy:'Копировать', modal_signin:'Войти', modal_plan:'Выбранный тариф', modal_way:'Способ оплаты',
-    modal_net:'Сеть USDT', modal_gen:'Получить реквизиты →', modal_send_to:'Переведите точную сумму:',
-    modal_copy_dest:'Копировать реквизиты', modal_copy_amt:'Копировать сумму', modal_note:'Ваш UID Bybit или комментарий к переводу',
+    modal_duration:'Срок', modal_gen:'Получить реквизиты →', modal_send_to:'Переведите точную сумму:',
+    modal_copy_dest:'Копировать реквизиты', modal_copy_amt:'Копировать сумму', modal_note:'Комментарий к переводу СБП',
     modal_paid:'✓ Я оплатил(а)', modal_back:'← Выбрать другой тариф / способ',
     sup_title:'Поддержка NEVERDARK', sup_desc:'Нужна помощь с активацией ключа, подтверждением оплаты или установкой APK?',
     toast_ios:'Версия для iOS проходит проверку TestFlight — ваш ключ подойдёт после релиза.',
@@ -990,11 +1075,13 @@ const I18N = {
     adv4_d:'Bloquea fugas sin cifrar si cae la red y resuelve el DNS dentro del túnel cifrado.',
     adv5_tag:'Resiliencia', adv5_t:'Modo Supervivencia y Route Hunter',
     adv5_d:'Cambia entre Wi-Fi y 4G/LTE sin perder protección ni estabilidad.',
-    adv6_tag:'Pago Privado', adv6_t:'USDT, SBP y Transferencia',
-    adv6_d:'Paga directamente con USDT (Bybit UID), SBP o transferencia bancaria sin rastreadores.',
-    price_badge:'Precios Transparentes', price_title:'Elige Tu Plan',
-    price_sub:'Planes flexibles. Sin cargos ocultos. Activación rápida tras confirmar.',
-    plan_1m:'1 Mes', plan_3m:'3 Meses', plan_12m:'1 Año', plan_pop:'Más Popular', plan_days:'Días',
+    adv6_tag:'Pago Privado', adv6_t:'Solo rublos rusos por SBP',
+    adv6_d:'Pagas en rublos rusos con una transferencia SBP directamente a nuestros datos: sin tarjeta, sin monedero y sin pasarelas externas; ningún rastreador ve tu compra.',
+    price_badge:'Precios', price_title:'Una clave. Elige cuántos dispositivos.',
+    price_sub:'Pago único. Sin renovación automática ni cargos sorpresa. Se activa en cuanto se confirma el pago.',
+    dur_1m:'1 mes · 30 días', dur_6m_soon:'6 meses · próximamente', dur_12m_soon:'12 meses · próximamente',
+    plan_pop:'Mejor valor', plan_days:'Días', device_sg:'dispositivo', device_pl:'dispositivos',
+    sbp_unavailable:'SBP aún no está disponible: faltan los datos de cobro.',
     plan_sub_btn:'Suscribirse', plan_f1:'Todas las funciones VPN', plan_f2:'Nodos globales activos', plan_f3:'Ghost Split incluido', plan_f4:'Soporte prioritario',
     have_code:'¿Tienes un código de acceso?', redeem_btn:'Canjear',
     net_title:'Red Global en Vivo', net_syncing:'Sincronizando nodos en vivo...', refresh_nodes:'↻ Actualizar Nodos',
@@ -1007,8 +1094,8 @@ const I18N = {
     footer_copy:'2026 © OTSI LTD. Todos los derechos reservados.',
     modal_title:'NEVERDARK · Cuenta y Suscripción', modal_your_key:'Tu Clave de Cuenta', modal_not_signed:'Sin sesión iniciada',
     modal_new_key:'+ Nueva Clave', modal_copy:'Copiar', modal_signin:'Entrar', modal_plan:'Plan Seleccionado', modal_way:'Método de Pago',
-    modal_net:'Red USDT', modal_gen:'Generar Datos de Pago →', modal_send_to:'Envía el monto exacto a:',
-    modal_copy_dest:'Copiar Datos', modal_copy_amt:'Copiar Monto', modal_note:'Tu UID de Bybit o referencia bancaria',
+    modal_duration:'Duración', modal_gen:'Generar Datos de Pago →', modal_send_to:'Envía el monto exacto a:',
+    modal_copy_dest:'Copiar Datos', modal_copy_amt:'Copiar Monto', modal_note:'Tu referencia SBP',
     modal_paid:'✓ Ya Pagué', modal_back:'← Elegir otro plan / método',
     sup_title:'Soporte NEVERDARK', sup_desc:'¿Necesitas ayuda con tu clave, pago o instalación de la APK?',
     toast_ios:'La versión iOS está en revisión TestFlight.', toast_win:'Cliente Windows próximamente — ¡Android APK ya disponible!'
@@ -1040,11 +1127,13 @@ const I18N = {
     adv4_d:'Bloque les fuites en cas de coupure réseau et chiffre toutes vos requêtes DNS.',
     adv5_tag:'Résilience', adv5_t:'Mode Survie & Route Hunter',
     adv5_d:'Basculer entre Wi-Fi et 4G/5G reste fluide et protégé.',
-    adv6_tag:'Paiement Privé', adv6_t:'Crypto USDT, SBP & Virement',
-    adv6_d:'Payez directement sans traceurs publicitaires tiers.',
-    price_badge:'Tarifs Transparents', price_title:'Choisissez Votre Offre',
-    price_sub:'Sans frais cachés. Activation rapide après confirmation.',
-    plan_1m:'1 Mois', plan_3m:'3 Mois', plan_12m:'1 An', plan_pop:'Populaire', plan_days:'Jours',
+    adv6_tag:'Paiement Privé', adv6_t:'Roubles russes par SBP uniquement',
+    adv6_d:'Vous payez en roubles russes par virement SBP directement sur nos coordonnées : ni carte, ni portefeuille, ni passerelle externe — aucun traceur ne voit votre achat.',
+    price_badge:'Tarifs', price_title:'Une clé. Choisissez le nombre d’appareils.',
+    price_sub:'Paiement unique. Sans reconduction automatique ni frais cachés. Activé dès confirmation du paiement.',
+    dur_1m:'1 mois · 30 jours', dur_6m_soon:'6 mois · bientôt', dur_12m_soon:'12 mois · bientôt',
+    plan_pop:'Meilleur rapport', plan_days:'Jours', device_sg:'appareil', device_pl:'appareils',
+    sbp_unavailable:'SBP n’est pas encore disponible : les coordonnées de paiement ne sont pas configurées.',
     plan_sub_btn:'S’abonner', plan_f1:'Toutes les fonctions VPN', plan_f2:'Nœuds mondiaux actifs', plan_f3:'Ghost Split inclus', plan_f4:'Support prioritaire',
     have_code:'Vous avez un code d’accès ?', redeem_btn:'Activer',
     net_title:'Réseau Mondial en Direct', net_syncing:'Synchronisation des serveurs...', refresh_nodes:'↻ Actualiser',
@@ -1057,8 +1146,8 @@ const I18N = {
     footer_copy:'2026 © OTSI LTD. Tous droits réservés.',
     modal_title:'NEVERDARK · Compte & Abonnement', modal_your_key:'Votre Clé de Compte', modal_not_signed:'Non connecté',
     modal_new_key:'+ Nouvelle Clé', modal_copy:'Copier', modal_signin:'Connexion', modal_plan:'Offre Choisie', modal_way:'Paiement',
-    modal_net:'Réseau USDT', modal_gen:'Générer les détails →', modal_send_to:'Envoyez le montant exact à :',
-    modal_copy_dest:'Copier Détails', modal_copy_amt:'Copier Montant', modal_note:'Votre UID Bybit ou référence bancaire',
+    modal_duration:'Durée', modal_gen:'Générer les détails →', modal_send_to:'Envoyez le montant exact à :',
+    modal_copy_dest:'Copier Détails', modal_copy_amt:'Copier Montant', modal_note:'Votre référence SBP',
     modal_paid:'✓ Paiement Envoyé', modal_back:'← Changer d’offre',
     sup_title:'Support NEVERDARK', sup_desc:'Besoin d’aide pour votre clé, paiement ou APK ?',
     toast_ios:'Version iOS en cours de validation TestFlight.', toast_win:'Client Windows bientôt disponible.'
@@ -1090,11 +1179,13 @@ const I18N = {
     adv4_d:'Bağlantı kesilirse şifresiz sızıntıyı önler.',
     adv5_tag:'Dayanıklılık', adv5_t:'Survival Mode & Route Hunter',
     adv5_d:'Wi-Fi ve mobil veri geçişlerinde bağlantıyı korur.',
-    adv6_tag:'Özel Ödeme', adv6_t:'USDT, SBP ve Banka Havalesi',
-    adv6_d:'Üçüncü taraf takipçiler olmadan doğrudan ödeme yapın.',
-    price_badge:'Şeffaf Fiyatlandırma', price_title:'Planınızı Seçin',
-    price_sub:'Gizli ücret yok. Onay sonrası anında aktivasyon.',
-    plan_1m:'1 Ay', plan_3m:'3 Ay', plan_12m:'1 Yıl', plan_pop:'En Popüler', plan_days:'Gün',
+    adv6_tag:'Özel Ödeme', adv6_t:'Yalnızca SBP ile Rus rublesi',
+    adv6_d:'Rus rublesiyle SBP havalesiyle doğrudan bizim hesap bilgilerimize ödersiniz — kart yok, cüzdan yok, aracı yok: hiçbir reklam takipçisi satın alımınızı görmez.',
+    price_badge:'Fiyatlar', price_title:'Tek anahtar. Cihaz sayısını seçin.',
+    price_sub:'Tek seferlik ödeme. Otomatik yenileme ve gizli ücret yok. Ödeme onaylanır onaylanmaz etkinleşir.',
+    dur_1m:'1 ay · 30 gün', dur_6m_soon:'6 ay · yakında', dur_12m_soon:'12 ay · yakında',
+    plan_pop:'En avantajlı', plan_days:'Gün', device_sg:'cihaz', device_pl:'cihaz',
+    sbp_unavailable:'SBP henüz kullanılamıyor — ödeme bilgileri tanımlı değil.',
     plan_sub_btn:'Abone Ol', plan_f1:'Tüm VPN Özellikleri', plan_f2:'Canlı Küresel Sunucular', plan_f3:'Ghost Split Dahil', plan_f4:'Öncelikli Destek',
     have_code:'Erişim veya Hediye Kodunuz Var mı?', redeem_btn:'Kullan',
     net_title:'Canlı Küresel Sunucu Ağı', net_syncing:'Sunucular senkronize ediliyor...', refresh_nodes:'↻ Sunucuları Yenile',
@@ -1107,8 +1198,8 @@ const I18N = {
     footer_copy:'2026 © OTSI LTD. Tüm hakları saklıdır.',
     modal_title:'NEVERDARK · Hesap ve Abonelik', modal_your_key:'Hesap Anahtarınız', modal_not_signed:'Giriş yapılmadı',
     modal_new_key:'+ Yeni Anahtar', modal_copy:'Kopyala', modal_signin:'Giriş Yap', modal_plan:'Seçilen Plan', modal_way:'Ödeme Yöntemi',
-    modal_net:'USDT Ağı', modal_gen:'Ödeme Bilgisi Oluştur →', modal_send_to:'Tam tutarı gönderin:',
-    modal_copy_dest:'Bilgileri Kopyala', modal_copy_amt:'Tutarı Kopyala', modal_note:'Bybit UID veya banka referansı',
+    modal_duration:'Süre', modal_gen:'Ödeme Bilgisi Oluştur →', modal_send_to:'Tam tutarı gönderin:',
+    modal_copy_dest:'Bilgileri Kopyala', modal_copy_amt:'Tutarı Kopyala', modal_note:'SBP açıklaması',
     modal_paid:'✓ Ödemeyi Gönderdim', modal_back:'← Başka Plan Seç',
     sup_title:'NEVERDARK Destek', sup_desc:'Hesap anahtarı, ödeme onayı veya APK kurulumu için yardım mı gerekiyor?',
     toast_ios:'iOS sürümü TestFlight incelemesinde.', toast_win:'Windows istemcisi yakında — Android APK yayında!'
@@ -1153,15 +1244,15 @@ const FAQ_DATA = [
   {
     cat:'apps',
     q:{
-      en:'Can a website/exchange (like Bybit) still detect my old location via GPS or browser cache?',
-      ru:'Может ли сайт или биржа (например, Bybit) всё равно определять старую локацию?',
-      es:'¿Un sitio o exchange puede detectar mi ubicación anterior por caché o GPS?',
-      fr:'Un site ou exchange peut-il encore détecter mon ancienne position via le cache ou le GPS ?',
-      tr:'Bir web sitesi veya borsa önbellek/GPS nedeniyle eski konumumu görebilir mi?'
+      en:'Can a website or app still detect my old location via GPS or browser cache?',
+      ru:'Может ли сайт или приложение всё равно определять старую локацию по GPS или кэшу?',
+      es:'¿Un sitio o una app puede detectar mi ubicación anterior por caché o GPS?',
+      fr:'Un site ou une application peut-il encore détecter mon ancienne position via le cache ou le GPS ?',
+      tr:'Bir web sitesi veya uygulama önbellek/GPS nedeniyle eski konumumu görebilir mi?'
     },
     a:{
-      en:'Yes. Mobile apps and browsers sometimes cache your previous session or request Android GPS location. Force-close the target app before connecting to NEVERDARK, connect to an allowed Live country (e.g., Singapore for Bybit), and reopen the app.',
-      ru:'Да. Мобильные приложения и браузеры часто кэшируют прошлую сессию или запрашивают GPS. Закройте целевое приложение полностью, подключитесь в NEVERDARK к разрешённой стране (например, Сингапур для Bybit) и только потом откройте его снова.',
+      en:'Yes. Mobile apps and browsers sometimes cache your previous session or request Android GPS location. Force-close the target app before connecting to NEVERDARK, connect to a Live country first, and reopen the app.',
+      ru:'Да. Мобильные приложения и браузеры часто кэшируют прошлую сессию или запрашивают GPS. Закройте целевое приложение полностью, подключитесь в NEVERDARK к стране со статусом Live и только потом откройте его снова.',
       es:'Sí. Cierra completamente la app destino, conéctate primero a un país Live permitido (por ejemplo Singapur) y vuelve a abrirla.',
       fr:'Oui. Fermez complètement l’application cible, connectez-vous d’abord à un pays Live autorisé (ex. Singapour) puis rouvrez-la.',
       tr:'Evet. Hedef uygulamayı tamamen kapatın, önce izin verilen bir Live ülkeye bağlanın ve ardından uygulamayı tekrar açın.'
@@ -1177,21 +1268,21 @@ const FAQ_DATA = [
       tr:'Nasıl abone olurum, ödeme yaparım ve hesap anahtarımı etkinleştiririm?'
     },
     a:{
-      en:'Click "Subscribe Now", generate (or paste) your NEVERDARK-... Account Key, choose USDT (Bybit UID), RUB SBP, or NGN transfer, send the exact shown amount (including decimals/kopeks so our system matches your order), and tap "I\'ve Sent Payment". Once confirmed, your key activates automatically.',
-      ru:'Нажмите «Оформить подписку», создайте или вставьте ключ NEVERDARK-..., выберите USDT (Bybit UID), СБП или NGN, переведите точную сумму до копеек/десятичных знаков (это уникальный идентификатор заказа) и нажмите «Я оплатил(а)». После подтверждения дни сразу начислятся на ключ.',
-      es:'Pulsa "Suscribirse", genera tu clave NEVERDARK-..., envía el monto exacto y pulsa "Ya Pagué".',
-      fr:'Cliquez sur « S’abonner », générez votre clé, envoyez le montant exact puis cliquez sur « Paiement Envoyé ».',
-      tr:'"Abone Ol"a tıklayın, anahtarınızı oluşturun, gösterilen tam tutarı gönderin ve "Ödemeyi Gönderdim"e basın.'
+      en:'Click "Subscribe Now", generate (or paste) your NEVERDARK-... Account Key, pick a plan (Solo, Plus, Family or Max) and pay the exact RUB amount shown by SBP transfer, then tap "I\'ve Sent Payment". Once confirmed, your key activates automatically.',
+      ru:'Нажмите «Оформить подписку», создайте или вставьте ключ NEVERDARK-..., выберите тариф (Solo, Plus, Family или Max) и переведите точную сумму в рублях через СБП, затем нажмите «Я оплатил(а)». После подтверждения дни сразу начислятся на ключ.',
+      es:'Pulsa "Suscribirse", genera tu clave NEVERDARK-..., elige un plan (Solo, Plus, Family o Max), paga la cantidad exacta en rublos por SBP y pulsa "Ya Pagué".',
+      fr:'Cliquez sur « S’abonner », générez votre clé NEVERDARK-..., choisissez une offre (Solo, Plus, Family ou Max), payez le montant exact en roubles par SBP puis cliquez sur « Paiement Envoyé ».',
+      tr:'"Abone Ol"a tıklayın, anahtarınızı oluşturun, bir plan seçin (Solo, Plus, Family veya Max), tam ruble tutarını SBP ile gönderin ve "Ödemeyi Gönderdim"e basın.'
     }
   },
   {
     cat:'pay',
     q:{
-      en:'Why is the payment amount slightly unusual (e.g. 750.01 RUB or 8.003 USDT)?',
-      ru:'Почему сумма к оплате с копейками или тысячными долями (например, 750.01 ₽ или 8.003 USDT)?',
-      es:'¿Por qué el monto tiene decimales únicos (ej. 8.003 USDT)?',
-      fr:'Pourquoi le montant comporte-t-il des décimales uniques ?',
-      tr:'Ödeme tutarında neden küsuratlı ondalık var?'
+      en:'Why does the payment amount include a few extra kopecks?',
+      ru:'Почему в сумме к оплате есть несколько лишних копеек?',
+      es:'¿Por qué el importe incluye unos kopeks extra?',
+      fr:'Pourquoi le montant comprend-il quelques kopecks en plus ?',
+      tr:'Ödeme tutarına neden birkaç kuruş ekleniyor?'
     },
     a:{
       en:'Those last digits uniquely identify your order without needing an external tracking payment gateway. Always send the exact amount displayed on screen.',
@@ -1211,11 +1302,11 @@ const FAQ_DATA = [
       tr:'Farklı bir tutar gönderirsem veya onaylamayı unutursam ne olur?'
     },
     a:{
-      en:'Enter your Bybit UID, sender name, or last 4 digits in the reference note field and click "I\'ve Sent Payment". Our owner console supports partial/unmatched manual matching so your days can still be credited after verification.',
-      ru:'Укажите ваш UID Bybit, имя отправителя или последние 4 цифры в поле комментария и нажмите «Я оплатил(а)». Администратор может вручную сопоставить или частично зачесть платёж в консоли.',
-      es:'Indica tu UID de Bybit o la referencia en la nota y pulsa confirmar; el administrador puede conciliarlo manualmente.',
-      fr:'Indiquez votre UID Bybit ou la référence et confirmez ; l’administrateur peut rapprocher le paiement manuellement.',
-      tr:'Bybit UID’nizi veya son 4 haneyi not alanına yazıp onaylayın; yönetici ödemeyi manuel olarak eşleştirebilir.'
+      en:'Enter your SBP reference, sender name, or last 4 digits in the reference note field and click "I\'ve Sent Payment". Our owner console supports partial/unmatched manual matching so your days can still be credited after verification.',
+      ru:'Укажите комментарий к переводу СБП, имя отправителя или последние 4 цифры в поле комментария и нажмите «Я оплатил(а)». Администратор может вручную сопоставить или частично зачесть платёж в консоли.',
+      es:'Indica tu referencia SBP o el nombre del remitente en la nota y pulsa confirmar; el administrador puede conciliarlo manualmente.',
+      fr:'Indiquez votre référence SBP ou le nom de l’émetteur et confirmez ; l’administrateur peut rapprocher le paiement manuellement.',
+      tr:'SBP açıklamasını veya gönderen adını not alanına yazıp onaylayın; yönetici ödemeyi manuel olarak eşleştirebilir.'
     }
   },
   {
@@ -1336,6 +1427,7 @@ function setLang(lang){
   renderPricing();
   renderNodes();
   renderFaq();
+  renderAPKMeta();
   refreshAcctHeader();
 }
 
@@ -1409,10 +1501,11 @@ function copyAcctKey(){
   copyText(k);
 }
 
-function formatMinor(minor, way, showDec){
-  const cfg = {usdt:1e6, sbp:100, ngn:1}[way] || 1;
-  const sym = {usdt:'$', sbp:'₽', ngn:'₦'}[way] || '';
-  return sym + (minor / cfg).toFixed(showDec || 0);
+function currencySuffix(){
+  return (PRICING && (PRICING.currencySymbol || PRICING.currency)) || '';
+}
+function deviceLabel(n){
+  return n + ' ' + (n === 1 ? tr('device_sg') : tr('device_pl'));
 }
 
 function selectCurrency(way){
@@ -1423,32 +1516,65 @@ function selectCurrency(way){
   renderPricing();
 }
 
+// The four device tiers come from PRICING (priceTiers on the Go side): the page
+// never carries prices of its own and never converts a currency.
 function renderPricing(){
   const grid = document.getElementById('pricingGrid');
-  if(!catalog || !catalog.plans) return;
-  const meta = {
-    '1m':  {title:tr('plan_1m'), popular:false, features:[tr('plan_f1'), tr('plan_f2'), tr('plan_f3')]},
-    '3m':  {title:tr('plan_3m'), popular:true, badge:tr('plan_pop'), features:[tr('plan_f1'), tr('plan_f2'), tr('plan_f4')]},
-    '12m': {title:tr('plan_12m'), popular:false, features:[tr('plan_f1'), tr('plan_f3'), tr('plan_f4')]}
-  };
-  grid.innerHTML = catalog.plans.map(function(p){
-    const m = meta[p.code] || {title:p.code, popular:false, features:[]};
-    const minor = (p.prices && p.prices[selectedWay]) || 0;
-    const dec = (p.showDec && p.showDec[selectedWay]) || 0;
-    let priceHtml = '<strong>' + (minor ? formatMinor(minor, selectedWay, dec) : ('$' + p.usd)) + '</strong>';
-    if(!minor && selectedWay !== 'usdt') priceHtml = '<strong>$' + p.usd + '</strong>';
-    return '<div class="plan-card ' + (m.popular ? 'popular' : '') + '">' +
-      (m.popular ? '<div class="pop-badge">' + m.badge + '</div>' : '') +
+  if(!grid || !PRICING || !PRICING.tiers) return;
+  const popular = 5;
+  const features = [tr('plan_f1'), tr('plan_f2'), tr('plan_f3'), tr('plan_f4')];
+  grid.innerHTML = PRICING.tiers.map(function(t){
+    const isPop = t.devices === popular;
+    const action = PRICING.sbpReady
+      ? '<button class="' + (isPop ? 'btn-gold' : 'btn-outline') + '" style="width:100%" onclick="openCheckoutModal(' + t.devices + ')">' + tr('plan_sub_btn') + '</button>'
+      : '<button class="btn-outline" style="width:100%" disabled aria-disabled="true">' + tr('sbp_unavailable') + '</button>';
+    return '<div class="plan-card ' + (isPop ? 'popular' : '') + '">' +
+      (isPop ? '<div class="pop-badge">' + tr('plan_pop') + '</div>' : '') +
       '<div>' +
-        '<div class="plan-title">' + m.title + ' · <span style="color:var(--muted);font-size:13px">' + p.days + ' ' + tr('plan_days') + '</span></div>' +
-        '<div class="plan-price">' + priceHtml + '<span>/ ' + p.days + ' ' + tr('plan_days') + '</span></div>' +
-        '<ul class="plan-list">' + m.features.map(function(f){ return '<li>' + f + '</li>'; }).join('') + '</ul>' +
-      '</div>' +
-      '<button class="' + (m.popular ? 'btn-gold' : 'btn-outline') + '" style="width:100%" onclick="openCheckoutModal(\'' + p.code + '\')">' +
-        tr('plan_sub_btn') +
-      '</button>' +
+        '<div class="plan-title">' + t.name + ' · <span style="color:var(--muted);font-size:13px">' + deviceLabel(t.devices) + '</span></div>' +
+        '<div class="plan-price"><strong>' + t.amount + ' ' + currencySuffix() + '</strong><span>/ ' + tr('dur_1m') + '</span></div>' +
+        '<ul class="plan-list">' + features.map(function(f){ return '<li>' + f + '</li>'; }).join('') + '</ul>' +
+      '</div>' + action +
     '</div>';
   }).join('');
+  renderPlanOptions();
+  renderSBPState();
+}
+
+// Method/duration state: RUB · SBP only, and SBP is shown as unavailable until
+// the owner configures real receiving details (sbpDetailsReady on the server).
+function renderSBPState(){
+  const ready = !!(PRICING && PRICING.sbpReady);
+  const chip = document.querySelector('#currencyBar .seg-btn[data-way="sbp"]');
+  if(chip){
+    chip.classList.toggle('active', ready);
+    chip.setAttribute('aria-disabled', ready ? 'false' : 'true');
+    chip.disabled = !ready;
+  }
+  const note = document.getElementById('sbpNote');
+  if(note){
+    note.textContent = ready ? '' : tr('sbp_unavailable');
+    note.style.display = ready ? 'none' : 'block';
+  }
+  const modalNote = document.getElementById('modalSBPNote');
+  if(modalNote){
+    modalNote.textContent = ready ? '' : tr('sbp_unavailable');
+    modalNote.style.display = ready ? 'none' : 'block';
+  }
+  const btn = document.getElementById('createOrderBtn');
+  if(btn) btn.disabled = !ready;
+}
+
+// The plan picker lists the same four tiers, one month each.
+function renderPlanOptions(){
+  const sel = document.getElementById('modalPlan');
+  if(!sel || !PRICING || !PRICING.tiers) return;
+  const keep = sel.value;
+  sel.innerHTML = PRICING.tiers.map(function(t){
+    return '<option value="' + t.devices + '">' + t.name + ' · ' + deviceLabel(t.devices) +
+      ' · ' + t.amount + ' ' + currencySuffix() + '</option>';
+  }).join('');
+  if(keep) sel.value = keep;
 }
 
 function renderNodes(){
@@ -1505,36 +1631,53 @@ async function loadCatalog(notify){
     const r = await fetch(API + '/v1/public/catalog');
     if(!r.ok) return;
     catalog = await r.json();
-    if(catalog.waysOn){
-      for(const w of ['usdt','sbp','ngn']){
-        if(catalog.waysOn[w]){ selectedWay = w; break; }
-      }
-      document.querySelectorAll('#currencyBar .seg-btn').forEach(b=>{
-        b.classList.toggle('active', b.getAttribute('data-way') === selectedWay);
-      });
-    }
-    if(catalog.downloads && catalog.downloads.androidApk){
-      document.getElementById('apkDownloadBtn').href = catalog.downloads.androidApk;
-      if(catalog.downloads.androidVer){
-        document.getElementById('apkVer').textContent = catalog.downloads.androidVer;
-      }
-    }
     renderPricing();
     renderNodes();
     if(notify) toast('Updated');
   }catch(_){}
 }
 
-function openCheckoutModal(planCode){
-  if(planCode) document.getElementById('modalPlan').value = planCode;
-  document.getElementById('modalWay').value = selectedWay;
-  toggleNetworkField();
+// GET /apk-meta drives the download card: size, version/build, APK URL and the
+// Telegram link. The server emits this call only when /apk-meta is configured,
+// so an unconfigured deployment keeps its rendered defaults and never asks for
+// an endpoint that would answer 503.
+function renderAPKMeta(){
+  const label = document.getElementById('apkMeta');
+  if(!label) return;
+  const base = tr('dl_android_sub');
+  label.textContent = apkSizeMB ? base + ' · ' + apkSizeMB + ' MB' : base;
+}
+
+async function loadAPKMeta(){
+  try{
+    const r = await fetch(API + '/apk-meta', {cache:'no-store'});
+    if(!r.ok) return;
+    const m = await r.json();
+    if(!m || !m.version || !m.build) return;
+    apkSizeMB = m.mb || '';
+    const ver = document.getElementById('apkVer');
+    if(ver) ver.textContent = 'v' + m.version + ' (build ' + m.build + ')';
+    if(m.apkUrl){
+      const href = m.apkUrl + '?v=' + encodeURIComponent(m.version + '-' + m.build);
+      const btn = document.getElementById('apkDownloadBtn');
+      if(btn) btn.href = href;
+      const sup = document.getElementById('supportApkLink');
+      if(sup) sup.href = href;
+    }
+    if(m.telegramUrl){
+      document.querySelectorAll('[data-tg]').forEach(function(a){ a.href = m.telegramUrl; });
+    }
+    renderAPKMeta();
+  }catch(_){}
+}
+
+function openCheckoutModal(devices){
+  renderPlanOptions();
+  if(devices) document.getElementById('modalPlan').value = String(devices);
+  document.getElementById('modalWay').value = PRICING.way || 'sbp';
+  renderSBPState();
   refreshAcctHeader();
   openModal('checkoutModal');
-}
-function toggleNetworkField(){
-  const w = document.getElementById('modalWay').value;
-  document.getElementById('networkField').style.display = (w === 'usdt') ? 'block' : 'none';
 }
 
 async function createOrder(){
@@ -1544,14 +1687,12 @@ async function createOrder(){
     key = getAcctKey();
     if(!key) return;
   }
-  const plan = document.getElementById('modalPlan').value;
-  const way = document.getElementById('modalWay').value;
-  const network = document.getElementById('modalNetwork').value;
+  const devices = parseInt(document.getElementById('modalPlan').value, 10);
   try{
     const r = await fetch(API + '/v2/orders', {
       method:'POST',
       headers:{'Content-Type':'application/json','X-Account-Key':key},
-      body:JSON.stringify({plan, way, network})
+      body:JSON.stringify({plan: PRICING.plan, way: PRICING.way, devices: devices})
     });
     const d = await r.json();
     if(!r.ok) throw new Error(d.message || d.error || 'Failed');
@@ -1567,7 +1708,7 @@ async function createOrder(){
   }catch(e){ toast(e.message); }
 }
 
-const PAYTO_LABELS = {bybit_uid:'Bybit UID', phone:'Phone', bank:'Bank', recipient:'Recipient',
+const PAYTO_LABELS = {phone:'Phone', bank:'Bank', recipient:'Recipient',
   bank_name:'Bank', account_number:'Account number', account_name:'Account name'};
 function formatPayTo(p){
   if(!p) return '—';
@@ -1683,7 +1824,9 @@ function drawSpark(){
 drawSpark();
 renderFaq();
 refreshAcctHeader();
+renderPricing();
 loadCatalog(false);
+__NEVERDARK_APK_META_CALL__
 </script>
 </body>
 </html>

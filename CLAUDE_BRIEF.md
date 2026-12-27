@@ -11,7 +11,7 @@ NEVERDARK is a paid VPN product for users in Russia, with Nigerian and other use
 - **Android app** (Flutter + Kotlin `VpnService`) running an embedded Xray-core + tun2socks engine built from Go.
 - **Go control plane** at `https://api.otsi.cc`: accounts, plans, node directory, signed policy, sessions, telemetry, payments, admin UI.
 - **Exit nodes** (VPS running Xray with VLESS + Reality). Only one exists so far.
-- Payments are **manual and owner-confirmed**: the customer pays by USDT (Bybit UID or TRC20), SBP (RUB) or NGN bank transfer, taps "I paid", and the owner confirms in the admin panel.
+- Payments are **manual and owner-confirmed**: the customer pays by SBP (RUB) transfer, taps "I paid", and the owner confirms in the admin panel. Only **1 month in RUB via SBP** is sold (Solo 1 device 149.99, Plus 3 devices 359.99, Family 5 devices 524.99, Max 10 devices 899.99); 6- and 12-month plans show "coming soon"; USDT/TRC20, NGN, hosted checkout and Telegram Stars are not offered.
 
 Workspace root: `D:\OTSI-Workspace\NEVERDARK`
 - `backend/` Go control plane
@@ -63,17 +63,17 @@ The VS Code/agent workspace is `D:\OTSI-Workspace\VIE-Engine-v2`, which is unrel
 - `seedPaySettingsFromEnv` rewrites receiver details from env vars on every boot.
 
 **Verified live on `api.otsi.cc`:**
-- `/v2/payment-card` returns prices: USDT `3.000 / 8.000 / 24.000`, SBP `280 / 750 / 2250` RUB, NGN `4750 / 12500 / 38000`.
-- Creating and voiding an order works for all four ways. Amounts get unique cents/kopecks so the owner can match payments.
+- `/v2/payment-card` serves the owner-approved catalog: 1 month, RUB, SBP only — Solo (1 device) `149.99`, Plus (3) `359.99`, Family (5) `524.99`, Max (10) `899.99`. 6- and 12-month plans show "coming soon"; USDT/TRC20 and NGN are no longer sold.
+- Creating and voiding an order was verified for SBP. Amounts get unique kopecks so the owner can match payments.
 - `/v2/admin/claims` returns `401` without the secret.
 - The legacy `/v1/payments/*` routes return `404` (`DISABLE_LEGACY_V1_PAYMENTS` is evidently set). Keep it that way.
 
 **Findings:**
-1. **CRITICAL, needs the owner: the live USDT details look like placeholders.** The order payload showed Bybit UID `123456789` and TRC20 `T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb`. These match the dummy values used in the previous agent's local test environment, so a customer paying USDT today may send money to the wrong place. Ask the user to confirm the real values and fix the server env vars. The SBP (Alfa-Bank) and NGN (Kuda) details look real.
+1. **CRITICAL, resolved by owner decision: USDT is no longer sold.** The old USDT rails carried placeholder values (a dummy Bybit UID and TRC20 address from the previous agent's test environment), so a customer paying USDT could have sent money to the wrong place. Owner rules now limit sales to 1 month RUB via SBP, so the USDT/TRC20/NGN settings must stay disabled and any leftover placeholder must never be shown to a customer. Ask the user to confirm the SBP (Alfa-Bank) details are the real ones before enabling SBP.
 2. **Admin lockout bypass (medium).** `PayRoleAuth` takes the IP from the first `X-Forwarded-For` value, which a client can set. Rotating it evades the 10-failures-per-10-minutes lockout. Trust the header only from the known proxy, or use the socket peer address. Also check whether `ADMIN_TOTP_SECRET` is set on production. TOTP is only enforced if it is set.
 3. **Legacy v1 code is dangerous if re-enabled.** `handleVerifyTx` accepts any successful on-chain hash as payment without checking recipient or amount. `handleMarkOrderPaid` and `handleOrderStatus` need no auth. `handleAdminListOrders` and `handleAdminApproveOrder` compare the admin secret with plain `!=` instead of a constant-time compare. Consider deleting the v1 payment handlers, the matching `ControlPlaneClient` methods, and the unused `_CheckoutSheet` in `app.dart`.
-4. **Overpayment tolerance:** 1 USDT is treated as an exact payment (`payWays` `Tol`), which is large against a 3 USDT plan. Review.
-5. **Manual confirmation latency.** Delivery speed depends on the owner confirming. The Telegram alert on a claim only fires if `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` are set. Not verified on production. Consider an auto-check of TRC20 transfers (recipient, amount, confirmations) to speed this up.
+4. **Overpayment tolerance:** `payWays` `Tol` treats a 5 RUB overpayment as exact for SBP, which is negligible against a 149.99 RUB plan. The old 1 USDT tolerance against a 3 USDT plan was the real risk and went away with USDT. Review only if another currency is ever added.
+5. **Manual confirmation latency.** Delivery speed depends on the owner confirming. The Telegram alert on a claim only fires if `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` are set. Not verified on production. Consider an auto-check of SBP transfers (recipient, amount) to speed this up.
 6. **Possible trial farming (unverified).** `/v1/accounts/register` is open and unauthenticated, and a fresh account in the app showed 3 days remaining. `store.go` `RegisterAccount` was not read. Check whether re-registering gives unlimited trials, and rate-limit it.
 
 **Not yet reviewed:** `store.go` (`CompleteOrder`, `CompleteOrderWithTx`, `ExtendAccount`, concurrency), `payments.go` beyond line 120, `telegram_bot.go`, `landing_ui.go`, the admin UI payments page, the `pay_*_test.go` coverage, and a full claim, confirm, activate run on live. The live run needs the admin secret. Ask the user and never print it.
@@ -110,7 +110,7 @@ Commands are in `HANDOVER.md` section 5. Highlights:
 - Pay attention to "Zuma": the user sometimes sends messages meant for a different assistant. Ask if a message seems unrelated.
 
 ## 7. Suggested first actions
-1. Ask the user to confirm the real Bybit UID and TRC20 address (finding 1), then fix the server env or settings.
+1. Ask the user to confirm the real SBP receiving details (phone, bank, recipient) (finding 1), then fix the server env or settings.
 2. Ask for the root email or IAM details for AWS, or choose another EU VPS provider, then build Gateway #2.
 3. Fix the admin auth `X-Forwarded-For` issue and decide on deleting the v1 payment handlers.
 4. Read `store.go` and check the registration/trial and entitlement logic.

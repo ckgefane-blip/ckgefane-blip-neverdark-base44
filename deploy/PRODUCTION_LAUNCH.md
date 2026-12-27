@@ -19,10 +19,18 @@
    ```bash
    sudo systemctl enable --now neverdark-backend caddy
    ```
-4. Add daily cron for `backup-payments.sh`:
+4. Add daily cron for `backup-payments.sh`, passing the state directory the service
+   actually uses (`WorkingDirectory`/`ReadWritePaths` in `neverdark-backend.service`,
+   `DATA_FILE` in `neverdark.env`):
    ```cron
-   0 2 * * * /opt/neverdark/deploy/backup-payments.sh /opt/neverdark/backend/data /opt/neverdark/backups
+   0 2 * * * /opt/neverdark/deploy/backup-payments.sh /var/lib/neverdark-cp /opt/neverdark/backups
    ```
+   The script writes `neverdark-state-<UTC stamp>.tar.gz` plus a `.sha256` file, re-extracts
+   the archive to verify it, keeps 30 days, and exits non-zero if any expected state file is
+   missing or any step fails. Run it as `root` (the data directory is mode 0700) and check
+   the cron mail or `journalctl` output. If this host has no Telegram bot configured, add
+   `NEVERDARK_OPTIONAL_STATE_FILES="telegram_bot_state.json"` to the cron line so that the
+   absent file is reported as a warning instead of a failure.
 
 ## 2. Deploy Offshore VPN Exit Nodes (VLESS + Reality)
 On each VPS (e.g., DE, NL, AE):
@@ -38,13 +46,21 @@ curl -X POST https://api.yourdomain.com/v1/admin/nodes \
 ```
 
 ## 3. Configure Real Receivers & Build Production APK
-1. Open `https://api.yourdomain.com/admin` → **Settings** and enter your real Bybit UID, TRC20 address, Russian SBP phone/bank/recipient, Nigerian bank account, and live prices.
+1. Open `https://api.yourdomain.com/admin` → **Settings** and enter the real Russian SBP
+   receiving details (phone, bank, recipient). The product sells **1 month in RUB via SBP
+   only**: Solo (1 device) 149.99, Plus (3) 359.99, Family (5) 524.99, Max (10) 899.99.
+   6- and 12-month plans show "coming soon"; never create orders for them. There is no USDT,
+   no TRC20, no NGN, no hosted checkout and no Telegram Stars — keep
+   `PAYMENTS_V2_ENABLED=false`, `LAVA_ENABLED=false`, `BYBIT_ENABLED=false` and
+   `CRYPTOBOT_ENABLED=false`, and leave the SBP phone/bank/recipient empty until the owner
+   supplies them (`neverdark.env.example` has the full template).
 2. In `app/android/app/src/main/AndroidManifest.xml`, remove `android:usesCleartextTraffic="true"`.
 3. Build signed production APK/AAB:
    ```bash
    flutter build apk --release --dart-define=CONTROL_PLANE_URL=https://api.yourdomain.com
    ```
-4. Run the `$1` real-money test across **Bybit UID**, **TRC20**, **SBP**, and **NGN** before opening to customers.
+4. Run the ₽1 real-money test through **SBP** (claim, owner confirm, days added, nodes
+   unlock) before opening to customers.
 
 ## 4. Publish an Android release and announce it on Telegram
 

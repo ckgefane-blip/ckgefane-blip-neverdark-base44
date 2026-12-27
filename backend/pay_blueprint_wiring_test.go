@@ -241,26 +241,26 @@ func TestBotPayCallbackDispatch(t *testing.T) {
 		u.CallbackQuery.From.ID = from
 		return u
 	}
-	if kind := bot.handleUpdate(mkUpdate("pay:cur:RUB:3", 42)); kind != "pay_callback" {
+	before := len(bp.state.Orders)
+	if kind := bot.handleUpdate(mkUpdate("pay:cur:RUB:3", 42)); kind != "pay_callback_retired" {
 		t.Fatalf("dispatch kind=%s", kind)
 	}
 	sent := ""
 	for _, c := range *calls {
 		sent += c.Body
 	}
-	if !strings.Contains(sent, "pay:method:") {
-		t.Fatalf("bot reply missing method buttons: %s", sent)
+	if !strings.Contains(sent, "retired") {
+		t.Fatalf("bot reply missing the retirement notice: %s", sent)
 	}
-	if kind := bot.handleUpdate(mkUpdate("pay:cur:RUB:3", 99)); kind != "pay_callback_unlinked" {
+	// Retirement is unconditional: linked or not, and whatever the flags say.
+	if kind := bot.handleUpdate(mkUpdate("pay:cur:RUB:3", 99)); kind != "pay_callback_retired" {
 		t.Fatalf("unlinked kind=%s", kind)
 	}
-	// Flags off: ignored, no order created.
 	bp.cfg.MasterEnabled = false
-	before := len(bp.state.Orders)
-	if kind := bot.handleUpdate(mkUpdate("pay:method:card:RUB:3", 42)); kind != "callback_ignored" {
+	if kind := bot.handleUpdate(mkUpdate("pay:method:card:RUB:3", 42)); kind != "pay_callback_retired" {
 		t.Fatalf("flag-off kind=%s", kind)
 	}
 	if len(bp.state.Orders) != before {
-		t.Fatal("flag-off callback created an order")
+		t.Fatal("retired callback created an order")
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,6 +23,8 @@ type Server struct {
 	atlas       *AtlasAggregator
 	ledger      *ReliabilityLedger
 	adminSecret string
+	ownerOnce   sync.Once
+	ownerAuth   PayAdminAuth
 	bpSvc       *bpService
 	hookSecret  string
 	trialIPs    *trialIPLimiter
@@ -129,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/weather", s.handleWeather)
 	mux.HandleFunc("/v1/weather/report", s.handleWeatherReport)
 	mux.HandleFunc("/v1/public/catalog", s.handlePublicCatalog)
+	mux.HandleFunc("GET /apk-meta", handleAPKMeta)
 	mux.HandleFunc("/v1/egress", s.handleEgressCheck)
 	s.registerBlueprintPayments(mux)
 	s.registerControlPlaneV1(mux)
@@ -342,7 +347,7 @@ func (s *Server) handleAdminCreateGift(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -363,7 +368,7 @@ func (s *Server) handleAdminSetNodes(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -683,7 +688,7 @@ func (s *Server) handleAdminApproveOrder(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	if s.adminSecret == "" || r.Header.Get("X-Admin-Secret") != s.adminSecret {
+	if !s.ownerOnly(r) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -835,7 +840,16 @@ func (s *Server) handleOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "order not found"})
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	// An order ID alone is not a credential: the owner's Account Key must match,
+	// and the key itself is never returned.
+	key := strings.TrimSpace(r.Header.Get("X-Account-Key"))
+	if key == "" || subtle.ConstantTimeCompare([]byte(key), []byte(o.AccountKey)) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "account_key_required"})
+		return
+	}
+	safe := *o
+	safe.AccountKey = ""
+	writeJSON(w, http.StatusOK, safe)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {

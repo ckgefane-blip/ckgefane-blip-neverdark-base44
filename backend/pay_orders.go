@@ -403,6 +403,28 @@ func (s *PayService) resolveCustomerChatID(accountKey string) int64 {
 
 // DispatchNotifications attempts delivery of all due, unsent outbox rows.
 // Returns (sent, failed). Telegram failures never block entitlement fulfilment.
+// FailedNotifications lists notifications that exhausted their attempts and
+// were never delivered, so the Owner Console can alert on them.
+func (s *PayService) FailedNotifications() []PayNotification {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []PayNotification{}
+	for _, n := range s.st.Notifications {
+		if n.SentAt != nil || n.LastError == "" {
+			continue
+		}
+		maxA := n.MaxAttempts
+		if maxA <= 0 {
+			maxA = payMaxNotificationAttempts
+		}
+		if n.Attempts < maxA {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 func (s *PayService) DispatchNotifications(sender func(chatID int64, text string) error) (sent, failed int) {
 	if sender == nil {
 		return 0, 0
@@ -1436,16 +1458,25 @@ func (s *PayService) ConfirmPartial(id, actor string, receivedMinor int64, credi
 	if receivedMinor <= 0 || receivedMinor >= o.TotalMinor {
 		return *o, ErrPayBadAmount
 	}
-	if receivedMinor > o.LedgerMinor {
-		s.ledgerLocked(o, "partial", receivedMinor-o.LedgerMinor, actor, now)
-	}
-	o.ReceivedMinor = receivedMinor
-	o.ShortfallMinor = o.TotalMinor - receivedMinor
+	days := 0
 	if creditDays {
-		days := int(int64(o.Days) * receivedMinor / o.TotalMinor)
+		days = int(int64(o.Days) * receivedMinor / o.TotalMinor)
 		if days < 1 {
 			return *o, ErrPayBadAmount
 		}
+	}
+	// Nothing is recorded until access has been granted, and everything recorded
+	// is undone if it cannot be saved.
+	restore := s.snapshotLocked(o)
+	record := func() {
+		if receivedMinor > o.LedgerMinor {
+			s.ledgerLocked(o, "partial", receivedMinor-o.LedgerMinor, actor, now)
+		}
+		o.ReceivedMinor = receivedMinor
+		o.ShortfallMinor = o.TotalMinor - receivedMinor
+	}
+	event := "partial"
+	if creditDays {
 		var end time.Time
 		var err error
 		if durable, ok := s.ent.(PayDurableEntitler); ok {
@@ -1469,19 +1500,25 @@ func (s *PayService) ConfirmPartial(id, actor string, receivedMinor int64, credi
 				return *o, err
 			}
 		}
+		record()
 		o.Status, o.CreditedDays, o.ConfirmedBy = PayActive, days, actor
 		t, e := now, end
 		o.ConfirmedAt, o.EndsAt = &t, &e
 		s.enqueueNotificationLocked(o, "active_customer", s.resolveCustomerChatID(o.AccountKey),
 			fmt.Sprintf("Partial payment credited for order %s (%d days). Access extended until %s.", o.Code, days, end.UTC().Format("2006-01-02")), now)
 		s.auditLocked(actor, "confirm-partial-credit", o.ID, fmt.Sprintf("%s received %s days %d", o.Code, PayFormat(o.Way, receivedMinor), days))
-		s.notify("active", *o)
+		event = "active"
 	} else {
+		record()
 		o.Status = PayPartial
 		s.auditLocked(actor, "confirm-partial", o.ID, fmt.Sprintf("%s received %s short %s", o.Code, PayFormat(o.Way, receivedMinor), PayFormat(o.Way, o.ShortfallMinor)))
-		s.notify("partial", *o)
 	}
-	return *o, s.save()
+	if err := s.save(); err != nil {
+		restore()
+		return *o, err
+	}
+	s.notify(event, *o)
+	return *o, nil
 }
 
 func (s *PayService) Reject(id, actor, reason string) (PayOrder, error) {
@@ -1843,11 +1880,15 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 		if _, ok := payWays[way]; !ok {
 			return ErrPayBadSettings
 		}
-		if on { // a way can only be switched on when all three prices are set
-			for plan := range payPlanDays {
-				if c.Prices[plan][way] <= 0 {
-					return ErrPayBadSettings
+		if on { // a way can only be switched on when the sold plan has a price
+			priced := c.Prices[pricePlan][way] > 0
+			for _, t := range priceTiers {
+				if c.TierPrices[t.Devices][pricePlan][way] > 0 {
+					priced = true
 				}
+			}
+			if !priced {
+				return ErrPayBadSettings
 			}
 		}
 	}
@@ -2116,4 +2157,18 @@ func (s *PayService) RecordBlueprintSale(o *bpOrder, receipt GrantReceipt, actor
 		return err
 	}
 	return nil
+}
+
+// snapshotLocked returns a function that puts an order, and the ledger, audit and
+// notification rows added after this call, back as they were. The caller holds s.mu.
+// Access already granted stays granted: retrying reuses the durable grant for the order.
+func (s *PayService) snapshotLocked(o *PayOrder) func() {
+	before := *o
+	ledger, audit, notes := len(s.st.Ledger), len(s.st.Audit), len(s.st.Notifications)
+	return func() {
+		*o = before
+		s.st.Ledger = s.st.Ledger[:ledger]
+		s.st.Audit = s.st.Audit[:audit]
+		s.st.Notifications = s.st.Notifications[:notes]
+	}
 }
