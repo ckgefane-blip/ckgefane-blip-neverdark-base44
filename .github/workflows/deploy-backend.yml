@@ -94,8 +94,8 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir -p "$HOME/.ssh"
-          printf '%s\\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
-          printf '%s\\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
       - name: Upload binary to staging and run restricted deploy script
         env:
@@ -104,7 +104,11 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           set -euo pipefail
-          SSH_OPTS="-i $HOME/.ssh/deploy_key -p ${DEPLOY_PORT:-22} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
+          # The production SSH port is 21098; port 22 is never used. An empty
+          # DEPLOY_PORT used to fall back to 22 and hang for two minutes, so the
+          # default is now the documented production port and DEPLOY_PORT still
+          # overrides it.
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p ${DEPLOY_PORT:-21098} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
           # shellcheck disable=SC2086
           scp -O $SSH_OPTS neverdark-backend neverdark-backend.sha256 \
             "${DEPLOY_USER}@${DEPLOY_HOST}:otsi-vpn/staging/"

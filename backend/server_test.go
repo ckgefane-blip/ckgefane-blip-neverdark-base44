@@ -13,6 +13,15 @@ import (
 	"time"
 )
 
+// enableLegacyV1ForTest registers the legacy /v1 payment routes for the tests
+// that cover them. Production posture sets DISABLE_LEGACY_V1_PAYMENTS=1, which
+// leaves those routes unregistered and would turn these tests into 404s on any
+// machine that runs the suite with production flags.
+func enableLegacyV1ForTest(t *testing.T) {
+	t.Helper()
+	t.Setenv("DISABLE_LEGACY_V1_PAYMENTS", "")
+}
+
 func TestRegisterRedeemAndNodesFlow(t *testing.T) {
 	store, err := NewStore(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
@@ -20,6 +29,7 @@ func TestRegisterRedeemAndNodesFlow(t *testing.T) {
 	}
 	t.Setenv("ADMIN_SECRET", "adm-test")
 	t.Setenv("WEBHOOK_SECRET", "hook-test")
+	enableLegacyV1ForTest(t)
 
 	srv := NewServer(store)
 	ts := httptest.NewServer(srv.Handler())
@@ -76,6 +86,7 @@ func TestPaystackWebhookCreditsAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PAYSTACK_SECRET_KEY", "sk_test_neverdark_secret")
+	enableLegacyV1ForTest(t)
 
 	acc := store.RegisterAccount("dev_pay", "Phone", "android")
 	ord := &Order{
@@ -130,6 +141,7 @@ func TestDirectCryptoOrderAndTxReplayProtection(t *testing.T) {
 	t.Setenv("USDT_TRC20_ADDRESS", "T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb") // must be ignored
 	t.Setenv("BYBIT_UID", "123456789")
 	t.Setenv("TELEGRAM_BOT_USERNAME", "neverdark_pay_bot")
+	enableLegacyV1ForTest(t)
 
 	acc := store.RegisterAccount("dev_crypto", "Phone", "android")
 	srv := NewServer(store)
@@ -184,6 +196,7 @@ func TestDirectSbpOrderAndAdminApproval(t *testing.T) {
 	t.Setenv("SBP_PHONE", "+79990001122")
 	t.Setenv("SBP_BANK", "T-Bank")
 	t.Setenv("SBP_RECIPIENT", "OTSI")
+	enableLegacyV1ForTest(t)
 
 	acc := store.RegisterAccount("dev_sbp", "Phone", "android")
 	srv := NewServer(store)
@@ -229,6 +242,7 @@ func TestDirectNgnOrderAndMarkPaid(t *testing.T) {
 	t.Setenv("NGN_BANK_NAME", "Opay / Access Bank")
 	t.Setenv("NGN_ACCOUNT_NUMBER", "8100001122")
 	t.Setenv("NGN_ACCOUNT_NAME", "OTSI")
+	enableLegacyV1ForTest(t)
 
 	acc := store.RegisterAccount("dev_ngn", "Phone", "android")
 	srv := NewServer(store)

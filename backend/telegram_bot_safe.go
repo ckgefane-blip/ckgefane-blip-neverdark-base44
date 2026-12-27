@@ -22,7 +22,11 @@ var (
 	safeBotStartOnce     sync.Once
 	safeBotDefaultTerms  = "NEVERDARK VPN Terms:\nSubscriptions grant access for the selected plan period and device limit. Support and refund requests are handled manually via /paysupport."
 	safeBotWelcomePrompt = "Welcome to NEVERDARK VPN.\n\nPlans and payments are currently handled in the NEVERDARK app (Settings -> Account -> Choose plan).\n\nCommands:\n/id - Show your Telegram ID\n/terms - Terms of purchase\n/paysupport <message> - Contact support"
-	safeBotHelpReply     = "Unknown command or message.\nSend /start for info, /id for your Telegram ID, /terms for terms, or /paysupport <message> for help."
+	safeBotHelpReply     = "Unknown command or message.\nSend /start for info, /id for your Telegram ID, /plans to buy, /link CODE to link your account, /terms for terms, or /paysupport <message> for help."
+
+	// safeBotPayWelcomePrompt is used only while bot payments are enabled
+	// (PAYMENTS_V2_ENABLED=1 and a provider flag on).
+	safeBotPayWelcomePrompt = "Welcome to NEVERDARK VPN.\n\nCommands:\n/plans - Choose a plan and pay\n/link CODE - Link your NEVERDARK account\n/id - Show your Telegram ID\n/terms - Terms of purchase\n/paysupport <message> - Contact support"
 )
 
 type safeTGUpdate struct {
@@ -419,9 +423,44 @@ func (b *safeTelegramBot) handleUpdate(u safeTGUpdate) string {
 	cmd, arg := parseBotCommand(rawText)
 	switch cmd {
 	case "/start":
-		// Even when `/start <orderId>` is sent, payments are OFF: never send an invoice.
+		// `/start <orderId>` never sends an invoice; payment links come from /plans.
+		if b.bp != nil && b.bp.cfg.MasterEnabled {
+			b.sendText(chatID, safeBotPayWelcomePrompt)
+			return "cmd_start_pay"
+		}
 		b.sendText(chatID, safeBotWelcomePrompt)
 		return "cmd_start"
+	case "/link":
+		if b.bp == nil {
+			b.sendText(chatID, "Account linking is unavailable right now. Use the NEVERDARK app.")
+			return "cmd_link_unavailable"
+		}
+		if strings.TrimSpace(arg) == "" {
+			b.sendText(chatID, "Open the NEVERDARK app, choose Link Telegram, then send:\n/link CODE")
+			return "cmd_link_prompt"
+		}
+		acct, err := b.bp.LinkRedeem(arg, userID)
+		if err != nil {
+			b.sendText(chatID, "That link code is invalid or has expired. Create a new one in the NEVERDARK app.")
+			return "cmd_link_failed"
+		}
+		b.sendText(chatID, fmt.Sprintf("Account linked (...%s). Payment confirmations will arrive here.", last4(acct)))
+		return "cmd_link_ok"
+	case "/plans", "/pay", "/buy":
+		if b.bp == nil || !b.bp.cfg.MasterEnabled {
+			b.sendText(chatID, safeBotWelcomePrompt)
+			return "cmd_plans_disabled"
+		}
+		if _, linked := b.bp.AccountForTelegram(userID); !linked {
+			b.sendText(chatID, "Link your account first: open the NEVERDARK app, get a link code, then send /link CODE.")
+			return "cmd_plans_unlinked"
+		}
+		var buttons []string
+		for _, d := range bpDevices {
+			buttons = append(buttons, fmt.Sprintf("pay:plan:%d", d))
+		}
+		b.sendBotReply(chatID, bpBotReply{Text: "Choose your plan (30 days):", Buttons: buttons})
+		return "cmd_plans"
 	case "/bybitcheck":
 		// Reconcile-only: never grants, never invoices. Flag default off.
 		b.sendText(chatID, handleBybitCheckCommand(arg))
@@ -483,15 +522,59 @@ func (b *safeTelegramBot) sendBotReply(chatID int64, reply bpBotReply) {
 	if len(reply.Buttons) > 0 {
 		var rows []any
 		for _, data := range reply.Buttons {
-			label := data
-			if parts := strings.Split(data, ":"); len(parts) > 1 {
-				label = strings.Join(parts[1:], " ")
-			}
-			rows = append(rows, []any{map[string]any{"text": label, "callback_data": data}})
+			rows = append(rows, []any{map[string]any{"text": botButtonLabel(data), "callback_data": data}})
 		}
 		payload["reply_markup"] = map[string]any{"inline_keyboard": rows}
 	}
 	b.postJSON("sendMessage", payload)
+}
+
+// botButtonLabel turns a callback_data value into a caption a customer can read.
+func botButtonLabel(data string) string {
+	parts := strings.Split(data, ":")
+	if len(parts) >= 2 {
+		switch parts[1] {
+		case "plan":
+			if len(parts) == 3 {
+				return parts[2] + " device(s) — 30 days"
+			}
+		case "cur":
+			if len(parts) == 4 {
+				return parts[2]
+			}
+		case "method":
+			if len(parts) == 5 {
+				return bpMethodLabel(parts[2])
+			}
+		case "check":
+			return "I have paid"
+		case "cancel":
+			return "Cancel order"
+		}
+	}
+	if len(parts) > 1 {
+		return strings.Join(parts[1:], " ")
+	}
+	return data
+}
+
+// bpMethodLabel is the customer-facing name of a blueprint payment method.
+func bpMethodLabel(method string) string {
+	switch method {
+	case "card":
+		return "Card"
+	case "sbp":
+		return "SBP transfer (RUB)"
+	case "bybit_uid":
+		return "USDT (Bybit UID)"
+	case "cryptobot":
+		return "USDT (CryptoBot)"
+	case "ngn_card":
+		return "Card (NGN)"
+	case "ngn_transfer":
+		return "Bank transfer (NGN)"
+	}
+	return method
 }
 
 func (b *safeTelegramBot) sendText(chatID int64, text string) {

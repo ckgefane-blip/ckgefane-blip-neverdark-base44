@@ -96,6 +96,13 @@ func bpFormatMinor(minor int64, scale int) string {
 	return fmt.Sprintf("%d.%0*d", minor/p, scale, minor%p)
 }
 
+// bpTrimAmount drops trailing zeros so a customer reads "3 USDT", not
+// "3.000000 USDT", in bot instructions.
+func bpTrimAmount(s string) string {
+	s = strings.TrimRight(s, "0")
+	return strings.TrimSuffix(s, ".")
+}
+
 // bpPlanChangeDays implements blueprint 4.3 plan-change maths using the RUB
 // column. Returns total days from now on the new plan (remaining converted
 // plus the new 30-day period), rounded to the nearest minute.
@@ -434,12 +441,18 @@ type bpService struct {
 	// Nil only if PayService unavailable: accept then fails closed.
 	ManualActivator func(o *bpOrder, actor string) error
 	Alert           func(kind, orderCode string)
-	rates           map[string][]time.Time
+	// NotifyCustomer sends an order update to a linked Telegram user.
+	// Nil (or no linked user) means no message is sent.
+	NotifyCustomer func(telegramID int64, text string)
+	rates          map[string][]time.Time
+	// fulfilling holds order IDs whose activation is running right now, so a
+	// second concurrent approval cannot grant days again or notify twice.
+	fulfilling map[string]bool
 }
 
 func newBPService(path string) (*bpService, error) {
 	s := &bpService{path: path, cfg: bpLoadConfig(), providers: bpProvidersFromEnv(),
-		now: time.Now, rates: map[string][]time.Time{},
+		now: time.Now, rates: map[string][]time.Time{}, fulfilling: map[string]bool{},
 		state: &bpState{Orders: map[string]*bpOrder{}, Events: map[string]string{}, Links: map[string]*bpLink{}, TxOwner: map[string]string{}}}
 	if path != "" {
 		if b, err := os.ReadFile(path); err == nil {
@@ -724,7 +737,12 @@ func (s *bpService) AdminAccept(orderID, actor, reason string) (*bpOrder, error)
 		s.mu.Unlock()
 		return &cp, nil
 	}
-	if o.State != bpPaidElig && o.State != bpNeedsReview {
+	// Manual workflow: an order the customer has claimed (transaction ID or
+	// sender UID on file) is payable, because the owner checks the transfer in
+	// the receiving account before approving. An unclaimed order has nothing to
+	// verify and stays refused, and provider-verified orders keep their gate.
+	claimed := o.State == bpAwaiting && (o.TxID != "" || o.SenderUID != "")
+	if o.State != bpPaidElig && o.State != bpNeedsReview && !claimed {
 		s.mu.Unlock()
 		return nil, errors.New("ORDER_NOT_PAYABLE")
 	}
@@ -732,13 +750,24 @@ func (s *bpService) AdminAccept(orderID, actor, reason string) (*bpOrder, error)
 		s.mu.Unlock()
 		return nil, errors.New("manual activation not wired; use existing manual workflow")
 	}
+	// Exactly-once: claim the order before releasing the lock. A second
+	// approval that arrives while activation runs is refused instead of
+	// granting the days a second time or sending a duplicate confirmation.
+	if s.fulfilling[o.ID] {
+		cp := *o
+		s.mu.Unlock()
+		return &cp, ErrBPApprovalInProgress
+	}
+	s.fulfilling[o.ID] = true
 	cp := *o
 	s.mu.Unlock()
-	if err := s.ManualActivator(&cp, actor); err != nil {
+	err := s.ManualActivator(&cp, actor)
+	s.mu.Lock()
+	delete(s.fulfilling, o.ID)
+	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	from := o.State
 	now := s.now().UTC()
 	o.State = bpFulfilled
@@ -746,7 +775,25 @@ func (s *bpService) AdminAccept(orderID, actor, reason string) (*bpOrder, error)
 	s.auditLocked(actor, o, "admin_accept", from, bpFulfilled, reason)
 	_ = s.saveLocked()
 	out := *o
+	s.mu.Unlock()
+	// Confirmation goes out after the unlock: notification never delays a grant.
+	s.notifyFulfilled(&out)
 	return &out, nil
+}
+
+// notifyFulfilled tells the linked customer their order was activated.
+// Called without the service lock held.
+func (s *bpService) notifyFulfilled(o *bpOrder) {
+	if s.NotifyCustomer == nil || o == nil {
+		return
+	}
+	telegramID, ok := s.TelegramForAccount(o.AccountRef)
+	if !ok {
+		return
+	}
+	s.NotifyCustomer(telegramID, fmt.Sprintf(
+		"Payment confirmed — order %s\nAccess activated: %d days added to your NEVERDARK subscription.",
+		o.Code, o.PeriodDays))
 }
 
 func (s *bpService) AdminRefundMark(orderID, actor, reason string) (*bpOrder, error) {
@@ -861,10 +908,25 @@ var globalBP *bpService
 
 var ErrBPTxUsed = errors.New("TX_ALREADY_USED")
 
+// ErrBPApprovalInProgress: another approval for the same order is activating
+// right now. Nothing was granted by this call; retry once it settles.
+var ErrBPApprovalInProgress = errors.New("APPROVAL_IN_PROGRESS")
+
 // ClaimCrypto persists the supplied tx ID on the order and deduplicates it:
 // same ID + same order is an idempotent retry; same ID on a different
 // order is rejected. Returns the order copy.
+//
+// A successful claim also alerts the owner, so payment proof submitted from
+// the app or the bot reaches the person who approves it.
 func (s *bpService) ClaimCrypto(orderID, senderUID, txID string) (*bpOrder, error) {
+	o, err := s.claimCrypto(orderID, senderUID, txID)
+	if err == nil && o != nil && s.Alert != nil {
+		s.Alert("crypto_claim", o.Code)
+	}
+	return o, err
+}
+
+func (s *bpService) claimCrypto(orderID, senderUID, txID string) (*bpOrder, error) {
 	txID = strings.TrimSpace(txID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -976,6 +1038,18 @@ func (s *bpService) RunScheduler(stop <-chan struct{}, every time.Duration) {
 	}
 }
 
+// TelegramForAccount resolves an account ref to its linked Telegram user.
+func (s *bpService) TelegramForAccount(accountRef string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.state.Links {
+		if l.Used && l.AccountRef == accountRef && l.TelegramID != 0 {
+			return l.TelegramID, true
+		}
+	}
+	return 0, false
+}
+
 // AccountForTelegram resolves a linked Telegram user to their account ref.
 func (s *bpService) AccountForTelegram(telegramID int64) (string, bool) {
 	s.mu.Lock()
@@ -1000,6 +1074,11 @@ func (s *Server) bp() *bpService {
 		if s.bpSvc != nil && s.paySvc != nil {
 			// Owner approval wired to existing manual activation flow.
 			s.bpSvc.ManualActivator = s.bpManualActivate
+		}
+		if s.bpSvc != nil {
+			// Owner alerts on claims and customer confirmations on approval.
+			s.bpSvc.Alert = newBPAlert()
+			s.bpSvc.NotifyCustomer = newBPCustomerNotifier()
 		}
 	}
 	return s.bpSvc
@@ -1399,7 +1478,7 @@ func (s *bpService) BotCallback(ctx context.Context, accountRef, data string) bp
 			}
 			if o.Checkout.Type == "crypto_uid" {
 				return bpBotReply{Text: fmt.Sprintf("Order %s\nSend %s USDT to UID %s within 60 minutes.",
-					o.Code, o.Checkout.Amount, o.Checkout.ToUID),
+					o.Code, bpTrimAmount(o.Checkout.Amount), o.Checkout.ToUID),
 					Buttons: []string{"pay:check:" + o.ID, "pay:cancel:" + o.ID}}
 			}
 			return bpBotReply{Text: fmt.Sprintf("Order %s\nPay %s %s within 60 minutes: %s",
