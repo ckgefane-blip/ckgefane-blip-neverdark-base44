@@ -37,6 +37,45 @@ Live in the sandbox: `POST /v2/orders {plan:solo, period:1m, way:usdt}` → 409 
 those currencies can be sold (never converted from RUB). The legacy `1m`/`3m`/`12m` codes still
 serve the Flutter app from the old price table and are not shown on the landing page.
 
+## Owner Console, release metadata and backups — 2026-12-27
+
+**Done.**
+
+- **Owner Console forms** (`/admin` → Settings). The raw JSON box is gone. The page now has:
+  device-tier prices per currency (Solo/Plus/Family/Max × RUB/USD/NGN/USDT), duration-plan prices
+  per payment way, receiving details and an on/off switch per method (USDT Bybit UID; SBP
+  phone/bank/recipient; NGN bank name/account number/account name), plus the payment window,
+  extend window, claimed hold and daily caps. Saving sends the full settings object, so fields the
+  form does not show are preserved.
+- **Console prices are the selling prices.** `cataloguePricesFor` prefers a device-tier price the
+  owner set in the console over the built-in `checkoutCatalog` value. A currency with no price
+  stays unpriced and answers Coming Soon. Verified against a temporary instance started with
+  `ADMIN_SECRET` set: after saving `solo.USDT = 8.000000` with Bybit details present,
+  `/v1/public/catalog` reported Solo/USDT as wired and the order path accepted it. Unit tests:
+  `TestOwnerSetDevicePriceWiresCurrency`, `TestOwnerSetDevicePriceRejectsUnknownCurrency`.
+- **`GET /apk-meta`** serves the current release: version, build, `apkUrl`, `telegramUrl`, and the
+  real size only when `APK_FILE` points at a readable APK (never a guessed number). The landing
+  download block reads it, so a release bump needs no page edit. Tests: `backend/apk_meta_test.go`.
+- **`deploy/backup-payments.sh`** now backs up every state file (`state.json`, `payments.json`,
+  `pay_codes.json`, `pay_blueprint.json`, the Telegram bot state, `apk-release.json`) plus
+  `policy_ed25519.key` and `nexus_ca.key`, writes 0600 copies inside a 0700 directory, verifies
+  each copy and exits non-zero when nothing was saved. Tested with a temp data dir (4 files,
+  exit 0; missing dir and empty dir exit 1).
+
+**Test results (2026-12-27).** `go vet ./...` clean, `go test ./...` pass (including the pricing,
+admin-price and apk-meta tests). `flutter test` in a `ghcr.io/cirruslabs/flutter:stable` container
+(Flutter 3.44.0, `flutter pub get` then `flutter test`): **all 29 tests pass** — the three
+previously failing tests are green on this branch. The `app/pubspec.lock` churn from `pub get` was
+reverted, so the lockfile is unchanged.
+
+**Remaining.** *One payment engine.* `PayService` (`/v2/orders`) is the engine for the landing page
+and the app's pay flow, but the legacy `/v1/payments/*` handlers (`direct_crypto.go`,
+`payments.go`, `server.go`) still create their own `Order` records in the store. They can be
+switched off with `DISABLE_LEGACY_V1_PAYMENTS=1`. Merging them into `PayService` and deleting the
+legacy store path is the next item; it needs a full order → approval → entitlement test pass
+before the flag becomes the default. Device-tier prices for USD, NGN and USDT still have to be
+entered in the console before those currencies can be sold.
+
 ## Build 2060 and Bybit status
 
 - **Android build 2060** was built locally with the `--build-number=2060` override. The published VPN source snapshot is [`7b602710765217f5c2ab638d942f78eba2ab8812`](https://github.com/ckgefane-blip/neverdark/commit/7b602710765217f5c2ab638d942f78eba2ab8812). Its `app/pubspec.yaml` declares `2.0.0+55`. The snapshot-to-APK match has not been independently verified.
