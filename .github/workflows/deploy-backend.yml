@@ -16,7 +16,6 @@ on:
       expected_live_build:
         description: "Live app build currently served by api.otsi.cc/apk-meta (guard against overwriting newer work)"
         required: true
-        default: "4071"
         type: string
       dry_run:
         description: "Check only: verify server paths/unit/health, no swap, no restart"
