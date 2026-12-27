@@ -255,12 +255,20 @@ func TestWU6UnifiedTelegramCommandsAndAuth(t *testing.T) {
 	if afterDone.Status != PayActive {
 		t.Fatalf("expected PayActive after /done, got %s", afterDone.Status)
 	}
-	if kind := bot.handleUpdate(makeTGTextUpdate(22, 999001, "/refund "+ordA.Code+" test refund")); kind != "pay_refund_ok" {
+	// Reviewed refund: /refund records the review, /refund-confirm completes it.
+	if kind := bot.handleUpdate(makeTGTextUpdate(22, 999001, "/refund "+ordA.Code+" test refund")); kind != "pay_refund_review" {
+		t.Fatalf("expected pay_refund_review, got %q", kind)
+	}
+	afterReview, _ := srv.paySvc.Get(ordA.ID, accA.Key)
+	if afterReview.Status != PayActive || afterReview.RefundStatus != "review_required" {
+		t.Fatalf("review must not refund: status=%s refund=%s", afterReview.Status, afterReview.RefundStatus)
+	}
+	if kind := bot.handleUpdate(makeTGTextUpdate(23, 999001, "/refund-confirm "+ordA.Code+" SBP-REF-9 test refund")); kind != "pay_refund_ok" {
 		t.Fatalf("expected pay_refund_ok, got %q", kind)
 	}
 	afterRef, _ := srv.paySvc.Get(ordA.ID, accA.Key)
-	if afterRef.Status != PayRefunded {
-		t.Fatalf("expected PayRefunded after /refund, got %s", afterRef.Status)
+	if afterRef.Status != PayRefunded || afterRef.RefundRef != "SBP-REF-9" {
+		t.Fatalf("expected PayRefunded with the external ref, got %s %s", afterRef.Status, afterRef.RefundRef)
 	}
 }
 

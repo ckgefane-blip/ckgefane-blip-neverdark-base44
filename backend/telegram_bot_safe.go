@@ -761,6 +761,8 @@ func (b *safeTelegramBot) handlePayServiceCommand(chatID, userID int64, cmd, arg
 			b.sendText(chatID, "Owner command.")
 			return "pay_admin_denied"
 		}
+		// One reviewed refund flow: /refund records the review, and only an
+		// explicit second message with the external reference completes it.
 		target, reason, _ := strings.Cut(strings.TrimSpace(arg), " ")
 		reason = strings.TrimSpace(reason)
 		if target == "" || reason == "" {
@@ -772,12 +774,34 @@ func (b *safeTelegramBot) handlePayServiceCommand(chatID, userID int64, cmd, arg
 			b.sendText(chatID, "Order not found: "+target)
 			return "pay_refund_not_found"
 		}
-		res, err := b.paySvc.Refund(ord.ID, "owner-tg", reason)
+		res, err := b.paySvc.RefundReview(ord.ID, "owner-tg", reason, "", "preserve_entitlement", false)
+		if err != nil {
+			b.sendText(chatID, "Cannot review a refund for "+ord.Code+": "+err.Error())
+			return "pay_refund_err"
+		}
+		b.sendText(chatID, fmt.Sprintf("Refund review recorded for %s: %s\nTo complete it, send:\n/refund-confirm %s <external-ref> %s", res.Code, reason, res.Code, reason))
+		return "pay_refund_review"
+	case "/refund-confirm":
+		if !b.isAdminUser(userID) {
+			b.sendText(chatID, "Owner command.")
+			return "pay_admin_denied"
+		}
+		parts := strings.SplitN(strings.TrimSpace(arg), " ", 3)
+		if len(parts) < 3 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" {
+			b.sendText(chatID, "Usage: /refund-confirm <order_id_or_code> <external-ref> <reason>")
+			return "pay_refund_usage"
+		}
+		ord, err := b.paySvc.FindOrder(parts[0])
+		if err != nil {
+			b.sendText(chatID, "Order not found: "+parts[0])
+			return "pay_refund_not_found"
+		}
+		res, err := b.paySvc.RefundReview(ord.ID, "owner-tg", parts[2], parts[1], "preserve_entitlement", true)
 		if err != nil {
 			b.sendText(chatID, "Cannot refund "+ord.Code+": "+err.Error())
 			return "pay_refund_err"
 		}
-		b.sendText(chatID, fmt.Sprintf("Order %s marked REFUNDED.", res.Code))
+		b.sendText(chatID, fmt.Sprintf("Order %s marked REFUNDED (external ref %s).", res.Code, parts[1]))
 		return "pay_refund_ok"
 	case "/reply":
 		if !b.isAdminUser(userID) {
@@ -921,9 +945,23 @@ func (b *safeTelegramBot) handleBlueprintCommand(chatID, userID int64, cmd, arg 
 			b.sendText(chatID, "Owner command.")
 			return "bp_admin_denied"
 		}
+		// Reviewed refund: the first message records the review, the explicit
+		// confirmation marks the legacy order refunded.
 		target, reason, _ := strings.Cut(strings.TrimSpace(arg), " ")
 		if target == "" || strings.TrimSpace(reason) == "" {
 			b.sendText(chatID, "Usage: /refund <orderId_or_code> <reason>")
+			return "bp_refund_usage"
+		}
+		b.sendText(chatID, fmt.Sprintf("Refund review recorded for %s: %s\nTo complete it, send:\n/refund-confirm %s %s", target, reason, target, reason))
+		return "bp_refund_review"
+	case "/refund-confirm":
+		if !b.isAdminUser(userID) {
+			b.sendText(chatID, "Owner command.")
+			return "bp_admin_denied"
+		}
+		target, reason, _ := strings.Cut(strings.TrimSpace(arg), " ")
+		if target == "" || strings.TrimSpace(reason) == "" {
+			b.sendText(chatID, "Usage: /refund-confirm <orderId_or_code> <reason>")
 			return "bp_refund_usage"
 		}
 		ord, err := b.bp.AdminRefundMark(target, "owner-tg", reason)

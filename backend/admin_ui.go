@@ -367,7 +367,17 @@ async function loadOverview(){
 function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 async function loadPayments(){
-  const [rC, rU, rS] = await Promise.all([api('/admin/claims'), api('/admin/unmatched'), api('/admin/summary')]);
+  const [rC, rU, rS, rN] = await Promise.all([api('/admin/claims'), api('/admin/unmatched'), api('/admin/summary'), api('/admin/notifications')]);
+  let notifAlert = '';
+  if(rN.ok){
+    const nd = await rN.json().catch(() => ({}));
+    const failedCount = nd.count || 0;
+    if(failedCount > 0){
+      notifAlert = '<div class="card" style="margin-bottom:14px;border:1px solid var(--bad)"><div class="card-h"><span>Notification failures ('+failedCount+')</span></div><div class="subtitle">These messages never reached their recipient. Check TELEGRAM_ADMIN_CHAT_ID and the bot token, then resend from the order.</div></div>';
+      if(failedCount > (window._notifCount || 0)) beep();
+    }
+    window._notifCount = failedCount;
+  }
   if(!rC.ok){ showLocked('payments', 'Locked ('+rC.status+'). Check your Admin Secret.'); return; }
   const cd = await rC.json(), ud = await rU.json(), sd = await rS.json();
   const claimList = Array.isArray(cd) ? cd : (cd.claims||[]);
@@ -392,7 +402,7 @@ async function loadPayments(){
   }).join('');
 
   const unm = unmList.map(u => '<div class="claim-card" style="display:flex;justify-content:space-between"><div><b>'+esc((u.way||'').toUpperCase())+'</b> · '+esc(u.amountMinor)+' · <code>'+esc(u.reference)+'</code></div>'+(u.matchedOrderID?'<span class="badge b-ok">Matched</span>':'<span class="badge b-warn">Unmatched</span>')+'</div>').join('');
-  document.getElementById('view-payments').innerHTML =
+  document.getElementById('view-payments').innerHTML = notifAlert +
     '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Pending Claims ('+claimList.length+')</span><button class="btn sec" onclick="dlCsv()">Download Ledger CSV</button></div>'
     +(claims || '<div class="subtitle">No pending claims right now.</div>')+'</div>'
     +'<div class="card"><div class="card-h"><span>Unmatched Payments Inbox · Summary ('+esc(sd.date||'')+')</span></div>'
@@ -443,9 +453,14 @@ async function loadOrders(){
   document.getElementById('view-orders').innerHTML = '<div class="card"><div class="card-h"><span>All Subscriptions &amp; Orders</span></div><table><thead><tr><th>Code</th><th>User</th><th>Plan</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 async function refundOrder(id, code){
-  const reason=prompt('Refund reason for '+code+':','Refund'); if(!reason)return;
-  const r = await api('/admin/orders/'+encodeURIComponent(id)+'/refund',{method:'POST',body:JSON.stringify({reason})});
-  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Refund failed: '+r.status)); return; }
+  const reason=prompt('Refund reason for '+code+':'); if(!reason) return;
+  const review = await api('/admin/orders/'+encodeURIComponent(id)+'/refund-review',{method:'POST',body:JSON.stringify({reason, decision:'preserve_entitlement', externalConfirmed:false})});
+  if(!review.ok){ const e=await review.json().catch(()=>({})); alert(e.message||e.error||('Review failed: '+review.status)); return; }
+  const ref = prompt('External refund reference for '+code+' (SBP/bank payment id). The refund is only completed with it:');
+  if(!ref){ alert('Review saved. '+code+' stays in review_required until you complete it with an external reference.'); loadOrders(); return; }
+  if(!confirm('Mark '+code+' REFUNDED against external reference '+ref+'? The ledger is reversed and the entitlement is preserved.')) return;
+  const done = await api('/admin/orders/'+encodeURIComponent(id)+'/refund-review',{method:'POST',body:JSON.stringify({reason, externalRef:ref, decision:'preserve_entitlement', externalConfirmed:true})});
+  if(!done.ok){ const e=await done.json().catch(()=>({})); alert(e.message||e.error||('Refund failed: '+done.status)); return; }
   loadOrders();
 }
 
@@ -514,9 +529,63 @@ async function voidCode(id){ await api('/admin/codes/'+id+'/void',{method:'POST'
 
 async function loadSettings(){
   const r = await api('/admin/settings'); if(!r.ok){ showLocked('settings', 'Locked ('+r.status+').'); return; } const s = await r.json();
-  document.getElementById('view-settings').innerHTML = '<div class="card"><div class="card-h"><span>Payment Details, Prices &amp; Caps</span><button class="btn" onclick="saveSettings()">Save &amp; Apply Now</button></div><textarea id="setJson" style="width:100%;height:360px;font-family:monospace">'+JSON.stringify(s,null,2)+'</textarea></div>';
+  window._set = s;
+  const cat = await fetch('/v3/checkout/catalog').then(x => x.ok ? x.json() : {tiers:[]}).catch(() => ({tiers:[]}));
+  const priceRows = (cat.tiers||[]).map(t => '<tr><td>'+esc(t.devices)+'</td><td><b>'+(((t.prices&&t.prices.RUB)||0)/100).toFixed(2)+' RUB</b></td></tr>').join('');
+  const d = (s.details && s.details.sbp) || {};
+  const on = !!(s.waysOn && s.waysOn.sbp);
+  const cap = (s.dailyCapOrders && s.dailyCapOrders.sbp) || 0;
+  document.getElementById('view-settings').innerHTML =
+    '<div class="card" style="margin-bottom:14px"><div class="card-h"><span>Price table · 1 month · RUB</span></div>'
+    +'<table><thead><tr><th>Devices</th><th>Price</th></tr></thead><tbody>'+(priceRows||'<tr><td colspan="2" class="subtitle">Catalog unavailable.</td></tr>')+'</tbody></table>'
+    +'<div class="subtitle" style="margin-top:8px">Prices come from the server price table and the live catalog: 1 month only, RUB only. 6- and 12-month plans are coming soon. Change a price in the price table, not here.</div></div>'
+    +'<div class="card"><div class="card-h"><span>SBP receiving details</span><button class="btn" onclick="saveSettings()">Save &amp; Apply Now</button></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">'
+    +'<label>SBP phone<br/><input id="sbpPhone" value="'+esc(d.phone||'')+'" placeholder="+7..."/></label>'
+    +'<label>Bank<br/><input id="sbpBank" value="'+esc(d.bank||'')+'"/></label>'
+    +'<label>Recipient<br/><input id="sbpRecipient" value="'+esc(d.recipient||'')+'"/></label></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">'
+    +'<label><input id="sbpOn" type="checkbox" '+(on?'checked':'')+'/> Accept SBP</label>'
+    +'<label>Daily cap<br/><input id="sbpCap" type="number" min="0" value="'+esc(cap)+'" style="width:90px"/></label>'
+    +'<label>Window (min)<br/><input id="setWindow" type="number" min="10" max="240" value="'+esc(s.windowMin||60)+'" style="width:90px"/></label>'
+    +'<label>Extend (min)<br/><input id="setExtend" type="number" min="0" value="'+esc(s.extendMin||0)+'" style="width:90px"/></label>'
+    +'<label>Claimed hold (h)<br/><input id="setHold" type="number" min="1" value="'+esc(s.claimedHoldHours||72)+'" style="width:90px"/></label>'
+    +'<label>TZ<br/><input id="setTz" value="'+esc(s.tz||'UTC')+'" style="width:90px"/></label></div>'
+    +'<div class="subtitle" style="margin-top:10px">SBP stays disabled until both the phone and the recipient are filled in; the catalog only lists SBP when they are set.</div></div>';
 }
-async function saveSettings(){ try{ const obj=JSON.parse(document.getElementById('setJson').value); const r=await api('/admin/settings',{method:'PUT',body:JSON.stringify(obj)}); if(!r.ok){ const e=await r.json(); alert(e.message||e.error); return; } alert('Settings applied!'); }catch(e){ alert('Invalid JSON: '+e); } }
+async function saveSettings(){
+  const s = window._set || {};
+  const phone = document.getElementById('sbpPhone').value.trim();
+  const bank = document.getElementById('sbpBank').value.trim();
+  const recipient = document.getElementById('sbpRecipient').value.trim();
+  const on = document.getElementById('sbpOn').checked;
+  const cap = Number(document.getElementById('sbpCap').value || 0);
+  const win = Number(document.getElementById('setWindow').value || 0);
+  const ext = Number(document.getElementById('setExtend').value || 0);
+  const hold = Number(document.getElementById('setHold').value || 0);
+  const tz = document.getElementById('setTz').value.trim();
+  if(on && (!phone || !recipient)){ alert('SBP needs both a phone and a recipient before it can be enabled.'); return; }
+  if(!(cap >= 0)){ alert('Daily cap must be 0 or more.'); return; }
+  if(!(win >= 10 && win <= 240)){ alert('Window must be between 10 and 240 minutes.'); return; }
+  if(!(ext >= 0)){ alert('Extend must be 0 or more minutes.'); return; }
+  if(!(hold >= 1)){ alert('Claimed hold must be at least 1 hour.'); return; }
+  if(!tz){ alert('Timezone is required.'); return; }
+  const cat = await fetch('/v3/checkout/catalog').then(x => x.ok ? x.json() : {tiers:[]}).catch(() => ({tiers:[]}));
+  const tierPrices = Object.assign({}, s.tierPrices || {});
+  (cat.tiers||[]).forEach(t => { tierPrices[t.devices] = Object.assign({}, tierPrices[t.devices] || {}, { '1m': Object.assign({}, (tierPrices[t.devices]||{})['1m'] || {}, { sbp: (t.prices&&t.prices.RUB)||0 }) }); });
+  const body = {
+    prices: s.prices || {},
+    waysOn: Object.assign({}, s.waysOn || {}, { sbp: on }),
+    dailyCapOrders: Object.assign({}, s.dailyCapOrders || {}, { sbp: cap }),
+    details: Object.assign({}, s.details || {}, { sbp: { phone: phone, bank: bank, recipient: recipient } }),
+    tierPrices: tierPrices,
+    windowMin: win, extendMin: ext, claimedHoldHours: hold, tz: tz
+  };
+  const r = await api('/admin/settings',{method:'PUT',body:JSON.stringify(body)});
+  if(!r.ok){ const e=await r.json().catch(()=>({})); alert(e.message||e.error||('Save failed: '+r.status)); return; }
+  alert('Settings applied.');
+  loadSettings();
+}
 
 function loadAudit(){
   if(!secret){ showLocked('audit'); return; }

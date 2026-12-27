@@ -142,125 +142,74 @@ void main() {
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = prevOverrides);
 
-    var paymentsV2Enabled = true;
-    var orderState = 'AWAITING_PAYMENT';
+    var orderState = 'created';
     var claimedTx = '';
     var seenIdemKey = '';
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
 
+    Map<String, dynamic> orderJson({required String status, String tx = ''}) => {
+          'id': 'ord-bp-1',
+          'code': 'XY-99',
+          'plan': '1m',
+          'devices': 3,
+          'way': 'usdt',
+          'network': 'bybit_uid',
+          'currency': 'USDT',
+          'status': status,
+          'amount': '4.000000',
+          'amountMinor': 4000000,
+          'expiresAt': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
+          'canExtend': false,
+          'payTo': {'bybit_uid': '537366445'},
+          'notice': 'Bybit internal transfer',
+          if (tx.isNotEmpty) 'tx_id': tx,
+        };
+
     server.listen((HttpRequest req) async {
       final path = req.uri.path;
       req.response.headers.contentType = ContentType.json;
-      if (path == '/v1/catalog') {
+      if (path == '/v2/payment-card') {
         req.response.write(
           jsonEncode({
-            'version': 1,
-            'payments_v2_enabled': paymentsV2Enabled,
-            'stars': {'enabled': false, 'note': 'paused'},
-            'currencies': {
-              'RUB': {
-                'enabled': paymentsV2Enabled,
-                'methods': paymentsV2Enabled ? ['sbp'] : [],
-              },
-              'USDT': {
-                'enabled': paymentsV2Enabled,
-                'methods': paymentsV2Enabled ? ['bybit_uid'] : [],
-              },
-            },
-            'plans': [
-              {'devices': 1, 'period_days': 30, 'prices': {'RUB': '149.99', 'USDT': '3.000000'}},
-              {'devices': 3, 'period_days': 30, 'prices': {'RUB': '359.99', 'USDT': '4.000000'}},
-            ],
-          }),
-        );
-      } else if (path == '/v2/payment-card') {
-        req.response.write(
-          jsonEncode({
-            'ways': {'usdt': {'currency': 'USDT', 'prices': {'1m': '4.00'}}},
-            'networks': {'usdt': ['bybit_uid']},
-          }),
-        );
-      } else if (path == '/v1/orders' && req.method == 'POST') {
-        seenIdemKey = req.headers.value('idempotency-key') ?? '';
-        final raw = await utf8.decoder.bind(req).join();
-        final body = jsonDecode(raw) as Map<String, dynamic>;
-        req.response.statusCode = 201;
-        req.response.write(
-          jsonEncode({
-            'order_id': 'ord-bp-1',
-            'code': 'XY-99',
-            'state': orderState,
-            'amount': '4.000000',
-            'currency': body['currency'],
-            'devices': body['devices'],
-            'period_days': 30,
-            'method': body['method'],
-            'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-            'checkout': {
-              'type': 'crypto_uid',
-              'coin': 'USDT',
-              'to_uid': '537366445',
-              'amount': '4.000000',
-              'network_note': 'Bybit internal transfer',
-            },
-          }),
-        );
-      } else if (path == '/v1/orders' && req.method == 'GET') {
-        req.response.write(
-          jsonEncode({
-            'orders': [
-              {
-                'order_id': 'ord-bp-1',
-                'code': 'XY-99',
-                'state': orderState,
-                'amount': '4.000000',
+            'ways': {
+              'usdt': {
                 'currency': 'USDT',
-                'devices': 3,
-                'period_days': 30,
-                'method': 'bybit_uid',
-                'tx_id': claimedTx,
-                'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-                'checkout': {'type': 'crypto_uid', 'to_uid': '537366445', 'amount': '4.000000'},
+                'prices': {'1m': '4.00'},
               },
+            },
+            'networks': {
+              'usdt': ['bybit_uid'],
+            },
+            'tiers': [
+              {'devices': 1, 'prices': {'RUB': 14999}},
+              {'devices': 3, 'prices': {'RUB': 35999}},
             ],
+            'tierPrices': {
+              '1': {
+                '1m': {'usdt': '3.00'},
+              },
+              '3': {
+                '1m': {'usdt': '4.00'},
+              },
+            },
+            'minorUnitDigits': {'RUB': 2, 'USDT': 6},
           }),
         );
-      } else if (path == '/v1/orders/ord-bp-1' && req.method == 'GET') {
-        req.response.write(
-          jsonEncode({
-            'order_id': 'ord-bp-1',
-            'code': 'XY-99',
-            'state': orderState,
-            'amount': '4.000000',
-            'currency': 'USDT',
-            'devices': 3,
-            'period_days': 30,
-            'method': 'bybit_uid',
-            'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-            'checkout': {'type': 'crypto_uid', 'to_uid': '537366445', 'amount': '4.000000'},
-          }),
-        );
-      } else if (path == '/v1/orders/ord-bp-1/crypto-claim' && req.method == 'POST') {
+      } else if (path == '/v2/orders' && req.method == 'POST') {
+        seenIdemKey = req.headers.value('idempotency-key') ?? '';
+        req.response.statusCode = 201;
+        req.response.write(jsonEncode(orderJson(status: orderState)));
+      } else if (path == '/v2/orders' && req.method == 'GET') {
+        req.response.write(jsonEncode([orderJson(status: orderState)]));
+      } else if (path == '/v2/orders/ord-bp-1' && req.method == 'GET') {
+        req.response.write(jsonEncode(orderJson(status: orderState, tx: claimedTx)));
+      } else if (path == '/v2/orders/ord-bp-1/claim' && req.method == 'POST') {
         final raw = await utf8.decoder.bind(req).join();
         final body = jsonDecode(raw) as Map<String, dynamic>;
-        claimedTx = body['txid']?.toString() ?? '';
-        orderState = 'PAID_ELIGIBLE';
-        req.response.write(
-          jsonEncode({
-            'order_id': 'ord-bp-1',
-            'code': 'XY-99',
-            'state': orderState,
-            'amount': '4.000000',
-            'currency': 'USDT',
-            'devices': 3,
-            'period_days': 30,
-            'method': 'bybit_uid',
-            'tx_id': claimedTx,
-            'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-            'checkout': {'type': 'crypto_uid', 'to_uid': '537366445', 'amount': '4.000000'},
-          }),
-        );
+        claimedTx = body['note']?.toString() ?? '';
+        orderState = 'claimed';
+        req.response.write(jsonEncode(orderJson(status: orderState, tx: claimedTx)));
       } else if (path == '/v1/link/code' && req.method == 'POST') {
         req.response.statusCode = 201;
         req.response.write(jsonEncode({'code': 'ABCD1234', 'expires_in_seconds': 600}));
@@ -276,8 +225,11 @@ void main() {
     addTearDown(ctrl.dispose);
 
     await ctrl.loadPaymentCard();
-    expect(ctrl.useBlueprint, isTrue);
-    expect(ctrl.bpCatalog?.starsEnabled, isFalse);
+    // Single engine: the /v2 payment card drives the UI and there is no
+    // Blueprint catalog to load any more.
+    expect(ctrl.useBlueprint, isFalse);
+    expect(ctrl.card, isNotNull);
+    expect(ctrl.bpCatalog, isNull);
 
     final link = await ctrl.requestTelegramLinkCode();
     expect(link?.code, 'ABCD1234');
@@ -296,15 +248,15 @@ void main() {
     expect(ord?.payTo['bybit_uid'], '537366445');
 
     final claimed = await ctrl.claimCryptoTx(txId: 'bybit-tx-9988', senderUid: '555000');
-    expect(claimed?.rawState, 'PAID_ELIGIBLE');
     expect(claimed?.status, PayStatus.claimed);
+    expect(claimed?.rawState, 'claimed');
+    expect(claimed?.txId, contains('bybit-tx-9988'));
 
-    orderState = 'FULFILLED';
+    orderState = 'active';
     final checked = await ctrl.checkCurrentOrderStatus();
     expect(checked?.status, PayStatus.active);
 
-    // Flag off switches cleanly back to non-blueprint mode.
-    paymentsV2Enabled = false;
+    // Reloading the card never turns the retired Blueprint engine back on.
     await ctrl.loadPaymentCard();
     expect(ctrl.useBlueprint, isFalse);
   });
@@ -357,22 +309,29 @@ void main() {
     addTearDown(() => server.close(force: true));
     server.listen((HttpRequest req) async {
       req.response.headers.contentType = ContentType.json;
-      if (req.uri.path == '/v1/catalog') {
+      if (req.uri.path == '/v2/payment-card') {
         req.response.write(jsonEncode({
-          'version': 1,
-          'payments_v2_enabled': true,
-          'stars': {'enabled': false},
-          'currencies': {
-            'RUB': {'enabled': true, 'methods': ['sbp']},
+          'ways': {
+            'sbp': {
+              'currency': 'RUB',
+              'prices': {'1m': '149.99'},
+            },
           },
-          'plans': [
-            {'devices': 1, 'period_days': 30, 'prices': {'RUB': '149.99'}},
+          'networks': {},
+          'tiers': [
+            {'devices': 1, 'prices': {'RUB': 14999}},
           ],
+          'tierPrices': {
+            '1': {
+              '1m': {'sbp': '149.99'},
+            },
+          },
+          'minorUnitDigits': {'RUB': 2},
         }));
-      } else if (req.uri.path == '/v2/payment-card') {
-        req.response.write(jsonEncode({'ways': {}, 'networks': {}}));
-      } else if (req.uri.path == '/v1/orders' && req.method == 'POST') {
+      } else if (req.uri.path == '/v2/orders' && req.method == 'POST') {
         postCount++;
+        // Record the Idempotency-Key header so the test can prove the retry
+        // reuses the same key.
         seenKeys.add(req.headers.value('idempotency-key') ?? '');
         if (postCount == 1) {
           req.response.statusCode = 503;
@@ -380,30 +339,38 @@ void main() {
         } else {
           req.response.statusCode = 201;
           req.response.write(jsonEncode({
-            'order_id': 'ord-idem-1',
+            'id': 'ord-idem-1',
             'code': 'ID-01',
-            'state': 'AWAITING_PAYMENT',
-            'amount': '149.99',
-            'currency': 'RUB',
+            'plan': '1m',
             'devices': 1,
-            'period_days': 30,
-            'method': 'sbp',
-            'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-            'checkout': {'type': 'url', 'url': 'https://pay.example/sbp/1'},
+            'way': 'sbp',
+            'network': 'sbp',
+            'currency': 'RUB',
+            'status': 'created',
+            'amount': '149.99',
+            'amountMinor': 14999,
+            'expiresAt': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
+            'canExtend': false,
+            'payTo': {'phone': '+70000000000'},
+            'notice': 'Pay in rubles',
           }));
         }
-      } else if (req.uri.path == '/v1/orders/ord-idem-1') {
+      } else if (req.uri.path == '/v2/orders/ord-idem-1') {
         req.response.write(jsonEncode({
-          'order_id': 'ord-idem-1',
+          'id': 'ord-idem-1',
           'code': 'ID-01',
-          'state': 'FULFILLED',
-          'amount': '149.99',
-          'currency': 'RUB',
+          'plan': '1m',
           'devices': 1,
-          'period_days': 30,
-          'method': 'sbp',
-          'expires_at': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
-          'checkout': {'type': 'url', 'url': 'https://pay.example/sbp/1'},
+          'way': 'sbp',
+          'network': 'sbp',
+          'currency': 'RUB',
+          'status': 'active',
+          'amount': '149.99',
+          'amountMinor': 14999,
+          'expiresAt': DateTime.now().toUtc().add(const Duration(minutes: 60)).toIso8601String(),
+          'canExtend': false,
+          'payTo': {'phone': '+70000000000'},
+          'notice': 'Pay in rubles',
         }));
       }
       await req.response.close();
@@ -447,43 +414,29 @@ void main() {
   ) async {
     FlutterSecureStorage.setMockInitialValues({});
     final overrides = _TestBackendHttpOverrides((method, uri) {
-      if (uri.path == '/v3/checkout/catalog') {
+      if (uri.path == '/v2/payment-card') {
         return (
           status: 200,
           body: jsonEncode({
-            'enabledMethods': [],
-            'minorUnitDigits': {'RUB': 2},
-            'sandbox': false,
+            // No payment way is on, so the pay button stays paused. The tier
+            // prices below are the authoritative server values.
+            'ways': {},
+            'networks': {},
             'tiers': [
               {'devices': 1, 'prices': {'RUB': 14999}},
               {'devices': 3, 'prices': {'RUB': 35999}},
             ],
-          }),
-        );
-      }
-      if (uri.path == '/v3/checkout/orders/latest') {
-        return (status: 404, body: jsonEncode({'error': 'not_found'}));
-      }
-      if (uri.path == '/v1/catalog') {
-        return (
-          status: 200,
-          body: jsonEncode({
-            'version': 1,
-            'payments_v2_enabled': true,
-            'stars': {'enabled': false},
-            'currencies': {
-              'RUB': {'enabled': true, 'methods': ['sbp']},
-              'USD': {'enabled': false, 'methods': []},
+            'tierPrices': {
+              '1': {
+                '1m': {'sbp': '149.99'},
+              },
+              '3': {
+                '1m': {'sbp': '359.99'},
+              },
             },
-            'plans': [
-              {'devices': 1, 'period_days': 30, 'prices': {'RUB': '149.99'}},
-              {'devices': 3, 'period_days': 30, 'prices': {'RUB': '359.99'}},
-            ],
+            'minorUnitDigits': {'RUB': 2},
           }),
         );
-      }
-      if (uri.path == '/v2/payment-card') {
-        return (status: 200, body: jsonEncode({'ways': {}, 'networks': {}}));
       }
       return (status: 404, body: jsonEncode({'error': 'not_found'}));
     });
@@ -516,10 +469,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Blueprint mode hides 6m/12m tabs and shows 30 days.
-      expect(ctrl.useBlueprint, isTrue);
-      expect(find.text('30 days of VPN access'), findsOneWidget);
-      expect(find.text('6 months'), findsNothing);
+      // Single engine: the /v2 payment card drives the UI. Only the one-month
+      // plan is selectable; 6 and 12 months stay visible but are coming soon.
+      expect(ctrl.useBlueprint, isFalse);
+      expect(find.text('One month of VPN access'), findsOneWidget);
+      expect(find.text('1 month'), findsOneWidget);
+      expect(find.text('6 months'), findsOneWidget);
+      expect(find.text('12 months'), findsOneWidget);
+      expect(find.text('Coming soon'), findsNWidgets(2));
       expect(find.text('149.99 RUB'), findsOneWidget);
 
       // Switching to USD shows Unavailable instead of $149.99 and disables pay button.

@@ -403,6 +403,28 @@ func (s *PayService) resolveCustomerChatID(accountKey string) int64 {
 
 // DispatchNotifications attempts delivery of all due, unsent outbox rows.
 // Returns (sent, failed). Telegram failures never block entitlement fulfilment.
+// FailedNotifications lists notifications that exhausted their attempts and
+// were never delivered, so the Owner Console can alert on them.
+func (s *PayService) FailedNotifications() []PayNotification {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []PayNotification{}
+	for _, n := range s.st.Notifications {
+		if n.SentAt != nil || n.LastError == "" {
+			continue
+		}
+		maxA := n.MaxAttempts
+		if maxA <= 0 {
+			maxA = payMaxNotificationAttempts
+		}
+		if n.Attempts < maxA {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 func (s *PayService) DispatchNotifications(sender func(chatID int64, text string) error) (sent, failed int) {
 	if sender == nil {
 		return 0, 0
@@ -1858,11 +1880,15 @@ func (s *PayService) UpdateSettings(actor string, fn func(*PaySettings)) error {
 		if _, ok := payWays[way]; !ok {
 			return ErrPayBadSettings
 		}
-		if on { // a way can only be switched on when all three prices are set
-			for plan := range payPlanDays {
-				if c.Prices[plan][way] <= 0 {
-					return ErrPayBadSettings
+		if on { // a way can only be switched on when the sold plan has a price
+			priced := c.Prices[pricePlan][way] > 0
+			for _, t := range priceTiers {
+				if c.TierPrices[t.Devices][pricePlan][way] > 0 {
+					priced = true
 				}
+			}
+			if !priced {
+				return ErrPayBadSettings
 			}
 		}
 	}

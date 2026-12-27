@@ -212,9 +212,12 @@ func TestTelegramPaymentIntegration002EndToEnd(t *testing.T) {
 		t.Fatalf("customer did not receive /reply: %q", replyMsg)
 	}
 
-	// 10. /refund marks order REFUNDED and notifies customer.
-	if k := bot.handleUpdate(makeTGTextUpdate(17, adminID, "/refund "+ord.Code+" duplicate-charge")); k != "bp_refund_ok" {
+	// 10. Reviewed refund: /refund records the review, /refund-confirm completes it.
+	if k := bot.handleUpdate(makeTGTextUpdate(17, adminID, "/refund "+ord.Code+" duplicate-charge")); k != "bp_refund_review" {
 		t.Fatalf("/refund kind=%s", k)
+	}
+	if k := bot.handleUpdate(makeTGTextUpdate(18, adminID, "/refund-confirm "+ord.Code+" duplicate-charge")); k != "bp_refund_ok" {
+		t.Fatalf("/refund-confirm kind=%s", k)
 	}
 	mu.Lock()
 	refundMsg := lastMessageFor(*sent, customerID)

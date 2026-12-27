@@ -81,6 +81,7 @@ func (h *PayHTTP) Register(mux *http.ServeMux) {
 	mux.HandleFunc(p+"/admin/unmatched", h.adminUnmatched)
 	mux.HandleFunc(p+"/admin/unmatched/", h.adminUnmatchedMatch)
 	mux.HandleFunc(p+"/admin/settings", h.adminSettings)
+	mux.HandleFunc(p+"/admin/notifications", h.adminFailedNotifications)
 	mux.HandleFunc(p+"/admin/summary", h.adminSummary)
 	mux.HandleFunc(p+"/admin/ledger.csv", h.adminLedgerCSV)
 }
@@ -379,11 +380,13 @@ func (h *PayHTTP) adminOrder(w http.ResponseWriter, r *http.Request) {
 		}
 		o, err = h.Svc.Reject(id, actor, in.Reason)
 	case "refund":
-		var in struct{ Reason string }
-		if !payBody(w, r, &in) {
-			return
-		}
-		o, err = h.Svc.Refund(id, actor, in.Reason)
+		// One reviewed refund flow: an unreviewed refund is no longer reachable
+		// over HTTP.
+		payJSON(w, http.StatusGone, map[string]string{
+			"error":   "refund_review_required",
+			"message": "use refund-review with a reason, an external reference and externalConfirmed",
+		})
+		return
 	case "refund-review":
 		var in struct {
 			Reason            string `json:"reason"`
@@ -465,6 +468,20 @@ func (h *PayHTTP) adminUnmatchedMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	payJSON(w, 200, h.adminView(o))
+}
+
+// GET /admin/notifications -> notifications that never reached the customer or
+// the owner, so the console can alert on them.
+func (h *PayHTTP) adminFailedNotifications(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		payJSON(w, 405, map[string]string{"error": "method"})
+		return
+	}
+	failed := h.Svc.FailedNotifications()
+	payJSON(w, 200, map[string]any{"count": len(failed), "failed": failed})
 }
 
 // GET /admin/settings · PUT /admin/settings (full replacement of prices, ways, caps, details, window)

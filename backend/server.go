@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/weather", s.handleWeather)
 	mux.HandleFunc("/v1/weather/report", s.handleWeatherReport)
 	mux.HandleFunc("/v1/public/catalog", s.handlePublicCatalog)
+	mux.HandleFunc("GET /apk-meta", handleAPKMeta)
 	mux.HandleFunc("/v1/egress", s.handleEgressCheck)
 	s.registerBlueprintPayments(mux)
 	s.registerControlPlaneV1(mux)
