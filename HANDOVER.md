@@ -2,6 +2,43 @@
 
 **Last updated:** 2026-12-27 (MSK)
 
+## Ghost Split diagram is interactive again — 2026-12-27
+
+**Done.** The old landing page's Ghost Split graphic was an interactive switch; the rebuild had
+shipped it as a static SVG plus a fixed "Ghost Split ON" badge. The `#ghost` card in
+`backend/landing_ui.go` is interactive again, rebuilt in the new design tokens.
+
+- **Markup.** The diagram and its bar sit in `<div class="gs" id="gs">`. The control is
+  `<button class="gs-toggle" id="gsToggle" role="switch" aria-checked="true">` with the knob, the
+  label and `<b id="gsState">ON</b>`; the sentence beside it is `<span id="gsHint">`.
+- **Behaviour.** Clicking the switch flips `aria-checked` and toggles `.off` on `#gs`.
+  In the OFF state the diagram swaps its on-only labels for the off-only ones — "Direct route" →
+  "Forced into VPN", "Banks · Gov · Delivery" → "Apps may refuse to work", "WORKS AS NORMAL" →
+  "BLOCKED" — and the direct route, its packets, the local-services card and the bank icon turn
+  `#F26464`; the pulse ring stops. `updateGhostState()` also writes `gs_hint_on` / `gs_hint_off`
+  into `#gsHint`.
+- **Translations.** `gs_hint_off` was added to all five landing languages (en/ru/es/fr/tr); the
+  ON/OFF label itself stays language-neutral. `setLang()` calls `updateGhostState()`, so the hint
+  follows the selected language instead of resetting to English.
+- **Motion.** Dashed flow lines and `animateMotion` packets run along both routes as in the old
+  page; `prefers-reduced-motion: reduce` pauses the SVG animations. Styles are prefixed `gs-`
+  (`.gs-tube`, `.gs-flow`, `.gs-ring`, `.gs-bot-flow`, `.gs-dot-bot`, `.gs-nb`, `.gs-pill-bot`,
+  `.gs-b-bot`, `.gs-bank`, `.gs-on-only`, `.gs-off-only`) so they cannot collide with the other
+  landing cards. The former `.ghost-state` / `.ghost-badge` rules were removed.
+- **`deploy/landing.html` re-synced** from the served page; `curl -s localhost:3000/ | cmp -
+  deploy/landing.html` reports no difference, so the static production page carries the same
+  interactive card and still needs uploading to the site root.
+
+**Verified.** `go vet ./...` clean and `go test ./...` pass. In the running sandbox landing
+(desktop viewport) the click was driven on `#gsToggle`: before — `aria-checked="true"`, state
+"ON", "Direct route" and "WORKS AS NORMAL" shown, off-only labels hidden; after — `aria-checked`
+false, `.off` present, state "OFF", hint switched to the `gs_hint_off` sentence, "Forced into VPN"
+and "BLOCKED" shown, "Direct route" and "WORKS AS NORMAL" hidden; a second click returned it to the
+ON state. The OFF state was captured as a screenshot.
+
+**Remaining.** `deploy/landing.html` still has to be uploaded to api.otsi.cc (no deploy access from
+this environment), together with the matching backend binary.
+
 ## Pricing section rebuild — 2026-12-27
 
 **Done.** The landing pricing section in `backend/landing_ui.go` now follows
@@ -64,8 +101,9 @@ serve the Flutter app from the old price table and are not shown on the landing 
   needs the matching binary (it reads the `pricing` block of `/v1/public/catalog` and `/apk-meta`).
 - **Story sections restored.** The rebuild had carried over only hero → features → security →
   pricing → download → FAQ. `#problem` ("Most VPNs fail exactly when you need them"), `#how`
-  ("Connected in under a minute"), `#ghost` ("Two worlds, one tap", with the routing diagram and
-  the four traffic lanes) and the closing CTA ("Privacy shouldn't be a privilege.") are back in the
+  ("Connected in under a minute"), `#ghost` ("Two worlds, one tap", with the interactive routing
+  diagram — see the Ghost Split entry above — and the four traffic lanes) and the closing CTA
+  ("Privacy shouldn't be a privilege.") are back in the
   new design tokens and in all five landing languages (en/ru/es/fr/tr); nav and footer link to them.
 - **`deploy/backup-payments.sh`** now backs up every state file (`state.json`, `payments.json`,
   `pay_codes.json`, `pay_blueprint.json`, the Telegram bot state, `apk-release.json`) plus

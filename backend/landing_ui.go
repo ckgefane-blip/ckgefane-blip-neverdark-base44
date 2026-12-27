@@ -477,8 +477,30 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
 .ghost-wrap{display:grid;grid-template-columns:1fr 1fr;gap:30px;align-items:center}
 .ghost-card{background:var(--card);border:1px solid var(--border);border-radius:20px;padding:20px}
 .ghost-card svg{width:100%;height:auto;display:block}
-.ghost-state{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:12.5px;color:var(--muted)}
-.ghost-badge{background:rgba(79,216,235,.14);border:1px solid rgba(79,216,235,.4);color:var(--gold-hi);border-radius:999px;padding:5px 12px;font-weight:700;font-size:12px;white-space:nowrap}
+.gs{background:var(--card-solid);border:1px solid var(--border);border-radius:18px;padding:12px 12px 14px}
+.gs-tube{fill:none;stroke-width:16;stroke-linecap:round;opacity:.1}
+.gs-flow{fill:none;stroke-width:3;stroke-linecap:round;stroke-dasharray:2 10;animation:gsdash 1s linear infinite}
+@keyframes gsdash{to{stroke-dashoffset:-24}}
+.gs-ring{animation:gsring 2.6s ease-out infinite;transform-origin:210px 215px}
+@keyframes gsring{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+.gs .gs-off-only{display:none}
+.gs.off .gs-on-only{display:none}
+.gs.off .gs-off-only{display:inline}
+.gs.off .gs-bot-flow,.gs.off .gs-bot-tube{stroke:#F26464}
+.gs.off .gs-dot-bot{fill:#F26464}
+.gs.off .gs-nb,.gs.off .gs-pill-bot{stroke:#F26464;stroke-opacity:.9}
+.gs.off .gs-b-bot{fill:#F26464;fill-opacity:.18}
+.gs.off .gs-bank{stroke:#F26464}
+.gs.off .gs-ring{animation:none;opacity:0}
+.gs-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.gs-toggle{display:inline-flex;align-items:center;gap:11px;cursor:pointer;background:rgba(79,216,235,.10);border:1px solid rgba(79,216,235,.42);color:var(--text);border-radius:999px;padding:6px 16px 6px 6px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.gs-toggle .knob{width:38px;height:24px;border-radius:999px;background:var(--gold);position:relative;transition:background .2s;flex:none}
+.gs-toggle .knob::after{content:"";position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#0A1A1E;transition:all .2s}
+.gs-toggle[aria-checked="false"] .knob{background:#3A4448}
+.gs-toggle[aria-checked="false"] .knob::after{right:17px;background:#A79E8E}
+.gs-toggle b{color:var(--gold-hi)}
+.gs-toggle[aria-checked="false"] b{color:#F26464}
+.gs-hint{font-size:12.5px;color:var(--muted);flex:1 1 200px}
 .lanes{display:grid;gap:10px;margin-top:22px}
 .lane{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:13px 16px}
 .lane b{display:block;font-size:13.5px}
@@ -755,36 +777,64 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
         </div>
       </div>
       <div class="ghost-card">
-        <svg viewBox="0 0 560 420" role="img" aria-label="Ghost Split routing diagram">
-          <defs><radialGradient id="gsGlow"><stop offset="0" stop-color="#4FD8EB" stop-opacity=".5"/><stop offset="1" stop-color="#4FD8EB" stop-opacity="0"/></radialGradient></defs>
-          <path d="M110,215 L170,215" stroke="#4FD8EB" stroke-width="3" fill="none" stroke-linecap="round"/>
-          <path d="M250,215 C310,215 320,95 380,95" stroke="#4FD8EB" stroke-width="3" fill="none" stroke-linecap="round"/>
-          <path d="M250,215 C310,215 320,335 380,335" stroke="#E8F3F6" stroke-width="3" fill="none" stroke-linecap="round" stroke-dasharray="7 7"/>
-          <rect x="30" y="170" width="80" height="90" rx="18" fill="#12100E" stroke="#2A3A3E" stroke-width="2"/>
-          <path d="M70,196 v14" stroke="#E8F3F6" stroke-width="4" stroke-linecap="round"/>
-          <path d="M60,208a14 14 0 1 0 20 0" stroke="#E8F3F6" stroke-width="4" fill="none" stroke-linecap="round"/>
-          <text x="70" y="284" text-anchor="middle" font-size="12" fill="#A79E8E">Your phone</text>
-          <circle cx="210" cy="215" r="70" fill="url(#gsGlow)"/>
-          <circle cx="210" cy="215" r="40" fill="#4FD8EB"/>
-          <circle cx="210" cy="215" r="50" fill="none" stroke="#4FD8EB" stroke-opacity=".4"/>
-          <path d="M210,236 V219 M210,219 L194,198 M210,219 L226,198" fill="none" stroke="#0A1A1E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-          <text x="210" y="292" text-anchor="middle" font-size="13" font-weight="700" fill="#F6F3EC">Ghost Split</text>
-          <rect x="255" y="142" width="120" height="26" rx="13" fill="#12100E" stroke="#4FD8EB" stroke-opacity=".6"/>
-          <text x="315" y="159" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4FD8EB">Encrypted tunnel</text>
-          <rect x="255" y="262" width="120" height="26" rx="13" fill="#12100E" stroke="#8A8378" stroke-opacity=".7"/>
-          <text x="315" y="279" text-anchor="middle" font-size="11.5" font-weight="600" fill="#F6F3EC">Direct route</text>
-          <rect x="380" y="45" width="170" height="100" rx="18" fill="#12100E" stroke="#4FD8EB" stroke-width="2"/>
-          <text x="465" y="85" text-anchor="middle" font-size="15" font-weight="700" fill="#F6F3EC">Open internet</text>
-          <text x="465" y="106" text-anchor="middle" font-size="12" fill="#A79E8E">Social · News · Video</text>
-          <rect x="415" y="116" width="100" height="16" rx="8" fill="#4FD8EB" fill-opacity=".16"/>
-          <text x="465" y="128" text-anchor="middle" font-size="10" font-weight="700" fill="#A8F1F8">PROTECTED</text>
-          <rect x="380" y="285" width="170" height="100" rx="18" fill="#12100E" stroke="#8A8378" stroke-width="2"/>
-          <text x="465" y="325" text-anchor="middle" font-size="15" font-weight="700" fill="#F6F3EC">Local services</text>
-          <text x="465" y="346" text-anchor="middle" font-size="12" fill="#A79E8E">Banks · Gov · Delivery</text>
-          <rect x="415" y="356" width="100" height="16" rx="8" fill="#F6F3EC" fill-opacity=".08"/>
-          <text x="465" y="368" text-anchor="middle" font-size="10" font-weight="700" fill="#F6F3EC">WORKS AS NORMAL</text>
-        </svg>
-        <div class="ghost-state"><span class="ghost-badge" data-i18n="gs_on">Ghost Split ON</span><span data-i18n="gs_hint_on">Local apps work as normal. Everything else stays protected.</span></div>
+        <div class="gs" id="gs" dir="ltr">
+          <svg viewBox="0 0 560 420" role="img" aria-label="Ghost Split routing diagram">
+            <defs><radialGradient id="gsGlow"><stop offset="0" stop-color="#4FD8EB" stop-opacity=".5"/><stop offset="1" stop-color="#4FD8EB" stop-opacity="0"/></radialGradient></defs>
+            <path d="M110,215 L170,215" class="gs-tube" stroke="#4FD8EB"/>
+            <path d="M250,215 C310,215 320,95 380,95" class="gs-tube" stroke="#4FD8EB"/>
+            <path class="gs-tube gs-bot-tube" d="M250,215 C310,215 320,335 380,335" stroke="#F6F3EC"/>
+            <path id="gsIn" d="M110,215 L170,215" class="gs-flow" stroke="#4FD8EB"/>
+            <path id="gsTop" d="M250,215 C310,215 320,95 380,95" class="gs-flow" stroke="#4FD8EB"/>
+            <path id="gsBot" d="M250,215 C310,215 320,335 380,335" class="gs-flow gs-bot-flow" stroke="#F6F3EC"/>
+            <g>
+              <circle r="5" fill="#4FD8EB"><animateMotion dur="1.2s" repeatCount="indefinite"><mpath href="#gsIn"/></animateMotion></circle>
+              <circle r="5" fill="#4FD8EB"><animateMotion dur="1.2s" begin="0.6s" repeatCount="indefinite"><mpath href="#gsIn"/></animateMotion></circle>
+              <circle r="6" fill="#4FD8EB"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#gsTop"/></animateMotion></circle>
+              <circle r="6" fill="#4FD8EB"><animateMotion dur="2.2s" begin="0.75s" repeatCount="indefinite"><mpath href="#gsTop"/></animateMotion></circle>
+              <circle r="6" fill="#4FD8EB"><animateMotion dur="2.2s" begin="1.5s" repeatCount="indefinite"><mpath href="#gsTop"/></animateMotion></circle>
+              <circle r="6" class="gs-dot-bot" fill="#F6F3EC"><animateMotion dur="2.2s" begin="0.3s" repeatCount="indefinite"><mpath href="#gsBot"/></animateMotion></circle>
+              <circle r="6" class="gs-dot-bot" fill="#F6F3EC"><animateMotion dur="2.2s" begin="1.05s" repeatCount="indefinite"><mpath href="#gsBot"/></animateMotion></circle>
+              <circle r="6" class="gs-dot-bot" fill="#F6F3EC"><animateMotion dur="2.2s" begin="1.8s" repeatCount="indefinite"><mpath href="#gsBot"/></animateMotion></circle>
+            </g>
+            <rect x="30" y="170" width="80" height="90" rx="18" fill="#12100E" stroke="#2A3A3E" stroke-width="2"/>
+            <path d="M70,196 v14" stroke="#F6F3EC" stroke-width="4" stroke-linecap="round"/>
+            <path d="M60,208a14 14 0 1 0 20 0" stroke="#F6F3EC" stroke-width="4" fill="none" stroke-linecap="round"/>
+            <circle cx="70" cy="244" r="3" fill="#4FD8EB"/>
+            <text x="70" y="284" text-anchor="middle" font-size="12" fill="#A79E8E">Your phone</text>
+            <circle cx="210" cy="215" r="70" fill="url(#gsGlow)"/>
+            <circle cx="210" cy="215" r="40" fill="#4FD8EB"/>
+            <circle cx="210" cy="215" r="48" fill="none" stroke="#4FD8EB" stroke-opacity=".5" class="gs-ring"/>
+            <path d="M210,236 V219 M210,219 L194,198 M210,219 L226,198" fill="none" stroke="#0A1A1E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+            <text x="210" y="292" text-anchor="middle" font-size="13" font-weight="700" fill="#F6F3EC">Ghost Split</text>
+            <rect x="255" y="142" width="120" height="26" rx="13" fill="#12100E" stroke="#4FD8EB" stroke-opacity=".6"/>
+            <text x="315" y="159" text-anchor="middle" font-size="11.5" font-weight="600" fill="#4FD8EB">Encrypted tunnel</text>
+            <rect class="gs-pill-bot" x="255" y="262" width="120" height="26" rx="13" fill="#12100E" stroke="#8A8378" stroke-opacity=".7"/>
+            <text class="gs-on-only" x="315" y="279" text-anchor="middle" font-size="11.5" font-weight="600" fill="#F6F3EC">Direct route</text>
+            <text class="gs-off-only" x="315" y="279" text-anchor="middle" font-size="11.5" font-weight="600" fill="#F26464">Forced into VPN</text>
+            <rect x="380" y="45" width="170" height="100" rx="18" fill="#12100E" stroke="#4FD8EB" stroke-width="2"/>
+            <circle cx="412" cy="78" r="13" fill="none" stroke="#4FD8EB" stroke-width="2.5"/>
+            <path d="M399,78h26M412,65c-6,7-6,19,0,26M412,65c6,7 6,19 0,26" fill="none" stroke="#4FD8EB" stroke-width="2"/>
+            <text x="436" y="83" font-size="15" font-weight="700" fill="#F6F3EC">Open internet</text>
+            <text x="465" y="112" text-anchor="middle" font-size="12" fill="#A79E8E">Social · News · Video</text>
+            <rect x="415" y="120" width="100" height="16" rx="8" fill="#4FD8EB" fill-opacity=".16"/>
+            <text x="465" y="132" text-anchor="middle" font-size="10" font-weight="700" fill="#A8F1F8">PROTECTED</text>
+            <rect class="gs-nb" x="380" y="285" width="170" height="100" rx="18" fill="#12100E" stroke="#8A8378" stroke-width="2"/>
+            <rect x="398" y="304" width="26" height="24" rx="4" fill="none" stroke="#F6F3EC" stroke-width="2.5" class="gs-bank"/>
+            <path d="M398 312h26M404 317v7M411 317v7M418 317v7" stroke="#F6F3EC" stroke-width="2" class="gs-bank"/>
+            <text x="436" y="322" font-size="15" font-weight="700" fill="#F6F3EC">Local services</text>
+            <text class="gs-on-only" x="465" y="346" text-anchor="middle" font-size="12" fill="#A79E8E">Banks · Gov · Delivery</text>
+            <text class="gs-off-only" x="465" y="346" text-anchor="middle" font-size="12" fill="#F26464">Apps may refuse to work</text>
+            <rect class="gs-b-bot" x="415" y="356" width="100" height="16" rx="8" fill="#F6F3EC" fill-opacity=".08"/>
+            <text class="gs-on-only" x="465" y="368" text-anchor="middle" font-size="10" font-weight="700" fill="#F6F3EC">WORKS AS NORMAL</text>
+            <text class="gs-off-only" x="465" y="368" text-anchor="middle" font-size="10" font-weight="700" fill="#F26464">BLOCKED</text>
+          </svg>
+          <div class="gs-bar">
+            <button type="button" class="gs-toggle" id="gsToggle" role="switch" aria-checked="true" aria-label="Ghost Split">
+              <span class="knob"></span><span class="gs-lbl">Ghost Split <b id="gsState">ON</b></span>
+            </button>
+            <span class="gs-hint" id="gsHint" data-i18n="gs_hint_on">Local apps work as normal. Everything else stays protected.</span>
+          </div>
+        </div>
       </div>
     </div>
     <div class="lanes">
@@ -1108,6 +1158,7 @@ const I18N = {
     gs_eyebrow:'Ghost Split', gs_h2:'Two worlds, one tap',
     gs_p:'Some apps work best outside a VPN, like banking, government services and delivery. Ghost Split sends them straight through and routes the rest through the tunnel. Set it once and forget it.',
     gs_on:'Ghost Split ON', gs_hint_on:'Local apps work as normal. Everything else stays protected.',
+    gs_hint_off:'Without Ghost Split, local apps often refuse VPN traffic, so you end up switching the VPN off.',
     lane_1_h:'Social, news, streaming', lane_1_s:'Foreign and restricted content',
     lane_2_h:'Banking and payments', lane_2_s:'Local financial apps',
     lane_3_h:'Government and delivery', lane_3_s:'Local services and domains',
@@ -1189,6 +1240,7 @@ const I18N = {
     gs_eyebrow:'Ghost Split', gs_h2:'Два мира в одном касании',
     gs_p:'Банки, госуслуги и доставка лучше работают без VPN. Ghost Split направляет их напрямую, а всё остальное — через защищённый туннель.',
     gs_on:'Ghost Split ВКЛ', gs_hint_on:'Локальные приложения работают как обычно. Остальное защищено.',
+    gs_hint_off:'Без Ghost Split локальные сервисы часто не открываются через VPN, и его приходится отключать.',
     lane_1_h:'Соцсети, новости, видео', lane_1_s:'Зарубежные и ограниченные ресурсы',
     lane_2_h:'Банки и платежи', lane_2_s:'Локальные финансовые приложения',
     lane_3_h:'Госуслуги и доставка', lane_3_s:'Местные сервисы и домены',
@@ -1269,6 +1321,7 @@ const I18N = {
     gs_eyebrow:'Ghost Split', gs_h2:'Dos mundos, un toque',
     gs_p:'Algunas apps funcionan mejor fuera de la VPN, como bancos, servicios públicos y entregas. Ghost Split las envía directas y el resto por el túnel. Configúralo una vez y olvídate.',
     gs_on:'Ghost Split ACTIVO', gs_hint_on:'Las apps locales funcionan normal. Todo lo demás sigue protegido.',
+    gs_hint_off:'Sin Ghost Split, las apps locales suelen rechazar el tráfico VPN y acabas apagando la VPN.',
     lane_1_h:'Redes, noticias, streaming', lane_1_s:'Contenido extranjero y restringido',
     lane_2_h:'Banca y pagos', lane_2_s:'Apps financieras locales',
     lane_3_h:'Servicios públicos y entregas', lane_3_s:'Servicios y dominios locales',
@@ -1349,6 +1402,7 @@ const I18N = {
     gs_eyebrow:'Ghost Split', gs_h2:'Deux mondes, un geste',
     gs_p:'Certaines apps fonctionnent mieux hors VPN : banques, services publics, livraisons. Ghost Split les fait passer en direct et protège le reste.',
     gs_on:'Ghost Split ACTIVÉ', gs_hint_on:'Les apps locales fonctionnent normalement. Le reste reste protégé.',
+    gs_hint_off:'Sans Ghost Split, les apps locales refusent souvent le trafic VPN et vous finissez par couper la VPN.',
     lane_1_h:'Réseaux, actus, streaming', lane_1_s:'Contenu étranger et restreint',
     lane_2_h:'Banque et paiements', lane_2_s:'Apps financières locales',
     lane_3_h:'Services publics et livraisons', lane_3_s:'Services et domaines locaux',
@@ -1429,6 +1483,7 @@ const I18N = {
     gs_eyebrow:'Ghost Split', gs_h2:'İki dünya, tek dokunuş',
     gs_p:'Bazı uygulamalar VPN dışında daha iyi çalışır: bankalar, kamu servisleri, kargo. Ghost Split onları doğrudan gönderir, gerisini tünelden geçirir.',
     gs_on:'Ghost Split AÇIK', gs_hint_on:'Yerel uygulamalar normal çalışır. Geri kalan her şey korunur.',
+    gs_hint_off:'Ghost Split olmadan yerel uygulamalar VPN trafiğini reddeder ve VPN’i kapatmak zorunda kalırsınız.',
     lane_1_h:'Sosyal, haber, video', lane_1_s:'Yabancı ve kısıtlı içerik',
     lane_2_h:'Bankacılık ve ödemeler', lane_2_s:'Yerel finans uygulamaları',
     lane_3_h:'Kamu ve kargo', lane_3_s:'Yerel servisler ve alan adları',
@@ -1656,6 +1711,7 @@ function setLang(lang){
   });
   // Update dynamic components too
   updateMockLabels();
+  updateGhostState();
   renderPricing();
   renderNodes();
   renderFaq();
@@ -2087,6 +2143,28 @@ function toggleMockVpn(){
   mockOn = !mockOn;
   updateMockLabels();
 }
+
+function updateGhostState(){
+  const gs = document.getElementById('gs');
+  const tg = document.getElementById('gsToggle');
+  if(!gs || !tg) return;
+  const on = tg.getAttribute('aria-checked') === 'true';
+  gs.classList.toggle('off', !on);
+  document.getElementById('gsState').textContent = on ? 'ON' : 'OFF';
+  document.getElementById('gsHint').textContent = tr(on ? 'gs_hint_on' : 'gs_hint_off');
+}
+(function initGhostSplit(){
+  const tg = document.getElementById('gsToggle');
+  if(!tg) return;
+  tg.addEventListener('click', ()=>{
+    tg.setAttribute('aria-checked', tg.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    updateGhostState();
+  });
+  if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches){
+    const s = document.querySelector('#gs svg');
+    if(s && s.pauseAnimations) s.pauseAnimations();
+  }
+})();
 function changeMockCountry(){
   const sel = document.getElementById('mockCountrySelect');
   document.getElementById('tabletNodeName').textContent = sel.options[sel.selectedIndex].text;
