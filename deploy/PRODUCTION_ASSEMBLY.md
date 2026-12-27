@@ -161,6 +161,14 @@ override it. The most recent dispatched run failed exactly that way —
 connection was attempted, so `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and
 `DEPLOY_KNOWN_HOSTS` are present; only the port was missing.
 
+The key-install step also wrote the secret with a doubled backslash
+(`%s\\n` in the YAML) instead of a real newline, so `deploy_key` and
+`known_hosts` would have ended with a literal `\n` and no trailing newline —
+malformed key material that fails the first real connection even after the port
+is fixed. Both the active workflow and the reference copy under
+`deploy/github-actions/` now emit a real newline, and the reference copy's port
+default is 21098 too, so no copy of the workflow can fall back to port 22.
+
 Local equivalent (what was used to verify this branch):
 
 ```sh
@@ -199,6 +207,7 @@ These are configuration, not code gaps. Each one is enforced by the code
 | Provider-verified payments (Bybit API, Lava, CryptoBot, NGN) | **not verified** — flags off, no credentials |
 | Owner approval exactly once (concurrent approvals) | implemented, reproduced as broken (8 grants) then fixed, re-verified with `-race` |
 | Restart recovery of orders, claims, links, entitlements | implemented, verified by reloading the state file in a test |
+| Default-branch suite under the production posture (`DISABLE_LEGACY_V1_PAYMENTS=1`) | 5 legacy-route tests returned 404 on the default branch; fixed on this branch by enabling the v1 routes those tests exercise. The reported `UpdateSettings` nil-map panic did **not** reproduce on either branch (default branch passes fully with legacy enabled, and fails only those 5 tests with legacy disabled — no panic); a regression test (`pay_settings_regression_test.go`) now locks the nil-map-safe load and update path. |
 | Production deployment | **not performed** — blocked on the missing `DEPLOY_PORT` secret and the owner's explicit go-ahead |
 | Staging | none exists |
 
@@ -243,6 +252,11 @@ owner approves a deployment window.
    `Secrets: write` (to set it) at
    https://github.com/settings/installations/196792120/permissions/update, or add
    the secret by hand.
+   The workflow also cannot be dispatched from this session: the `gh`
+   integration rejects `workflow run --ref` and can only dispatch on the default
+   branch. Trigger the dry run from the GitHub UI (Actions → Deploy backend
+   (manual) → Run workflow → branch `assemble-production-ecosystem`) or after
+   this PR merges.
 3. A real Bybit UID and, if wanted, SBP/NGN details plus device-tier prices.
 4. A real bot token and admin chat ID to exercise the bot against Telegram.
 5. Owner authorisation for a production deployment and for one real-money

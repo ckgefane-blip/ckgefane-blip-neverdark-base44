@@ -105,7 +105,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           set -euo pipefail
-          SSH_OPTS="-i $HOME/.ssh/deploy_key -p ${DEPLOY_PORT:-22} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -p ${DEPLOY_PORT:-21098} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o BatchMode=yes -o ConnectTimeout=15"
           # shellcheck disable=SC2086
           scp -O $SSH_OPTS neverdark-backend neverdark-backend.sha256 \
             "${DEPLOY_USER}@${DEPLOY_HOST}:otsi-vpn/staging/"
