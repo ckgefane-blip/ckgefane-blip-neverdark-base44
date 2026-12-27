@@ -97,6 +97,22 @@ a *claimed* order (transaction ID or sender UID on file), because the owner
 verifies the transfer in the receiving account; an unclaimed order is still
 refused.
 
+### Exactly-once approval (verified)
+
+Approval now claims the order under the service lock (`bpService.fulfilling`)
+before releasing it, so two approvals racing from two console tabs cannot grant
+twice. Measured with `TestConcurrentAdminAcceptGrantsOnce`: 8 simultaneous
+`AdminAccept` calls produced **one** entitlement grant, **one** `admin_accept`
+audit row and **one** customer confirmation; the losers answered
+`409 APPROVAL_IN_PROGRESS`. A later retry returns the fulfilled order and grants
+nothing. Before the guard, the same test granted 8 times — the defect was
+reproduced before it was fixed, and the fix re-verified with the race detector.
+
+`TestBlueprintOrderSurvivesRestart` reloads the state file the way a restarted
+process does and confirms the order, its payment claim, the tx-ID dedupe entry,
+the Telegram link and the fulfilled state all survive, and that a post-restart
+approval grants nothing.
+
 ## 5. Telegram customer journey
 
 Steps and where each one lives:
@@ -110,8 +126,8 @@ Steps and where each one lives:
 | 5 | Receives payment instructions | order code, amount, receiving UID, 60-minute window | implemented, integration-tested |
 | 6 | Submits proof | `POST /v1/orders/{id}/crypto-claim`, or "I have paid" callback | implemented, integration-tested |
 | 7 | Owner is notified | `bpService.Alert` → `TELEGRAM_ADMIN_CHAT_ID` | implemented, integration-tested |
-| 8 | Verified, approved or rejected | owner console accept / reject | implemented, integration-tested |
-| 9 | Entitlement activated | `ManualActivator` → existing `PayService.Confirm` | implemented, integration-tested (fake activator in tests) |
+| 8 | Verified, approved or rejected | `POST /admin/orders/{id}/accept` (owner secret) / `reject` | implemented, integration-tested through the real HTTP route, including the 403 without the secret |
+| 9 | Entitlement activated | `ManualActivator` → existing `PayService.Confirm` | implemented, integration-tested (fake activator in tests); exactly once under concurrent approval |
 | 10 | Customer confirmation | `bpService.NotifyCustomer` to the linked Telegram user | implemented, integration-tested |
 
 Nothing above contacted the real Telegram API or granted real access: the test
@@ -133,6 +149,17 @@ Production runs on shared hosting behind Passenger at `api.otsi.cc`.
    binary and restarts.
 5. **Backup** — `deploy/backup-payments.sh <data-dir> <backup-dir>` archives the
    JSON state; the runbook schedules it daily (`deploy/PRODUCTION_LAUNCH.md`).
+
+### SSH port guard
+
+The workflow's SSH command used to fall back to port **22** when `DEPLOY_PORT`
+was empty. That is both forbidden here (the production SSH port is 21098) and a
+silent two-minute timeout. It now defaults to 21098 and still lets `DEPLOY_PORT`
+override it. The most recent dispatched run failed exactly that way —
+`ssh: connect to host *** port 22: Connection timed out` — which shows
+`DEPLOY_PORT` was not set in the `production` environment when it ran. The
+connection was attempted, so `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` and
+`DEPLOY_KNOWN_HOSTS` are present; only the port was missing.
 
 Local equivalent (what was used to verify this branch):
 
@@ -170,7 +197,9 @@ These are configuration, not code gaps. Each one is enforced by the code
 | Telegram journey (steps 1–10) | implemented, integration tested with a mock Telegram API |
 | Bot against the real @neverdark_vpn_bot | **not verified** — needs the real token and owner authorisation |
 | Provider-verified payments (Bybit API, Lava, CryptoBot, NGN) | **not verified** — flags off, no credentials |
-| Production deployment | **not performed** — requires the owner's explicit go-ahead |
+| Owner approval exactly once (concurrent approvals) | implemented, reproduced as broken (8 grants) then fixed, re-verified with `-race` |
+| Restart recovery of orders, claims, links, entitlements | implemented, verified by reloading the state file in a test |
+| Production deployment | **not performed** — blocked on the missing `DEPLOY_PORT` secret and the owner's explicit go-ahead |
 | Staging | none exists |
 
 ## 9. New repository: `Never-dark-production`
@@ -205,9 +234,18 @@ owner approves a deployment window.
 ## 10. Remaining blockers
 
 1. GitHub repository creation needs the permission described in §9.
-2. A real Bybit UID and, if wanted, SBP/NGN details plus device-tier prices.
-3. A real bot token and admin chat ID to exercise the bot against Telegram.
-4. Owner authorisation for a production deployment and for one real-money
+2. **`DEPLOY_PORT` is not set** in the `production` environment secrets. Add it
+   with the value `21098` (Settings → Environments → production → Environment
+   secrets, or the repository secrets). This session's GitHub integration has no
+   `secrets` permission, so it cannot read, confirm or set it — the API refuses
+   with *"the GitHub App install … doesn't grant the permission this needs
+   (granted: … workflows: write)"*. Grant `Secrets: read` (to verify) and
+   `Secrets: write` (to set it) at
+   https://github.com/settings/installations/196792120/permissions/update, or add
+   the secret by hand.
+3. A real Bybit UID and, if wanted, SBP/NGN details plus device-tier prices.
+4. A real bot token and admin chat ID to exercise the bot against Telegram.
+5. Owner authorisation for a production deployment and for one real-money
    purchase test (the existing runbook asks for it before opening to customers).
-5. Provider-verified automatic reconciliation (Bybit API keys) if manual
+6. Provider-verified automatic reconciliation (Bybit API keys) if manual
    confirmation is to be reduced; not implemented.

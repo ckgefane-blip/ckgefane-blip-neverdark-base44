@@ -445,11 +445,14 @@ type bpService struct {
 	// Nil (or no linked user) means no message is sent.
 	NotifyCustomer func(telegramID int64, text string)
 	rates          map[string][]time.Time
+	// fulfilling holds order IDs whose activation is running right now, so a
+	// second concurrent approval cannot grant days again or notify twice.
+	fulfilling map[string]bool
 }
 
 func newBPService(path string) (*bpService, error) {
 	s := &bpService{path: path, cfg: bpLoadConfig(), providers: bpProvidersFromEnv(),
-		now: time.Now, rates: map[string][]time.Time{},
+		now: time.Now, rates: map[string][]time.Time{}, fulfilling: map[string]bool{},
 		state: &bpState{Orders: map[string]*bpOrder{}, Events: map[string]string{}, Links: map[string]*bpLink{}, TxOwner: map[string]string{}}}
 	if path != "" {
 		if b, err := os.ReadFile(path); err == nil {
@@ -747,12 +750,24 @@ func (s *bpService) AdminAccept(orderID, actor, reason string) (*bpOrder, error)
 		s.mu.Unlock()
 		return nil, errors.New("manual activation not wired; use existing manual workflow")
 	}
+	// Exactly-once: claim the order before releasing the lock. A second
+	// approval that arrives while activation runs is refused instead of
+	// granting the days a second time or sending a duplicate confirmation.
+	if s.fulfilling[o.ID] {
+		cp := *o
+		s.mu.Unlock()
+		return &cp, ErrBPApprovalInProgress
+	}
+	s.fulfilling[o.ID] = true
 	cp := *o
 	s.mu.Unlock()
-	if err := s.ManualActivator(&cp, actor); err != nil {
+	err := s.ManualActivator(&cp, actor)
+	s.mu.Lock()
+	delete(s.fulfilling, o.ID)
+	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
-	s.mu.Lock()
 	from := o.State
 	now := s.now().UTC()
 	o.State = bpFulfilled
@@ -892,6 +907,10 @@ func (s *Server) bpManualActivate(o *bpOrder, actor string) error {
 var globalBP *bpService
 
 var ErrBPTxUsed = errors.New("TX_ALREADY_USED")
+
+// ErrBPApprovalInProgress: another approval for the same order is activating
+// right now. Nothing was granted by this call; retry once it settles.
+var ErrBPApprovalInProgress = errors.New("APPROVAL_IN_PROGRESS")
 
 // ClaimCrypto persists the supplied tx ID on the order and deduplicates it:
 // same ID + same order is an idempotent retry; same ID on a different

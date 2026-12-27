@@ -154,6 +154,27 @@ func TestTelegramPaymentJourney(t *testing.T) {
 	bot.apiBase = mock.URL + "/bot"
 	bot.bp = bp
 
+	// The owner approves through the real HTTP route, with the real auth check.
+	const adminSecret = "journey-admin-secret"
+	store, err := NewStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(store)
+	srv.adminSecret = adminSecret
+	srv.bpSvc = bp // the service under test, not a second copy
+	handler := srv.Handler()
+	approve := func(orderID, secret string) int {
+		req := httptest.NewRequest("POST", "/admin/orders/"+orderID+"/accept",
+			strings.NewReader(`{"reason":"verified in Bybit"}`))
+		if secret != "" {
+			req.Header.Set("X-Admin-Secret", secret)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
 	// 1. The app issues a link code for the customer's account.
 	const accountRef = "ND-JRNY-0001-TEST"
 	code, err := bp.LinkCode(accountRef)
@@ -240,9 +261,16 @@ func TestTelegramPaymentJourney(t *testing.T) {
 		t.Fatalf("order %s was not stored", orderID)
 	}
 
-	// 6. An unclaimed order cannot be approved: nothing has been submitted yet.
-	if _, err := bp.AdminAccept(orderID, "owner", "premature"); err == nil {
-		t.Fatal("expected approval of an unclaimed order to fail")
+	// 6. The owner route is closed without the secret, and an unclaimed order
+	// cannot be approved: nothing has been submitted yet.
+	if code := approve(orderID, ""); code != 403 {
+		t.Fatalf("approval without the owner secret = %d, want 403", code)
+	}
+	if code := approve(orderID, "wrong-secret"); code != 403 {
+		t.Fatalf("approval with a wrong secret = %d, want 403", code)
+	}
+	if code := approve(orderID, adminSecret); code != 409 {
+		t.Fatalf("approval of an unclaimed order = %d, want 409", code)
 	}
 
 	// 7. The customer submits the transaction; the owner is alerted.
@@ -254,11 +282,13 @@ func TestTelegramPaymentJourney(t *testing.T) {
 		t.Fatalf("alert does not name order %s: %q", orderCode, alert.Text)
 	}
 
-	// 8-9. Owner approves; entitlement is granted exactly once.
-	fulfilled, err := bp.AdminAccept(orderID, "owner", "verified in Bybit")
-	if err != nil {
-		t.Fatalf("approval failed: %v", err)
+	// 8-9. Owner approves through the admin route; entitlement is granted once.
+	if code := approve(orderID, adminSecret); code != 200 {
+		t.Fatalf("approval = %d, want 200", code)
 	}
+	bp.mu.Lock()
+	fulfilled := *bp.state.Orders[orderID]
+	bp.mu.Unlock()
 	if fulfilled.State != bpFulfilled || grants != 1 {
 		t.Fatalf("expected FULFILLED with one grant, got %s / %d", fulfilled.State, grants)
 	}
@@ -271,8 +301,8 @@ func TestTelegramPaymentJourney(t *testing.T) {
 
 	// A repeated approval stays idempotent: no second grant, no second message.
 	before := len(rec.messagesTo(customer))
-	if _, err := bp.AdminAccept(orderID, "owner", "retry"); err != nil {
-		t.Fatalf("idempotent retry failed: %v", err)
+	if code := approve(orderID, adminSecret); code != 200 {
+		t.Fatalf("idempotent retry = %d, want 200", code)
 	}
 	if grants != 1 {
 		t.Fatalf("retry granted again: %d grants", grants)
