@@ -69,8 +69,8 @@ var payWays = map[string]payWay{
 }
 
 // Plan codes: map your app's plan codes onto these three.
-var payPlanDays = map[string]int{"1m": 30, "3m": 90, "12m": 365}
-var payPlanUSD = map[string]int64{"1m": 3, "3m": 8, "12m": 24}
+var payPlanDays = map[string]int{"1m": 30, "6m": 180, "12m": 365}
+var payPlanUSD = map[string]int64{"1m": 3, "6m": 8, "12m": 24}
 
 const (
 	payMaxSlots          = 99
@@ -174,7 +174,7 @@ func defaultPaySettings() PaySettings {
 	return PaySettings{
 		Prices: map[string]map[string]int64{
 			"1m":  {"usdt": 3000000},
-			"3m":  {"usdt": 8000000},
+			"6m":  {"usdt": 8000000},
 			"12m": {"usdt": 24000000},
 		},
 		WaysOn:           map[string]bool{"usdt": true}, // sbp and ngn stay off until prices + details are set
@@ -428,7 +428,7 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 
 // CreateOrderForPeriod creates an order. Device-tier plans (solo/plus/family/max)
 // are priced from the landing catalogue for the requested billing period (1m,
-// 3m, 12m), never from the legacy duration prices; legacy plans (1m/3m/12m as
+// 3m, 12m), never from the legacy duration prices; legacy plans (1m/6m/12m as
 // the plan code) ignore the period argument and keep their own price.
 func (s *PayService) CreateOrderForPeriod(acct, plan, period, way, network string) (PayOrder, error) {
 	s.mu.Lock()
