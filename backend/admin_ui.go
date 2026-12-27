@@ -467,7 +467,7 @@ async function voidCode(id){ await api('/admin/codes/'+id+'/void',{method:'POST'
 const SET_CUR = [{c:'RUB',dec:2},{c:'USD',dec:2},{c:'NGN',dec:2},{c:'USDT',dec:6}];
 const SET_WAYS = [{w:'usdt',cur:'USDT',scale:6,show:3},{w:'sbp',cur:'RUB',scale:2,show:2},{w:'ngn',cur:'NGN',scale:0,show:0}];
 const SET_DEV_PLANS = [{code:'solo',name:'Solo',devices:1},{code:'plus',name:'Plus',devices:3},{code:'family',name:'Family',devices:5},{code:'max',name:'Max',devices:10}];
-const SET_DUR_PLANS = [{code:'1m',name:'1 month'},{code:'3m',name:'3 months'},{code:'12m',name:'12 months'}];
+const SET_DUR_PLANS = [{code:'1m',name:'1 month'},{code:'6m',name:'6 months'},{code:'12m',name:'12 months'}];
 const SET_FIELDS = {
   usdt: [['bybit_uid','Bybit UID']],
   sbp: [['phone','Phone'],['bank','Bank'],['recipient','Recipient']],
