@@ -37,6 +37,7 @@ var (
 	ErrPayBadPlan       = errors.New("unknown plan")
 	ErrPayWayOff        = errors.New("this way of paying is switched off")
 	ErrPayNoPrice       = errors.New("price not set for this plan and way")
+	ErrPayComingSoon    = errors.New("this plan is coming soon")
 	ErrPayBadNetwork    = errors.New("unknown network")
 	ErrPayNetworkNotSet = errors.New("receiving details for this network are not set")
 	ErrPayTooManyOpen   = errors.New("too many open orders")
@@ -418,6 +419,12 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 	s.expireLocked(now)
 
 	days, ok := payPlanDays[plan]
+	// Device-tier plans (solo/plus/family/max) are sold for the 1-month period and
+	// priced from the landing catalogue, never from the legacy duration prices.
+	devicePlan, isDevicePlan := landingPricePlan(plan)
+	if isDevicePlan {
+		days, ok = payPlanDays["1m"], true
+	}
 	if !ok {
 		return PayOrder{}, ErrPayBadPlan
 	}
@@ -429,6 +436,15 @@ func (s *PayService) CreateOrder(acct, plan, way, network string) (PayOrder, err
 		return PayOrder{}, ErrPayNotFound
 	}
 	base := s.st.Settings.Prices[plan][way]
+	if isDevicePlan {
+		q, known := priceQuoteFor(s.st.Settings, devicePlan.Code, "1m", priceCurrencyForWay(way))
+		if !known || !q.Wired {
+			// Not fully wired: real price, receiving details and an order -> access
+			// path are all required. Refuse instead of converting or inventing a price.
+			return PayOrder{}, ErrPayComingSoon
+		}
+		base = q.PriceMinor
+	}
 	if base <= 0 {
 		return PayOrder{}, ErrPayNoPrice
 	}

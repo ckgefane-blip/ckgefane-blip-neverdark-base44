@@ -1,6 +1,41 @@
 # NEVERDARK VPN — Ultra-Comprehensive Engineering Handover (for Codex)
 
-**Last updated:** 2026-12-17 (MSK)
+**Last updated:** 2026-12-27 (MSK)
+
+## Pricing section rebuild — 2026-12-27
+
+**Done.** The landing pricing section in `backend/landing_ui.go` now follows
+`https://api.otsi.cc/#pricing`: device tiers **Solo (1) / Plus (3) / Family (5) / Max (10)**,
+currency pills (RUB · SBP, USD · Card, NGN · Bank transfer, USDT · Bybit UID), billing-period
+pills (1 / 6 / 12 months), a 1–10 + 11+ device picker with a plan suggestion, per-device prices,
+savings versus Solo, the Family "Best value for most" badge, descriptions and per-plan buttons.
+Every plan, currency, period and method is listed and clickable — nothing is greyed out or hidden.
+
+- **Prices come only from the server.** `backend/pricing.go` serves the catalogue from
+  `checkoutCatalog` (RUB 149.99 / 359.99 / 524.99 / 899.99 per month) inside
+  `GET /v1/public/catalog` → `pricing`. Nothing is converted: a currency with no server price
+  shows "—" and its plans are not orderable.
+- **Only the 1-month period is wired.** Clicking 6 or 12 months answers "Coming Soon" at once
+  and shows no estimate.
+- **Wired = real price + receiving details + order → access path.** `priceQuoteFor` decides this
+  per plan + period + currency. An unwired combination shows "Coming Soon" on click and creates
+  no order.
+- **The server refuses unwired orders.** `PayService.CreateOrder` prices device tiers from the
+  catalogue and returns `ErrPayComingSoon` when the combination is not wired; `POST /v2/orders`
+  with a `period` other than `1m` returns 409 `coming_soon` before any order exists.
+- **Sandbox state.** No receiving details are configured here, so every combination answers
+  "Coming Soon". With `SBP_PHONE`/`SBP_BANK`/`SBP_RECIPIENT` set, RUB · SBP · 1 month becomes
+  orderable at the catalogue price.
+
+**Verified.** `go vet ./...` and `go test ./...` pass, including four new tests in
+`backend/pricing_test.go` (catalogue lists everything, unwired device order refused with nothing
+stored, wired SBP order uses the catalogue price for 30 days, HTTP refuses an unwired period).
+Live in the sandbox: `POST /v2/orders {plan:solo, period:1m, way:usdt}` → 409 `coming_soon`,
+`{period:6m}` → 409 `coming_soon`, and the account's order list stays empty.
+
+**Remaining for pricing.** The owner must set device-tier prices for USD, NGN and USDT before
+those currencies can be sold (never converted from RUB). The legacy `1m`/`3m`/`12m` codes still
+serve the Flutter app from the old price table and are not shown on the landing page.
 
 ## Build 2060 and Bybit status
 

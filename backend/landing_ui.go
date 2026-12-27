@@ -91,6 +91,7 @@ func (s *Server) handlePublicCatalog(w http.ResponseWriter, r *http.Request) {
 		"version":   androidAPKVersion,
 		"waysOn":    waysOn,
 		"plans":     plans,
+		"pricing":   s.pricingCatalogue(),
 		"nodes":     nodes,
 		"nodeCount": len(nodes),
 		"countries": len(countrySet),
@@ -340,29 +341,45 @@ h1{font-size:clamp(38px,5.2vw,60px);line-height:1.05;font-weight:800;letter-spac
 }
 .seg-btn.active{background:rgba(79,216,235,.18);border-color:var(--gold);color:var(--gold-hi)}
 
-.pricing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;align-items:stretch}
+.pricing-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-items:stretch}
 .plan-card{
   position:relative;background:var(--card);border:1px solid var(--border);
-  border-radius:18px;padding:28px 24px;display:flex;flex-direction:column;
-  justify-content:space-between;transition:transform .18s,border-color .18s;
+  border-radius:18px;padding:24px 20px;display:flex;flex-direction:column;
+  justify-content:space-between;transition:transform .18s,border-color .18s,box-shadow .18s;
 }
 .plan-card.popular{
   border:1.5px solid var(--border-strong);
   box-shadow:0 0 36px rgba(79,216,235,.16);
   background:linear-gradient(180deg, rgba(36,28,16,.92) 0%, rgba(16,14,12,.94) 100%);
 }
+.plan-card.picked{border-color:var(--gold);box-shadow:0 0 26px rgba(79,216,235,.22)}
 .pop-badge{
   position:absolute;top:-13px;left:50%;transform:translateX(-50%);
   background:linear-gradient(135deg, var(--gold-hi), var(--gold));
-  color:#120D05;font-size:11.5px;font-weight:800;padding:4px 14px;border-radius:999px;
+  color:#120D05;font-size:11px;font-weight:800;padding:4px 12px;border-radius:999px;
   letter-spacing:.03em;white-space:nowrap;
 }
 .plan-title{font-size:18px;font-weight:700;color:#EAE3D5}
-.plan-price{margin:14px 0 6px;display:flex;align-items:baseline;gap:8px}
-.plan-price strong{font-size:40px;font-weight:800;letter-spacing:-.02em}
-.plan-price span{color:var(--muted);font-size:14px}
-.plan-list{list-style:none;margin:18px 0 24px;display:grid;gap:10px;font-size:13.5px;color:#DCD4C6}
-.plan-list li::before{content:"✓ ";color:var(--gold-hi);font-weight:800;margin-right:6px}
+.plan-devices{font-size:12.5px;font-weight:700;color:var(--gold-hi);margin-top:3px}
+.plan-price{margin:14px 0 2px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.plan-price strong{font-size:30px;font-weight:800;letter-spacing:-.02em}
+.plan-price span{color:var(--muted);font-size:12.5px}
+.plan-per{font-size:12px;color:var(--muted)}
+.plan-save{
+  display:inline-block;font-size:11px;font-weight:800;color:var(--ok);
+  background:rgba(54,211,126,.12);border:1px solid rgba(54,211,126,.34);
+  padding:2px 8px;border-radius:999px;margin-top:8px;
+}
+.plan-save.empty{visibility:hidden}
+.plan-desc{font-size:12.5px;color:var(--muted);margin:12px 0 18px;line-height:1.5;flex:1}
+.dev-helper{margin:0 auto 26px;max-width:720px;text-align:center}
+.dev-helper .lbl{font-size:13px;color:var(--muted);margin-bottom:10px}
+.dev-res{font-size:12.5px;color:var(--gold-hi);margin-top:10px;min-height:18px}
+.fine{text-align:center;font-size:12.5px;color:var(--muted2);margin-top:18px}
+.assure{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:24px}
+.assure div{background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:12px;padding:14px}
+.assure b{display:block;font-size:13px;margin-bottom:4px}
+.assure span{font-size:12px;color:var(--muted)}
 
 .redeem-bar{
   margin:24px auto 0;max-width:620px;
@@ -450,13 +467,14 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
 }
 
 @media (max-width:960px){
-  .hero-grid,.pricing-grid,.download-banner,.adv-grid{grid-template-columns:1fr}
+  .hero-grid,.download-banner,.adv-grid{grid-template-columns:1fr}
+  .pricing-grid,.assure{grid-template-columns:repeat(2,1fr)}
   .features-strip{grid-template-columns:repeat(2,1fr)}
   .nav-links{display:none}
   .showcase{min-height:420px;transform:scale(.92)}
 }
 @media (max-width:540px){
-  .features-strip{grid-template-columns:1fr}
+  .features-strip,.pricing-grid,.assure{grid-template-columns:1fr}
   .tablet-mock{display:none}
   .phone-mock{position:relative;left:0;top:0}
 }
@@ -650,18 +668,30 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
   <!-- PRICING -->
   <section id="pricing">
     <div class="sec-head">
-      <div class="pill"><span class="pill-dot"></span> <span data-i18n="price_badge">Simple, Transparent Pricing</span></div>
-      <h2 data-i18n="price_title">Choose Your Plan</h2>
-      <p data-i18n="price_sub">Flexible plans. No hidden fees. Instant activation after confirmation.</p>
+      <div class="pill"><span class="pill-dot"></span> <span data-i18n="price_badge">Pricing</span></div>
+      <h2 data-i18n="price_title">One key. Pick how many devices.</h2>
+      <p data-i18n="price_sub">One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.</p>
     </div>
 
-    <div class="toolbar" id="currencyBar">
-      <button class="seg-btn active" data-way="usdt" onclick="selectCurrency('usdt')">USDT · Bybit UID</button>
-      <button class="seg-btn" data-way="sbp" onclick="selectCurrency('sbp')">RUB · SBP Russia</button>
-      <button class="seg-btn" data-way="ngn" onclick="selectCurrency('ngn')">NGN · Bank Transfer</button>
+    <div class="toolbar" id="currencyBar"></div>
+    <div class="toolbar" id="periodBar"></div>
+
+    <div class="dev-helper">
+      <div class="lbl" data-i18n="dev_q">How many devices do you need?</div>
+      <div class="toolbar" id="devicePicker" style="margin-bottom:0"></div>
+      <div class="dev-res" id="deviceResult" aria-live="polite"></div>
     </div>
 
     <div class="pricing-grid" id="pricingGrid"></div>
+
+    <p class="fine" data-i18n="price_fine">Every plan includes every feature. One-time payment, buy again to renew.</p>
+
+    <div class="assure">
+      <div><b data-i18n="as_1_h">Move anywhere</b><span data-i18n="as_1_p">Lost or changed your phone? Restore your plan with your Account Key.</span></div>
+      <div><b data-i18n="as_2_h">No identity required</b><span data-i18n="as_2_p">No email or phone number tied to your subscription.</span></div>
+      <div><b data-i18n="as_3_h">Instant activation</b><span data-i18n="as_3_p">Your plan turns on as soon as payment is confirmed.</span></div>
+      <div><b data-i18n="as_4_h">Pay your way</b><span data-i18n="as_4_p">Crypto, bank transfer and more, depending on your currency.</span></div>
+    </div>
 
     <div class="redeem-bar">
       <span style="font-size:13px;font-weight:600;color:var(--gold-hi)">🎟 <span data-i18n="have_code">Have an Access / Gift Code?</span></span>
@@ -784,18 +814,18 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
     <div id="orderBuilder">
       <div class="field">
         <label data-i18n="modal_plan">Selected Plan</label>
-        <select id="modalPlan">
-          <option value="1m">1M · 30 Days</option>
-          <option value="3m" selected>3M · 90 Days</option>
-          <option value="12m">12M · 365 Days</option>
-        </select>
+        <select id="modalPlan"></select>
+      </div>
+      <div class="field">
+        <label data-i18n="modal_period">Billing Period</label>
+        <select id="modalPeriod"></select>
       </div>
       <div class="field">
         <label data-i18n="modal_way">Payment Method</label>
         <select id="modalWay" onchange="toggleNetworkField()">
           <option value="usdt">USDT · Bybit UID</option>
-          <option value="sbp">RUB · SBP Fast Transfer</option>
-          <option value="ngn">NGN · Bank Transfer</option>
+          <option value="sbp">RUB · SBP</option>
+          <option value="ngn">NGN · Bank transfer</option>
         </select>
       </div>
       <div class="field" id="networkField">
@@ -853,7 +883,10 @@ footer{margin-top:68px;border-top:1px solid rgba(79,216,235,.16);padding:28px 0 
 <script>
 const API = '';
 let catalog = null;
-let selectedWay = 'usdt';
+let pricing = null;
+let selectedCurrency = 'RUB';
+let selectedPeriod = '1m';
+let selectedDevices = 0;
 let currentLang = 'en';
 let faqFilter = 'all';
 let mockOn = true;
@@ -890,10 +923,21 @@ const I18N = {
     adv5_d:'Switching between Wi-Fi and 4G/LTE mobile data will not leave you stranded. Route Hunter tests active exit paths and Survival Mode keeps your connection alive under strict mobile carrier filtering.',
     adv6_tag:'Private Billing', adv6_t:'Direct Crypto, SBP & NGN',
     adv6_d:'Subscribe directly using USDT (Bybit UID), Russian SBP fast transfer, or NGN bank transfer with unique amount matching — avoiding intrusive third-party ad-tracking payment gateways.',
-    price_badge:'Simple, Transparent Pricing', price_title:'Choose Your Plan',
-    price_sub:'Flexible plans. No hidden fees. Instant activation after confirmation.',
-    plan_1m:'Monthly', plan_3m:'Quarterly', plan_12m:'Yearly', plan_pop:'Most Popular', plan_days:'Days',
-    plan_sub_btn:'Subscribe Now', plan_f1:'All VPN Features', plan_f2:'Live Global Exit Nodes', plan_f3:'Ghost Split (.ru Bypass)', plan_f4:'Priority Support & Updates',
+    price_badge:'Pricing', price_title:'One key. Pick how many devices.',
+    price_sub:'One-time payment. No auto-renewal, no surprise charges. Activated as soon as your payment is confirmed.',
+    per_1m:'1 month', per_6m:'6 months', per_12m:'12 months', per_month:'/ month',
+    dev_q:'How many devices do you need?', dev_suggest:'{plan} covers {n} devices.', dev_suggest_max:'Max covers 10 devices. Need more? Contact us.',
+    device_sg:'device', device_pl:'devices', per_device:'per device', save:'Save {pct}% per device',
+    choose_solo:'Choose Solo', choose_plus:'Choose Plus', choose_family:'Choose Family', choose_max:'Choose Max',
+    best_value:'Best value for most', coming_soon:'Coming Soon',
+    plan_solo_d:'Perfect for personal use.', plan_plus_d:'Ideal for power users and small teams.',
+    plan_family_d:'Cover the whole household. Not sure? Most people choose Family.',
+    plan_max_d:'Lowest price per device, for large households or teams.',
+    price_fine:'Every plan includes every feature. One-time payment, buy again to renew.',
+    as_1_h:'Move anywhere', as_1_p:'Lost or changed your phone? Restore your plan with your Account Key.',
+    as_2_h:'No identity required', as_2_p:'No email or phone number tied to your subscription.',
+    as_3_h:'Instant activation', as_3_p:'Your plan turns on as soon as payment is confirmed.',
+    as_4_h:'Pay your way', as_4_p:'Crypto, bank transfer and more, depending on your currency.',
     have_code:'Have an Access / Gift Code?', redeem_btn:'Redeem',
     net_title:'Live Global Server Network', net_syncing:'Syncing live node inventory from NEVERDARK Control Plane...', refresh_nodes:'↻ Refresh Nodes',
     dl_badge:'Ready to Get Started?', dl_title:'Download NEVERDARK VPN Today',
@@ -904,7 +948,7 @@ const I18N = {
     faq_cat_all:'All', faq_cat_apps:'Apps & Routing', faq_cat_pay:'Billing & Keys', faq_cat_tech:'Troubleshooting',
     footer_copy:'2026 © OTSI LTD. All rights reserved. · Stay Private. Stay Free.',
     modal_title:'NEVERDARK · Account & Subscribe', modal_your_key:'Your Account Key', modal_not_signed:'Not signed in yet',
-    modal_new_key:'+ New Key', modal_copy:'Copy', modal_signin:'Sign In', modal_plan:'Selected Plan', modal_way:'Payment Method',
+    modal_new_key:'+ New Key', modal_copy:'Copy', modal_signin:'Sign In', modal_plan:'Selected Plan', modal_period:'Billing Period', modal_way:'Payment Method',
     modal_net:'USDT Network', modal_gen:'Generate Payment Details →', modal_send_to:'Send exact amount to:',
     modal_copy_dest:'Copy Details', modal_copy_amt:'Copy Amount', modal_note:'Your Bybit UID or bank reference',
     modal_paid:"✓ I've Sent Payment", modal_back:'← Choose Another Plan / Method',
@@ -941,10 +985,21 @@ const I18N = {
     adv5_d:'Переключение между Wi-Fi и 4G/LTE не разорвёт защиту. Route Hunter проверяет доступность узлов, а Survival Mode удерживает соединение даже при жёстких ограничениях мобильных операторов.',
     adv6_tag:'Удобная оплата', adv6_t:'USDT, СБП и банковские переводы',
     adv6_d:'Оплачивайте напрямую через USDT (Bybit UID), СБП (по копейкам для точной сверки) или перевод NGN без сторонних рекламных трекеров.',
-    price_badge:'Прозрачные тарифы', price_title:'Выберите тариф',
-    price_sub:'Гибкие планы. Без скрытых комиссий. Мгновенная активация после подтверждения.',
-    plan_1m:'1 Месяц', plan_3m:'3 Месяца', plan_12m:'1 Год', plan_pop:'Популярный', plan_days:'дн.',
-    plan_sub_btn:'Оформить подписку', plan_f1:'Все функции VPN', plan_f2:'Быстрые зарубежные узлы', plan_f3:'Ghost Split (обход .ru)', plan_f4:'Приоритетная поддержка',
+    price_badge:'Тарифы', price_title:'Один ключ. Выберите число устройств.',
+    price_sub:'Разовый платёж. Без автосписаний и скрытых комиссий. Активация сразу после подтверждения оплаты.',
+    per_1m:'1 месяц', per_6m:'6 месяцев', per_12m:'12 месяцев', per_month:'/ мес.',
+    dev_q:'Сколько устройств вам нужно?', dev_suggest:'Тариф {plan} покрывает {n} устр.', dev_suggest_max:'Max покрывает 10 устройств. Нужно больше? Напишите нам.',
+    device_sg:'устройство', device_pl:'устройств', per_device:'за устройство', save:'Экономия {pct}% на устройство',
+    choose_solo:'Выбрать Solo', choose_plus:'Выбрать Plus', choose_family:'Выбрать Family', choose_max:'Выбрать Max',
+    best_value:'Лучший выбор', coming_soon:'Скоро',
+    plan_solo_d:'Для личного использования.', plan_plus_d:'Для активных пользователей и небольших команд.',
+    plan_family_d:'Для всей семьи. Сомневаетесь? Большинство выбирают Family.',
+    plan_max_d:'Самая низкая цена за устройство — для больших семей и команд.',
+    price_fine:'Во всех тарифах все функции. Разовый платёж, продление — новой покупкой.',
+    as_1_h:'Переезд без потерь', as_1_p:'Потеряли телефон? Верните тариф по ключу аккаунта.',
+    as_2_h:'Без личности', as_2_p:'К подписке не привязаны e-mail или номер телефона.',
+    as_3_h:'Мгновенная активация', as_3_p:'Тариф включается сразу после подтверждения оплаты.',
+    as_4_h:'Оплата как удобно', as_4_p:'Криптовалюта, банковский перевод и другое — в зависимости от валюты.',
     have_code:'Есть промокод или ключ доступа?', redeem_btn:'Активировать',
     net_title:'Серверы онлайн', net_syncing:'Синхронизация списка активных серверов...', refresh_nodes:'↻ Обновить серверы',
     dl_badge:'Готовы начать?', dl_title:'Скачайте NEVERDARK VPN сегодня',
@@ -955,7 +1010,7 @@ const I18N = {
     faq_cat_all:'Все', faq_cat_apps:'Приложения и маршруты', faq_cat_pay:'Оплата и ключи', faq_cat_tech:'Решение проблем',
     footer_copy:'2026 © OTSI LTD. Все права защищены. · Оставайтесь свободными.',
     modal_title:'NEVERDARK · Аккаунт и оплата', modal_your_key:'Ваш ключ аккаунта', modal_not_signed:'Вход не выполнен',
-    modal_new_key:'+ Новый ключ', modal_copy:'Копировать', modal_signin:'Войти', modal_plan:'Выбранный тариф', modal_way:'Способ оплаты',
+    modal_new_key:'+ Новый ключ', modal_copy:'Копировать', modal_signin:'Войти', modal_plan:'Выбранный тариф', modal_period:'Период оплаты', modal_way:'Способ оплаты',
     modal_net:'Сеть USDT', modal_gen:'Получить реквизиты →', modal_send_to:'Переведите точную сумму:',
     modal_copy_dest:'Копировать реквизиты', modal_copy_amt:'Копировать сумму', modal_note:'Ваш UID Bybit или комментарий к переводу',
     modal_paid:'✓ Я оплатил(а)', modal_back:'← Выбрать другой тариф / способ',
@@ -992,10 +1047,21 @@ const I18N = {
     adv5_d:'Cambia entre Wi-Fi y 4G/LTE sin perder protección ni estabilidad.',
     adv6_tag:'Pago Privado', adv6_t:'USDT, SBP y Transferencia',
     adv6_d:'Paga directamente con USDT (Bybit UID), SBP o transferencia bancaria sin rastreadores.',
-    price_badge:'Precios Transparentes', price_title:'Elige Tu Plan',
-    price_sub:'Planes flexibles. Sin cargos ocultos. Activación rápida tras confirmar.',
-    plan_1m:'1 Mes', plan_3m:'3 Meses', plan_12m:'1 Año', plan_pop:'Más Popular', plan_days:'Días',
-    plan_sub_btn:'Suscribirse', plan_f1:'Todas las funciones VPN', plan_f2:'Nodos globales activos', plan_f3:'Ghost Split incluido', plan_f4:'Soporte prioritario',
+    price_badge:'Precios', price_title:'Una clave. Elige cuántos dispositivos.',
+    price_sub:'Pago único. Sin renovación automática ni cargos ocultos. Se activa al confirmar el pago.',
+    per_1m:'1 mes', per_6m:'6 meses', per_12m:'12 meses', per_month:'/ mes',
+    dev_q:'¿Cuántos dispositivos necesitas?', dev_suggest:'{plan} cubre {n} dispositivos.', dev_suggest_max:'Max cubre 10 dispositivos. ¿Necesitas más? Escríbenos.',
+    device_sg:'dispositivo', device_pl:'dispositivos', per_device:'por dispositivo', save:'Ahorra {pct}% por dispositivo',
+    choose_solo:'Elegir Solo', choose_plus:'Elegir Plus', choose_family:'Elegir Family', choose_max:'Elegir Max',
+    best_value:'Mejor valor', coming_soon:'Próximamente',
+    plan_solo_d:'Para uso personal.', plan_plus_d:'Para usuarios activos y equipos pequeños.',
+    plan_family_d:'Para toda la casa. ¿Dudas? La mayoría elige Family.',
+    plan_max_d:'El precio más bajo por dispositivo, para familias y equipos grandes.',
+    price_fine:'Todos los planes incluyen todas las funciones. Pago único; compra de nuevo para renovar.',
+    as_1_h:'Muévete con tu plan', as_1_p:'¿Perdiste el teléfono? Recupera tu plan con la clave de cuenta.',
+    as_2_h:'Sin identidad', as_2_p:'Sin correo ni teléfono vinculados a tu suscripción.',
+    as_3_h:'Activación instantánea', as_3_p:'Tu plan se activa al confirmar el pago.',
+    as_4_h:'Paga a tu manera', as_4_p:'Cripto, transferencia bancaria y más, según tu moneda.',
     have_code:'¿Tienes un código de acceso?', redeem_btn:'Canjear',
     net_title:'Red Global en Vivo', net_syncing:'Sincronizando nodos en vivo...', refresh_nodes:'↻ Actualizar Nodos',
     dl_badge:'¿Listo para empezar?', dl_title:'Descarga NEVERDARK VPN Hoy',
@@ -1006,7 +1072,7 @@ const I18N = {
     faq_cat_all:'Todas', faq_cat_apps:'Apps y Rutas', faq_cat_pay:'Pagos y Claves', faq_cat_tech:'Problemas Técnicos',
     footer_copy:'2026 © OTSI LTD. Todos los derechos reservados.',
     modal_title:'NEVERDARK · Cuenta y Suscripción', modal_your_key:'Tu Clave de Cuenta', modal_not_signed:'Sin sesión iniciada',
-    modal_new_key:'+ Nueva Clave', modal_copy:'Copiar', modal_signin:'Entrar', modal_plan:'Plan Seleccionado', modal_way:'Método de Pago',
+    modal_new_key:'+ Nueva Clave', modal_copy:'Copiar', modal_signin:'Entrar', modal_plan:'Plan Seleccionado', modal_period:'Periodo de pago', modal_way:'Método de Pago',
     modal_net:'Red USDT', modal_gen:'Generar Datos de Pago →', modal_send_to:'Envía el monto exacto a:',
     modal_copy_dest:'Copiar Datos', modal_copy_amt:'Copiar Monto', modal_note:'Tu UID de Bybit o referencia bancaria',
     modal_paid:'✓ Ya Pagué', modal_back:'← Elegir otro plan / método',
@@ -1042,10 +1108,21 @@ const I18N = {
     adv5_d:'Basculer entre Wi-Fi et 4G/5G reste fluide et protégé.',
     adv6_tag:'Paiement Privé', adv6_t:'Crypto USDT, SBP & Virement',
     adv6_d:'Payez directement sans traceurs publicitaires tiers.',
-    price_badge:'Tarifs Transparents', price_title:'Choisissez Votre Offre',
-    price_sub:'Sans frais cachés. Activation rapide après confirmation.',
-    plan_1m:'1 Mois', plan_3m:'3 Mois', plan_12m:'1 An', plan_pop:'Populaire', plan_days:'Jours',
-    plan_sub_btn:'S’abonner', plan_f1:'Toutes les fonctions VPN', plan_f2:'Nœuds mondiaux actifs', plan_f3:'Ghost Split inclus', plan_f4:'Support prioritaire',
+    price_badge:'Tarifs', price_title:'Une clé. Choisissez le nombre d’appareils.',
+    price_sub:'Paiement unique. Sans reconduction ni frais cachés. Activé dès la confirmation du paiement.',
+    per_1m:'1 mois', per_6m:'6 mois', per_12m:'12 mois', per_month:'/ mois',
+    dev_q:'Combien d’appareils vous faut-il ?', dev_suggest:'{plan} couvre {n} appareils.', dev_suggest_max:'Max couvre 10 appareils. Besoin de plus ? Écrivez-nous.',
+    device_sg:'appareil', device_pl:'appareils', per_device:'par appareil', save:'Économisez {pct}% par appareil',
+    choose_solo:'Choisir Solo', choose_plus:'Choisir Plus', choose_family:'Choisir Family', choose_max:'Choisir Max',
+    best_value:'Le meilleur choix', coming_soon:'Bientôt',
+    plan_solo_d:'Pour un usage personnel.', plan_plus_d:'Pour les utilisateurs actifs et les petites équipes.',
+    plan_family_d:'Pour tout le foyer. Un doute ? La plupart choisissent Family.',
+    plan_max_d:'Le prix par appareil le plus bas, pour les grandes familles et équipes.',
+    price_fine:'Toutes les fonctions dans chaque offre. Paiement unique, rachetez pour prolonger.',
+    as_1_h:'Changez d’appareil', as_1_p:'Téléphone perdu ? Restaurez votre offre avec votre clé de compte.',
+    as_2_h:'Sans identité', as_2_p:'Aucun e-mail ni téléphone lié à votre abonnement.',
+    as_3_h:'Activation immédiate', as_3_p:'Votre offre démarre dès la confirmation du paiement.',
+    as_4_h:'Payez comme vous voulez', as_4_p:'Crypto, virement bancaire et plus, selon votre devise.',
     have_code:'Vous avez un code d’accès ?', redeem_btn:'Activer',
     net_title:'Réseau Mondial en Direct', net_syncing:'Synchronisation des serveurs...', refresh_nodes:'↻ Actualiser',
     dl_badge:'Prêt à commencer ?', dl_title:'Téléchargez NEVERDARK VPN',
@@ -1056,7 +1133,7 @@ const I18N = {
     faq_cat_all:'Toutes', faq_cat_apps:'Apps & Routage', faq_cat_pay:'Paiements & Clés', faq_cat_tech:'Dépannage',
     footer_copy:'2026 © OTSI LTD. Tous droits réservés.',
     modal_title:'NEVERDARK · Compte & Abonnement', modal_your_key:'Votre Clé de Compte', modal_not_signed:'Non connecté',
-    modal_new_key:'+ Nouvelle Clé', modal_copy:'Copier', modal_signin:'Connexion', modal_plan:'Offre Choisie', modal_way:'Paiement',
+    modal_new_key:'+ Nouvelle Clé', modal_copy:'Copier', modal_signin:'Connexion', modal_plan:'Offre Choisie', modal_period:'Période de facturation', modal_way:'Paiement',
     modal_net:'Réseau USDT', modal_gen:'Générer les détails →', modal_send_to:'Envoyez le montant exact à :',
     modal_copy_dest:'Copier Détails', modal_copy_amt:'Copier Montant', modal_note:'Votre UID Bybit ou référence bancaire',
     modal_paid:'✓ Paiement Envoyé', modal_back:'← Changer d’offre',
@@ -1092,10 +1169,21 @@ const I18N = {
     adv5_d:'Wi-Fi ve mobil veri geçişlerinde bağlantıyı korur.',
     adv6_tag:'Özel Ödeme', adv6_t:'USDT, SBP ve Banka Havalesi',
     adv6_d:'Üçüncü taraf takipçiler olmadan doğrudan ödeme yapın.',
-    price_badge:'Şeffaf Fiyatlandırma', price_title:'Planınızı Seçin',
-    price_sub:'Gizli ücret yok. Onay sonrası anında aktivasyon.',
-    plan_1m:'1 Ay', plan_3m:'3 Ay', plan_12m:'1 Yıl', plan_pop:'En Popüler', plan_days:'Gün',
-    plan_sub_btn:'Abone Ol', plan_f1:'Tüm VPN Özellikleri', plan_f2:'Canlı Küresel Sunucular', plan_f3:'Ghost Split Dahil', plan_f4:'Öncelikli Destek',
+    price_badge:'Fiyatlar', price_title:'Tek anahtar. Cihaz sayısını siz seçin.',
+    price_sub:'Tek seferlik ödeme. Otomatik yenileme ve gizli ücret yok. Ödeme onaylanınca etkinleşir.',
+    per_1m:'1 ay', per_6m:'6 ay', per_12m:'12 ay', per_month:'/ ay',
+    dev_q:'Kaç cihaza ihtiyacınız var?', dev_suggest:'{plan} {n} cihazı kapsar.', dev_suggest_max:'Max 10 cihazı kapsar. Daha fazlası için bize yazın.',
+    device_sg:'cihaz', device_pl:'cihaz', per_device:'cihaz başına', save:'Cihaz başına %{pct} tasarruf',
+    choose_solo:'Solo Seç', choose_plus:'Plus Seç', choose_family:'Family Seç', choose_max:'Max Seç',
+    best_value:'En iyi değer', coming_soon:'Yakında',
+    plan_solo_d:'Kişisel kullanım için.', plan_plus_d:'Yoğun kullanıcılar ve küçük ekipler için.',
+    plan_family_d:'Tüm ev için. Kararsız mısınız? Çoğu kişi Family seçiyor.',
+    plan_max_d:'Cihaz başına en düşük fiyat; büyük aileler ve ekipler için.',
+    price_fine:'Her planda tüm özellikler var. Tek seferlik ödeme; yenilemek için tekrar satın alın.',
+    as_1_h:'Cihaz değiştirin', as_1_p:'Telefonunuzu mu kaybettiniz? Hesap anahtarınızla planınızı geri yükleyin.',
+    as_2_h:'Kimlik gerekmez', as_2_p:'Aboneliğinize bağlı e-posta veya telefon yok.',
+    as_3_h:'Anında aktivasyon', as_3_p:'Ödeme onaylandığı anda planınız açılır.',
+    as_4_h:'Dilediğiniz gibi ödeyin', as_4_p:'Kripto, banka havalesi ve daha fazlası; para birimine göre.',
     have_code:'Erişim veya Hediye Kodunuz Var mı?', redeem_btn:'Kullan',
     net_title:'Canlı Küresel Sunucu Ağı', net_syncing:'Sunucular senkronize ediliyor...', refresh_nodes:'↻ Sunucuları Yenile',
     dl_badge:'Başlamaya Hazır mısınız?', dl_title:'NEVERDARK VPN İndirin',
@@ -1106,7 +1194,7 @@ const I18N = {
     faq_cat_all:'Tümü', faq_cat_apps:'Uygulamalar ve Yönlendirme', faq_cat_pay:'Ödeme ve Anahtarlar', faq_cat_tech:'Sorun Giderme',
     footer_copy:'2026 © OTSI LTD. Tüm hakları saklıdır.',
     modal_title:'NEVERDARK · Hesap ve Abonelik', modal_your_key:'Hesap Anahtarınız', modal_not_signed:'Giriş yapılmadı',
-    modal_new_key:'+ Yeni Anahtar', modal_copy:'Kopyala', modal_signin:'Giriş Yap', modal_plan:'Seçilen Plan', modal_way:'Ödeme Yöntemi',
+    modal_new_key:'+ Yeni Anahtar', modal_copy:'Kopyala', modal_signin:'Giriş Yap', modal_plan:'Seçilen Plan', modal_period:'Ödeme dönemi', modal_way:'Ödeme Yöntemi',
     modal_net:'USDT Ağı', modal_gen:'Ödeme Bilgisi Oluştur →', modal_send_to:'Tam tutarı gönderin:',
     modal_copy_dest:'Bilgileri Kopyala', modal_copy_amt:'Tutarı Kopyala', modal_note:'Bybit UID veya banka referansı',
     modal_paid:'✓ Ödemeyi Gönderdim', modal_back:'← Başka Plan Seç',
@@ -1409,46 +1497,122 @@ function copyAcctKey(){
   copyText(k);
 }
 
-function formatMinor(minor, way, showDec){
-  const cfg = {usdt:1e6, sbp:100, ngn:1}[way] || 1;
-  const sym = {usdt:'$', sbp:'₽', ngn:'₦'}[way] || '';
-  return sym + (minor / cfg).toFixed(showDec || 0);
+function money(minor, curCode){
+  const c = ((pricing && pricing.currencies) || []).find(x=>x.code === curCode);
+  if(!c) return String(minor);
+  const v = minor / Math.pow(10, c.decimals || 2);
+  let s = v.toFixed(2);
+  if(c.group) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return (c.symbol || '') + s + (c.suffix || '');
+}
+function planPrice(plan, cur){
+  return (plan && plan.prices && plan.prices[cur]) || 0;
+}
+function periodInfo(code){
+  return ((pricing && pricing.periods) || []).find(p=>p.code === code) || null;
+}
+function currencyMethod(cur){
+  const m = ((pricing && pricing.methods) || []).find(x=>x.currency === cur);
+  return (m && m.code) || '';
+}
+function comboWired(plan, periodCode, cur){
+  const per = periodInfo(periodCode);
+  return !!(plan && per && per.enabled && plan.wired && plan.wired[cur]);
 }
 
-function selectCurrency(way){
-  selectedWay = way;
-  document.querySelectorAll('#currencyBar .seg-btn').forEach(b=>{
-    b.classList.toggle('active', b.getAttribute('data-way') === way);
-  });
+function selectCurrency(cur){
+  selectedCurrency = cur;
   renderPricing();
 }
 
+// 6 and 12 months answer "Coming Soon" at once: no estimate is ever shown.
+function selectPeriod(code){
+  const per = periodInfo(code);
+  if(!per) return;
+  if(!per.enabled){ toast(tr('coming_soon') + ' · ' + per.label); return; }
+  selectedPeriod = code;
+  renderPricing();
+}
+
+function selectDevices(n){
+  selectedDevices = n;
+  document.querySelectorAll('#devicePicker .seg-btn').forEach(b=>{
+    b.classList.toggle('active', Number(b.getAttribute('data-devices')) === n);
+  });
+  const plans = (pricing && pricing.plans) || [];
+  const pick = plans.find(p=>p.devices >= n);
+  const res = document.getElementById('deviceResult');
+  if(res){
+    res.textContent = pick ? tr('dev_suggest').replace('{plan}', pick.name).replace('{n}', pick.devices)
+                           : tr('dev_suggest_max');
+  }
+  document.querySelectorAll('#pricingGrid .plan-card').forEach(c=>{
+    c.classList.toggle('picked', !!pick && c.getAttribute('data-plan') === pick.code);
+  });
+}
+
 function renderPricing(){
+  if(!pricing) return;
+  const curBar = document.getElementById('currencyBar');
+  if(curBar){
+    curBar.innerHTML = (pricing.currencies || []).map(function(c){
+      const label = c.code + (c.methodLabel ? ' · ' + c.methodLabel : '');
+      return '<button class="seg-btn' + (c.code === selectedCurrency ? ' active' : '') + '" onclick="selectCurrency(\'' + c.code + '\')">' + label + '</button>';
+    }).join('');
+  }
+  const perBar = document.getElementById('periodBar');
+  if(perBar){
+    perBar.innerHTML = (pricing.periods || []).map(function(p){
+      return '<button class="seg-btn' + (p.code === selectedPeriod ? ' active' : '') + '" onclick="selectPeriod(\'' + p.code + '\')">' + tr('per_' + p.code) + '</button>';
+    }).join('');
+  }
+  const picker = document.getElementById('devicePicker');
+  if(picker){
+    picker.innerHTML = [1,2,3,4,5,6,7,8,9,10,11].map(function(n){
+      return '<button class="seg-btn' + (selectedDevices === n ? ' active' : '') + '" data-devices="' + n + '" onclick="selectDevices(' + n + ')">' + (n === 11 ? '11+' : n) + '</button>';
+    }).join('');
+  }
   const grid = document.getElementById('pricingGrid');
-  if(!catalog || !catalog.plans) return;
-  const meta = {
-    '1m':  {title:tr('plan_1m'), popular:false, features:[tr('plan_f1'), tr('plan_f2'), tr('plan_f3')]},
-    '3m':  {title:tr('plan_3m'), popular:true, badge:tr('plan_pop'), features:[tr('plan_f1'), tr('plan_f2'), tr('plan_f4')]},
-    '12m': {title:tr('plan_12m'), popular:false, features:[tr('plan_f1'), tr('plan_f3'), tr('plan_f4')]}
-  };
-  grid.innerHTML = catalog.plans.map(function(p){
-    const m = meta[p.code] || {title:p.code, popular:false, features:[]};
-    const minor = (p.prices && p.prices[selectedWay]) || 0;
-    const dec = (p.showDec && p.showDec[selectedWay]) || 0;
-    let priceHtml = '<strong>' + (minor ? formatMinor(minor, selectedWay, dec) : ('$' + p.usd)) + '</strong>';
-    if(!minor && selectedWay !== 'usdt') priceHtml = '<strong>$' + p.usd + '</strong>';
-    return '<div class="plan-card ' + (m.popular ? 'popular' : '') + '">' +
-      (m.popular ? '<div class="pop-badge">' + m.badge + '</div>' : '') +
+  if(!grid) return;
+  const periodOn = !!(periodInfo(selectedPeriod) || {}).enabled;
+  const soloPrice = planPrice((pricing.plans || []).find(p=>p.code === 'solo'), selectedCurrency);
+  grid.innerHTML = (pricing.plans || []).map(function(p){
+    const price = planPrice(p, selectedCurrency);
+    const perDev = price > 0 ? Math.round(price / p.devices) : 0;
+    let saveHtml = '<span class="plan-save empty">&nbsp;</span>';
+    if(p.devices > 1 && price > 0 && soloPrice > 0){
+      const pct = Math.round((1 - (price / p.devices) / soloPrice) * 100);
+      if(pct > 0) saveHtml = '<span class="plan-save">' + tr('save').replace('{pct}', pct) + '</span>';
+    }
+    const devLabel = p.devices + ' ' + (p.devices === 1 ? tr('device_sg') : tr('device_pl'));
+    const descKey = 'plan_' + p.code + '_d';
+    const desc = tr(descKey) === descKey ? (p.description || '') : tr(descKey);
+    return '<div class="plan-card' + (p.highlight ? ' popular' : '') + '" data-plan="' + p.code + '">' +
+      (p.highlight ? '<div class="pop-badge">' + tr('best_value') + '</div>' : '') +
       '<div>' +
-        '<div class="plan-title">' + m.title + ' · <span style="color:var(--muted);font-size:13px">' + p.days + ' ' + tr('plan_days') + '</span></div>' +
-        '<div class="plan-price">' + priceHtml + '<span>/ ' + p.days + ' ' + tr('plan_days') + '</span></div>' +
-        '<ul class="plan-list">' + m.features.map(function(f){ return '<li>' + f + '</li>'; }).join('') + '</ul>' +
+        '<div class="plan-title">' + p.name + '</div>' +
+        '<div class="plan-devices">' + devLabel + '</div>' +
+        '<div class="plan-price"><strong>' + (price > 0 ? money(price, selectedCurrency) : '—') + '</strong>' +
+          (price > 0 && periodOn ? '<span>' + tr('per_month') + '</span>' : '') + '</div>' +
+        '<div class="plan-per">' + (perDev > 0 ? money(perDev, selectedCurrency) + ' ' + tr('per_device') : '&nbsp;') + '</div>' +
+        saveHtml +
+        '<div class="plan-desc">' + desc + '</div>' +
       '</div>' +
-      '<button class="' + (m.popular ? 'btn-gold' : 'btn-outline') + '" style="width:100%" onclick="openCheckoutModal(\'' + p.code + '\')">' +
-        tr('plan_sub_btn') +
-      '</button>' +
+      '<button class="' + (p.highlight ? 'btn-gold' : 'btn-outline') + '" style="width:100%" onclick="choosePlan(\'' + p.code + '\')">' +
+        tr('choose_' + p.code) + '</button>' +
     '</div>';
   }).join('');
+  if(selectedDevices) selectDevices(selectedDevices);
+}
+
+// A plan + period + method is orderable only when the server says it is fully wired.
+// Everything else answers "Coming Soon" and creates no order.
+function choosePlan(code){
+  const plan = ((pricing && pricing.plans) || []).find(p=>p.code === code);
+  const per = periodInfo(selectedPeriod);
+  if(!per || !per.enabled){ toast(tr('coming_soon') + ' · ' + (per ? per.label : selectedPeriod)); return; }
+  if(!comboWired(plan, selectedPeriod, selectedCurrency)){ toast(tr('coming_soon')); return; }
+  openCheckoutModal(code);
 }
 
 function renderNodes(){
@@ -1505,13 +1669,10 @@ async function loadCatalog(notify){
     const r = await fetch(API + '/v1/public/catalog');
     if(!r.ok) return;
     catalog = await r.json();
-    if(catalog.waysOn){
-      for(const w of ['usdt','sbp','ngn']){
-        if(catalog.waysOn[w]){ selectedWay = w; break; }
-      }
-      document.querySelectorAll('#currencyBar .seg-btn').forEach(b=>{
-        b.classList.toggle('active', b.getAttribute('data-way') === selectedWay);
-      });
+    if(catalog.pricing) pricing = catalog.pricing;
+    if(pricing && pricing.currencies && pricing.currencies.length &&
+       !pricing.currencies.some(c=>c.code === selectedCurrency)){
+      selectedCurrency = pricing.currencies[0].code;
     }
     if(catalog.downloads && catalog.downloads.androidApk){
       document.getElementById('apkDownloadBtn').href = catalog.downloads.androidApk;
@@ -1526,8 +1687,22 @@ async function loadCatalog(notify){
 }
 
 function openCheckoutModal(planCode){
-  if(planCode) document.getElementById('modalPlan').value = planCode;
-  document.getElementById('modalWay').value = selectedWay;
+  const planSel = document.getElementById('modalPlan');
+  const perSel = document.getElementById('modalPeriod');
+  if(pricing && planSel){
+    planSel.innerHTML = pricing.plans.map(function(p){
+      return '<option value="' + p.code + '">' + p.name + ' · ' + p.devices + ' ' + (p.devices === 1 ? tr('device_sg') : tr('device_pl')) + '</option>';
+    }).join('');
+  }
+  if(pricing && perSel){
+    perSel.innerHTML = pricing.periods.map(function(p){
+      return '<option value="' + p.code + '"' + (p.code === selectedPeriod ? ' selected' : '') + '>' + tr('per_' + p.code) + '</option>';
+    }).join('');
+  }
+  if(planSel && planCode) planSel.value = planCode;
+  const way = currencyMethod(selectedCurrency);
+  const waySel = document.getElementById('modalWay');
+  if(way && waySel) waySel.value = way;
   toggleNetworkField();
   refreshAcctHeader();
   openModal('checkoutModal');
@@ -1538,20 +1713,28 @@ function toggleNetworkField(){
 }
 
 async function createOrder(){
+  const plan = document.getElementById('modalPlan').value;
+  const period = document.getElementById('modalPeriod').value;
+  const way = document.getElementById('modalWay').value;
+  const network = document.getElementById('modalNetwork').value;
+  // Refuse unwired combinations before anything is created; the server refuses them too.
+  const planInfo = ((pricing && pricing.plans) || []).find(p=>p.code === plan);
+  const cur = {usdt:'USDT', sbp:'RUB', ngn:'NGN'}[way] || '';
+  if(!comboWired(planInfo, period, cur)){
+    toast(tr('coming_soon'));
+    return;
+  }
   let key = getAcctKey();
   if(!key){
     await createInstantAccount();
     key = getAcctKey();
     if(!key) return;
   }
-  const plan = document.getElementById('modalPlan').value;
-  const way = document.getElementById('modalWay').value;
-  const network = document.getElementById('modalNetwork').value;
   try{
     const r = await fetch(API + '/v2/orders', {
       method:'POST',
       headers:{'Content-Type':'application/json','X-Account-Key':key},
-      body:JSON.stringify({plan, way, network})
+      body:JSON.stringify({plan, period, way, network})
     });
     const d = await r.json();
     if(!r.ok) throw new Error(d.message || d.error || 'Failed');
