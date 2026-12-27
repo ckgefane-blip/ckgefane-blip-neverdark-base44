@@ -1664,6 +1664,20 @@ function renderFaq(){
   }).join('');
 }
 
+async function loadReleaseMeta(){
+  try{
+    const r = await fetch(API + '/apk-meta', {cache:'no-store'});
+    if(!r.ok) return;
+    const m = await r.json();
+    const a = document.getElementById('apkDownloadBtn');
+    if(a && m.apkUrl) a.href = m.apkUrl;
+    const v = document.getElementById('apkVer');
+    if(v && m.version && m.build) v.textContent = 'v' + m.version + ' (build ' + m.build + ')';
+    const meta = document.getElementById('apkMeta');
+    if(meta && m.mb) meta.textContent = m.mb + ' MB · Android APK';
+  }catch(_){}
+}
+
 async function loadCatalog(notify){
   try{
     const r = await fetch(API + '/v1/public/catalog');
@@ -1866,6 +1880,7 @@ function drawSpark(){
 drawSpark();
 renderFaq();
 refreshAcctHeader();
+loadReleaseMeta();
 loadCatalog(false);
 </script>
 </body>
