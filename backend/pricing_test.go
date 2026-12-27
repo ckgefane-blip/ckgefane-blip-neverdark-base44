@@ -307,12 +307,12 @@ func TestDevicePlanOrderUsesPeriodPriceAndDays(t *testing.T) {
 	r.svc.st.Settings.WaysOn["sbp"] = true
 	r.svc.st.Settings.Details["sbp"] = map[string]string{"phone": "+79990001122", "bank": "T-Bank", "recipient": "OTSI"}
 
-	o3, err := r.svc.CreateOrderForPeriod("acc1", "solo", "6m", "sbp", "")
+	o6, err := r.svc.CreateOrderForPeriod("acc1", "solo", "6m", "sbp", "")
 	if err != nil {
 		t.Fatalf("6m create: %v", err)
 	}
-	if o3.BaseMinor != 80994 || o3.Days != 180 {
-		t.Fatalf("6m order = base %d, %d days, want 80994, 180", o3.BaseMinor, o3.Days)
+	if o6.BaseMinor != 80994 || o6.Days != 180 {
+		t.Fatalf("6m order = base %d, %d days, want 80994, 180", o6.BaseMinor, o6.Days)
 	}
 	o12, err := r.svc.CreateOrderForPeriod("acc2", "solo", "12m", "sbp", "")
 	if err != nil {
@@ -321,7 +321,7 @@ func TestDevicePlanOrderUsesPeriodPriceAndDays(t *testing.T) {
 	if o12.BaseMinor != 143990 || o12.Days != 365 {
 		t.Fatalf("12m order = base %d, %d days, want 143990, 365", o12.BaseMinor, o12.Days)
 	}
-	if _, err := r.svc.CreateOrderForPeriod("acc3", "solo", "6m", "sbp", ""); err != ErrPayComingSoon {
+	if _, err := r.svc.CreateOrderForPeriod("acc3", "solo", "3m", "sbp", ""); err != ErrPayComingSoon {
 		t.Fatalf("unknown period: got %v, want ErrPayComingSoon", err)
 	}
 }
