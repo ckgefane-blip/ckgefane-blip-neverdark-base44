@@ -228,9 +228,9 @@ func TestSbpNeedsPricesBeforeSwitchOn(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	err = r.svc.UpdateSettings("owner", func(s *PaySettings) {
-		s.Prices["1m"]["sbp"] = 28000
-		s.Prices["6m"] = map[string]int64{"sbp": 150000}
-		s.Prices["12m"] = map[string]int64{"sbp": 225000}
+		s.Prices["1m"] = map[string]int64{"usdt": 3000000, "sbp": 28000}
+		s.Prices["6m"] = map[string]int64{"usdt": 8000000, "sbp": 150000}
+		s.Prices["12m"] = map[string]int64{"usdt": 24000000, "sbp": 225000}
 		s.WaysOn["sbp"] = true
 	})
 	if err != nil {
