@@ -27,6 +27,8 @@
 
 **Docs carried.** `HANDOVER.md` (this file — history kept) and `reports/STAGE1_PDF_AUDIT.md` were copied from `payment-fix-audit`; both were byte-identical to that branch's copies when copied.
 
+**Patch re-check 2026-12-27 (owner asked to compare the attached patch).** The patch attached to the owner's message is byte-identical to the one already applied: applying it fresh to `ba0b8f5` in a separate worktree produced tree `fc6ee17`, exactly the tree of `4ca4b05`, and all nine post-image blob hashes in the patch match the commit (`pay_auth.go 745e044`, `pay_orders.go 4ffe596`, `safety_fixes_test.go 6082f06`, `server.go d1e6309`, and the rest). There is no difference in backend code or tests, so **no replacement commit was made** and `payment-fix` stays at **`4a820d4`**. Re-run on that tree: `go vet ./...` clean; `go test ./...` → `ok .../backend 0.814s`, `ok .../cmd/neverdark-node-sync 0.012s`, 0 failures.
+
 **Work done (Stage 1).**
 - Read repo state and branches; wrote this section.
 - Fetched `source/payment-implementation-001` (`ba0b8f5`) objects into the sandbox with `gh pr checkout` (plain `git fetch` has no credentials) and read it in a worktree at `/tmp/audit`. NOT merged into `payment-fix`.
