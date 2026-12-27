@@ -59,12 +59,12 @@ type pricePeriod struct {
 }
 
 // The period codes are the ones the payment engine and the app already sell
-// (payPlanDays: 1m, 3m, 12m). All three are wired: a period's price is the
+// (payPlanDays: 1m, 6m, 12m). All three are wired: a period's price is the
 // monthly catalogue price for the device tier times its months, minus the
 // period discount — the same formula the app's checkout uses (6m/12m: 10%/20%).
 var landingPeriods = []pricePeriod{
 	{Code: "1m", Label: "1 month", Months: 1, Days: 30, DiscountPct: 0, Enabled: true},
-	{Code: "3m", Label: "3 months", Months: 3, Days: 90, DiscountPct: 10, Enabled: true},
+	{Code: "6m", Label: "6 months", Months: 6, Days: 180, DiscountPct: 10, Enabled: true},
 	{Code: "12m", Label: "12 months", Months: 12, Days: 365, DiscountPct: 20, Enabled: true},
 }
 
