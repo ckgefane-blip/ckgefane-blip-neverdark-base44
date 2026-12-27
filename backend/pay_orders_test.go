@@ -119,10 +119,10 @@ func TestConfirmIdempotentAndDaysAdd(t *testing.T) {
 	if r.ent.calls != 1 || r.ent.days["acc1"] != 30 {
 		t.Fatalf("calls %d days %d", r.ent.calls, r.ent.days["acc1"])
 	}
-	b := r.create("acc1", "3m", "usdt", "")
+	b := r.create("acc1", "6m", "usdt", "")
 	r.svc.Claim(b.ID, "acc1", "uid 12345")
 	r.svc.Confirm(b.ID, "owner", 0)
-	if r.ent.days["acc1"] != 120 {
+	if r.ent.days["acc1"] != 210 {
 		t.Fatalf("days should add up, got %d", r.ent.days["acc1"])
 	}
 	if len(r.svc.LedgerRows()) != 2 {
@@ -228,7 +228,9 @@ func TestSbpNeedsPricesBeforeSwitchOn(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 	err = r.svc.UpdateSettings("owner", func(s *PaySettings) {
-		s.Prices["1m"]["sbp"], s.Prices["3m"]["sbp"], s.Prices["12m"]["sbp"] = 28000, 75000, 225000
+		s.Prices["1m"]["sbp"] = 28000
+		s.Prices["6m"] = map[string]int64{"sbp": 150000}
+		s.Prices["12m"] = map[string]int64{"sbp": 225000}
 		s.WaysOn["sbp"] = true
 	})
 	if err != nil {
