@@ -2,7 +2,7 @@
 
 ## Current state (updated 2026-12-27 — safety fixes applied on `payment-fix`, Go tests green, NO deploy)
 
-**Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 = audit only; no code changes are approved.
+**Goal.** Fix NEVERDARK payments per `neverdark-payment-fixes-v2.pdf` (Go backend, Flutter app, Telegram bot, website). Stage 1 (audit) is done; the owner now approves one fix at a time, applied and pushed on `payment-fix`.
 
 **Source of truth.** https://api.otsi.cc/ (site content) and https://api.otsi.cc/v3/checkout/catalog (prices). Never use repo prices; never invent or convert values.
 
