@@ -56,6 +56,12 @@ serve the Flutter app from the old price table and are not shown on the landing 
 - **`GET /apk-meta`** serves the current release: version, build, `apkUrl`, `telegramUrl`, and the
   real size only when `APK_FILE` points at a readable APK (never a guessed number). The landing
   download block reads it, so a release bump needs no page edit. Tests: `backend/apk_meta_test.go`.
+- **`deploy/landing.html` is the page production serves at `/`.** api.otsi.cc (LiteSpeed + Passenger)
+  answers `/` with that static file, not with the Go route, so it holds the same markup as
+  `landingPageHTML` in `backend/landing_ui.go` and the two must stay byte-identical: after any
+  landing edit, copy the constant into `deploy/landing.html` and upload it to the site root.
+  `curl -s localhost:3000/ | cmp - deploy/landing.html` proves they match. The new landing also
+  needs the matching binary (it reads the `pricing` block of `/v1/public/catalog` and `/apk-meta`).
 - **`deploy/backup-payments.sh`** now backs up every state file (`state.json`, `payments.json`,
   `pay_codes.json`, `pay_blueprint.json`, the Telegram bot state, `apk-release.json`) plus
   `policy_ed25519.key` and `nexus_ca.key`, writes 0600 copies inside a 0700 directory, verifies
