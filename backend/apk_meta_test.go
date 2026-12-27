@@ -116,6 +116,38 @@ func TestAPKMetaMissingConfigIsUnavailable(t *testing.T) {
 	}
 }
 
+// The landing page must not request /apk-meta while it is unconfigured: the
+// endpoint answers 503 then, which a browser logs as a failed resource. Once
+// every APK_META_* key is set the page loads it as before.
+func TestLandingPageOnlyRequestsAPKMetaWhenConfigured(t *testing.T) {
+	for _, k := range apkMetaEnvKeys {
+		t.Setenv(k, "")
+	}
+	srv := newAPKMetaTestServer(t)
+	render := func() string {
+		rec := httptest.NewRecorder()
+		srv.handleLandingPage(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		return rec.Body.String()
+	}
+
+	unconfigured := render()
+	if strings.Contains(unconfigured, landingAPKMetaCallMarker) {
+		t.Error("apk-meta call marker was not replaced in the served page")
+	}
+	if strings.Contains(unconfigured, "loadAPKMeta();") {
+		t.Error("page requests /apk-meta while it is unconfigured (browser sees a 503)")
+	}
+
+	setAPKMetaEnv(t)
+	configured := render()
+	if !strings.Contains(configured, "loadAPKMeta();") {
+		t.Error("page does not request /apk-meta after every APK_META_* key is set")
+	}
+}
+
 // Every required key is required: one missing key is still 503.
 func TestAPKMetaEachRequiredKeyIsRequired(t *testing.T) {
 	for _, missing := range apkMetaEnvKeys {

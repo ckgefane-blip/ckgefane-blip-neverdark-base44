@@ -49,6 +49,11 @@ type landingPricing struct {
 // landingPricingMarker is replaced in landingPageHTML with landingPricingJSON.
 const landingPricingMarker = "__NEVERDARK_PRICING__"
 
+// landingAPKMetaCallMarker is replaced with the loadAPKMeta() call only when
+// /apk-meta is configured. An unconfigured deployment answers 503, and the page
+// must not request it then: the download card keeps its server-rendered values.
+const landingAPKMetaCallMarker = "__NEVERDARK_APK_META_CALL__"
+
 // landingTierNames are display names for the sold device tiers.
 var landingTierNames = map[int]string{1: "Solo", 3: "Plus", 5: "Family", 10: "Max"}
 
@@ -172,6 +177,11 @@ func (s *Server) handleLandingPage(w http.ResponseWriter, r *http.Request) {
 		payload = []byte(`{"plan":"1m","days":30,"currency":"RUB","way":"sbp","sbpReady":false,"tiers":[]}`)
 	}
 	page := strings.Replace(landingPageHTML, landingPricingMarker, string(payload), 1)
+	apkCall := ""
+	if _, ok := loadAPKMeta(); ok {
+		apkCall = "loadAPKMeta();"
+	}
+	page = strings.Replace(page, landingAPKMetaCallMarker, apkCall, 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(page))
@@ -1628,7 +1638,9 @@ async function loadCatalog(notify){
 }
 
 // GET /apk-meta drives the download card: size, version/build, APK URL and the
-// Telegram link. A 503 (not configured yet) leaves the page defaults in place.
+// Telegram link. The server emits this call only when /apk-meta is configured,
+// so an unconfigured deployment keeps its rendered defaults and never asks for
+// an endpoint that would answer 503.
 function renderAPKMeta(){
   const label = document.getElementById('apkMeta');
   if(!label) return;
@@ -1814,7 +1826,7 @@ renderFaq();
 refreshAcctHeader();
 renderPricing();
 loadCatalog(false);
-loadAPKMeta();
+__NEVERDARK_APK_META_CALL__
 </script>
 </body>
 </html>
